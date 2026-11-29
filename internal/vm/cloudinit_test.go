@@ -301,12 +301,15 @@ func TestRenderSeed(t *testing.T) {
 			require.Equal(t, "root:root", f.Owner)
 			require.Equal(t, "0644", f.Permissions)
 		}
+
 		for _, line := range wantDisplay {
 			require.Contains(t, strings.Split(unit.decoded, "\n"), line)
 		}
+
 		for _, line := range wantWM {
 			require.Contains(t, strings.Split(wm.decoded, "\n"), line)
 		}
+
 		require.Equal(t, "d /run/xena-display 0700 dev dev -\n", tmpfiles.decoded)
 		require.True(t, found)
 		require.Empty(t, marker.decoded)

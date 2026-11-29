@@ -99,7 +99,7 @@ components:
   - id: vm-sshd
     what: The VM's SSH server
     trusted_with: Letting in only the desktop's keys
-    limited_by: Host key pinned at build, a root-owned keys file, no password, root, agent, X11, TCP forwarding, or tunnels, with only remote Unix socket forwarding on, and the firewall; a root compromise of the VM gets past it
+    limited_by: Host key pinned at build, a root-owned keys file, no password, root, agent, X11, TCP forwarding, or tunnels, with only Unix socket forwarding on, and the firewall; a root compromise of the VM gets past it
   - id: xena-agent
     what: The forced command for automation-key logins in the VM
     trusted_with: Running health, token-put, secret-put and secret-clear for jira-token, aws-credentials, and gcp-token, memory-export, memory-import, and guard
@@ -158,7 +158,7 @@ boundaries:
   - id: desktop-to-vm-ssh
     between: [tokend, vm-sshd]
     crosses: Commands and secrets from tokend, xena-cli, and maple
-    checks: Pinned host key, keys from a root-owned file, no password, root, agent, X11, or TCP forwarding, only remote Unix socket forwarding, automation key forced to xena-agent with a fixed command set
+    checks: Pinned host key, keys from a root-owned file, no password, root, agent, X11, or TCP forwarding, only Unix socket forwarding, automation key forced to xena-agent with a fixed command set
   - id: vm-to-desktop-data
     between: [xena-agent, maple]
     crosses: Agent replies, hook events, transcripts, findings, and memory exports
@@ -167,6 +167,10 @@ boundaries:
     between: [vm-session, xena-cli]
     crosses: Files read through the VM's qemu guest agent over libvirt, which are the SSH host key to pin, the cloud-init result, and on a failed build the tail of the cloud-init output log, which xena copies line by line into its own error log; during build and xena vm provision, the output and last stderr line of fixed SSH commands run as dev with Taylor's touch key, the memory-import exit code, whether the Claude credentials file is non-empty, and a raw interactive terminal running claude in the VM for the Claude login
     checks: Guest agent reads only during build and start; xena vm provision runs only on a running VM, which may already have hosted sessions, so its SSH replies, its choice to skip the memory restore when the agent reports memory exists and to skip the login when the credentials file is non-empty, and the raw login terminal come from a VM a hijacked session may control; the host key is pinned at first boot before any repo code runs, and the guest agent runs as root in the VM, so a VM root compromise controls later replies; build SSH commands use the pinned host key, no agent or X11 forwarding, and a control socket in the user-only config folder closed before and after provisioning; the claude version reply is quoted; the interactive terminal and stderr lines reach Taylor's terminal unescaped
+  - id: vm-display-to-desktop
+    between: [vm-session, xena-cli]
+    crosses: The VM's screen as VNC data, forwarded from the VM's display socket over SSH by xena display and read by vncviewer on the desktop
+    checks: The VM display listens only on a mode 0600 Unix socket in a 0700 folder owned by dev, with no VNC or X TCP listener; xena display forwards it with Taylor's touch key, the pinned host key, no control master, and no agent or X11 forwarding, to a socket in a 0700 folder under Taylor's state directory; clipboard and primary selection are off on both the server and the viewer, and the viewer is not shared; vncviewer parses data a hijacked session controls, so a viewer bug is the remaining path to the desktop
   - id: tokend-to-github
     between: [tokend, proxy]
     crosses: Installation token requests to api.github.com

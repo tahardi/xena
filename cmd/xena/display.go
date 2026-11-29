@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,41 +14,55 @@ import (
 
 	"github.com/tahardi/xena/internal/config"
 	"github.com/tahardi/xena/internal/display"
+	"github.com/tahardi/xena/internal/notify"
 )
 
 const (
 	displayTimeout = 10 * time.Second
 	displayPoll    = 100 * time.Millisecond
 	displayDirMode = 0o700
+	displayReason  = "open the VM display"
 )
 
 var (
 	errDisplayUsage   = errors.New("usage: xena display")
 	errDisplayTimeout = errors.New("timed out")
+	errSSHExited      = errors.New("ssh exited")
 )
 
 type displayDeps struct {
-	start   func(ctx context.Context, name string, args ...string) (func(), error)
+	start   func(ctx context.Context, name string, args ...string) (func(), <-chan error, error)
 	run     func(ctx context.Context, name string, args ...string) error
+	desktop touchShower
+	out     io.Writer
+	logger  *slog.Logger
 	timeout time.Duration
 	poll    time.Duration
 }
 
-func defaultDisplayDeps() displayDeps {
+func defaultDisplayDeps(logger *slog.Logger) displayDeps {
 	return displayDeps{
 		start:   startDisplayCommand,
 		run:     runDisplayCommand,
+		desktop: notify.Desktop{Run: notify.ExecRun},
+		out:     os.Stderr,
+		logger:  logger,
 		timeout: displayTimeout,
 		poll:    displayPoll,
 	}
 }
 
-func runDisplayCmd(ctx context.Context, args []string) error {
+func runDisplayCmd(ctx context.Context, args []string, logger *slog.Logger) error {
 	if len(args) != 0 {
 		return errDisplayUsage
 	}
 
-	return runDisplay(ctx, defaultDisplayDeps(), config.StateDir(), filepath.Join(config.ConfigDir(), "ssh_config"))
+	return runDisplay(
+		ctx,
+		defaultDisplayDeps(logger),
+		config.StateDir(),
+		filepath.Join(config.ConfigDir(), "ssh_config"),
+	)
 }
 
 func runDisplay(ctx context.Context, deps displayDeps, stateDir, sshConfig string) error {
@@ -56,7 +72,7 @@ func runDisplay(ctx context.Context, deps displayDeps, stateDir, sshConfig strin
 	}
 
 	if err := os.Chmod(dir, displayDirMode); err != nil {
-		return fmt.Errorf("creating display directory: %w", err)
+		return fmt.Errorf("setting display directory mode: %w", err)
 	}
 
 	local := filepath.Join(dir, "vnc.sock")
@@ -64,24 +80,40 @@ func runDisplay(ctx context.Context, deps displayDeps, stateDir, sshConfig strin
 		return fmt.Errorf("removing old display socket: %w", err)
 	}
 
-	stop, err := deps.start(ctx, "ssh", display.SSHArgs(sshConfig, local)...)
+	_, _ = fmt.Fprintln(deps.out, "touch your YubiKey to "+displayReason)
+
+	if err := deps.desktop.Show(ctx, "Touch your YubiKey", "to "+displayReason, true); err != nil {
+		deps.logger.Warn("sending desktop notification", "error", err)
+	}
+
+	stop, exited, err := deps.start(ctx, "ssh", display.SSHArgs(sshConfig, local)...)
 	if err != nil {
 		return fmt.Errorf("starting ssh forward: %w", err)
 	}
 	defer stop()
 
-	if err = waitForSocket(ctx, local, deps.timeout, deps.poll); err != nil {
-		return fmt.Errorf("waiting for display socket: %w", err)
+	err = waitForSocket(ctx, local, exited, deps.timeout, deps.poll)
+	if ctx.Err() != nil {
+		return nil
 	}
 
-	if err = deps.run(ctx, "vncviewer", display.ViewerArgs(local)...); err != nil {
+	if err != nil {
+		return err
+	}
+
+	err = deps.run(ctx, "vncviewer", display.ViewerArgs(local)...)
+	if ctx.Err() != nil {
+		return nil
+	}
+
+	if err != nil {
 		return fmt.Errorf("running vncviewer: %w", err)
 	}
 
 	return nil
 }
 
-func waitForSocket(ctx context.Context, path string, timeout, poll time.Duration) error {
+func waitForSocket(ctx context.Context, path string, exited <-chan error, timeout, poll time.Duration) error {
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 
@@ -95,32 +127,45 @@ func waitForSocket(ctx context.Context, path string, timeout, poll time.Duration
 		}
 
 		if !errors.Is(err, fs.ErrNotExist) {
-			return err
+			return fmt.Errorf("waiting for display socket: %w", err)
 		}
 
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case err = <-exited:
+			if err == nil {
+				err = errSSHExited
+			}
+
+			return fmt.Errorf("starting ssh forward: %w", err)
 		case <-deadline.C:
-			return fmt.Errorf("%w after %s", errDisplayTimeout, timeout)
+			return fmt.Errorf("waiting for display socket: %w after %s", errDisplayTimeout, timeout)
 		case <-ticker.C:
 		}
 	}
 }
 
-func startDisplayCommand(ctx context.Context, name string, args ...string) (func(), error) {
+func startDisplayCommand(ctx context.Context, name string, args ...string) (func(), <-chan error, error) {
 	// #nosec G204 -- name is a fixed program and args come from the display package.
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stderr = os.Stderr
 
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+
+	exited := make(chan error, 1)
+	done := make(chan struct{})
+	go func() {
+		exited <- cmd.Wait()
+		close(done)
+	}()
 
 	return func() {
 		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	}, nil
+		<-done
+	}, exited, nil
 }
 
 func runDisplayCommand(ctx context.Context, name string, args ...string) error {

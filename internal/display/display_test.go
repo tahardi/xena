@@ -31,6 +31,8 @@ func TestSSHArgs(t *testing.T) {
 			want: []string{
 				"-F", "/home/taylor/.config/xena/ssh_config",
 				"-N",
+				"-o", "ControlMaster=no",
+				"-o", "ControlPath=none",
 				"-o", "ExitOnForwardFailure=yes",
 				"-o", "StreamLocalBindUnlink=yes",
 				"-L", "/home/taylor/.local/state/xena/display/vnc.sock:/run/xena-display/vnc.sock",

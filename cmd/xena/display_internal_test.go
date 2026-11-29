@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,54 +13,76 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const fakeRemoteSuffix = ":/run/xena-display/vnc.sock"
+
 var (
 	errFakeSSH    = errors.New("no ssh")
 	errFakeViewer = errors.New("exit status 1")
+	errFakeNotify = errors.New("no notifier")
+	errFakeExit   = errors.New("exit status 255")
 )
 
 type fakeDisplay struct {
-	startErr  error
-	makeSock  bool
-	runErr    error
-	started   []string
-	ran       []string
-	stopped   bool
-	sockAtRun bool
+	startErr   error
+	makeSock   bool
+	exitErr    error
+	exitEarly  bool
+	runErr     error
+	cancelWait bool
+	cancelRun  bool
+	cancel     context.CancelFunc
+	started    []string
+	ran        []string
+	stopped    bool
+	sockAtRun  bool
 }
 
-func (f *fakeDisplay) deps(timeout time.Duration) displayDeps {
-	return displayDeps{
-		start: func(_ context.Context, name string, args ...string) (func(), error) {
-			f.started = append([]string{name}, args...)
-			if f.startErr != nil {
-				return nil, f.startErr
-			}
+func (f *fakeDisplay) start(_ context.Context, name string, args ...string) (func(), <-chan error, error) {
+	f.started = append([]string{name}, args...)
 
-			if f.makeSock {
-				local := args[len(args)-2]
-				local = local[:len(local)-len(":/run/xena-display/vnc.sock")]
-				if err := os.WriteFile(local, nil, 0o600); err != nil {
-					return nil, err
-				}
-			}
-
-			return func() { f.stopped = true }, nil
-		},
-		run: func(_ context.Context, name string, args ...string) error {
-			f.ran = append([]string{name}, args...)
-			_, err := os.Stat(args[len(args)-1])
-			f.sockAtRun = err == nil
-			return f.runErr
-		},
-		timeout: timeout,
-		poll:    time.Millisecond,
+	if f.startErr != nil {
+		return nil, nil, f.startErr
 	}
+
+	done := make(chan error, 1)
+	if f.exitEarly {
+		done <- f.exitErr
+	}
+
+	if f.cancelWait {
+		f.cancel()
+	}
+
+	if f.makeSock {
+		local := args[len(args)-2]
+		local = local[:len(local)-len(fakeRemoteSuffix)]
+
+		if err := os.WriteFile(local, nil, 0o600); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	return func() { f.stopped = true }, done, nil
+}
+
+func (f *fakeDisplay) run(_ context.Context, name string, args ...string) error {
+	f.ran = append([]string{name}, args...)
+
+	_, err := os.Stat(args[len(args)-1])
+	f.sockAtRun = err == nil
+
+	if f.cancelRun {
+		f.cancel()
+	}
+
+	return f.runErr
 }
 
 func TestRunDisplay(t *testing.T) {
 	tests := []struct {
 		name        string
 		fake        *fakeDisplay
+		notifyErr   error
 		stale       bool
 		wantErr     string
 		wantRan     bool
@@ -78,9 +102,39 @@ func TestRunDisplay(t *testing.T) {
 			wantStopped: true,
 		},
 		{
+			name:        "happy path - notification fails",
+			fake:        &fakeDisplay{makeSock: true},
+			notifyErr:   errFakeNotify,
+			wantRan:     true,
+			wantStopped: true,
+		},
+		{
+			name:        "happy path - ctrl-c while the viewer is open",
+			fake:        &fakeDisplay{makeSock: true, cancelRun: true, runErr: errFakeViewer},
+			wantRan:     true,
+			wantStopped: true,
+		},
+		{
+			name:        "happy path - ctrl-c while waiting for the socket",
+			fake:        &fakeDisplay{cancelWait: true},
+			wantStopped: true,
+		},
+		{
 			name:    "error - ssh fails to start",
 			fake:    &fakeDisplay{startErr: errFakeSSH},
 			wantErr: "starting ssh forward: no ssh",
+		},
+		{
+			name:        "error - ssh exits before the socket appears",
+			fake:        &fakeDisplay{exitEarly: true, exitErr: errFakeExit},
+			wantErr:     "starting ssh forward: exit status 255",
+			wantStopped: true,
+		},
+		{
+			name:        "error - ssh exits cleanly before the socket appears",
+			fake:        &fakeDisplay{exitEarly: true},
+			wantErr:     "starting ssh forward: ssh exited",
+			wantStopped: true,
 		},
 		{
 			name:        "error - socket never appears",
@@ -110,8 +164,24 @@ func TestRunDisplay(t *testing.T) {
 				require.NoError(t, os.WriteFile(local, nil, 0o600))
 			}
 
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			tt.fake.cancel = cancel
+			shower := &fakeShower{err: tt.notifyErr}
+			var out bytes.Buffer
+			deps := displayDeps{
+				start:   tt.fake.start,
+				run:     tt.fake.run,
+				desktop: shower,
+				out:     &out,
+				logger:  slog.New(slog.DiscardHandler),
+				timeout: 20 * time.Millisecond,
+				poll:    time.Millisecond,
+			}
+
 			// when
-			err := runDisplay(context.Background(), tt.fake.deps(20*time.Millisecond), stateDir, sshConfig)
+			err := runDisplay(ctx, deps, stateDir, sshConfig)
 
 			// then
 			info, statErr := os.Stat(filepath.Dir(local))
@@ -119,6 +189,9 @@ func TestRunDisplay(t *testing.T) {
 			require.Equal(t, os.FileMode(0o700), info.Mode().Perm())
 			require.Equal(t, tt.wantStopped, tt.fake.stopped)
 
+			require.Equal(t, "touch your YubiKey to open the VM display\n", out.String())
+			require.Equal(t, []string{"Touch your YubiKey: to open the VM display"}, shower.shown)
+			require.Equal(t, []bool{true}, shower.critical)
 			require.Equal(t, "ssh", tt.fake.started[0])
 			require.Contains(t, tt.fake.started, sshConfig)
 

@@ -9,6 +9,8 @@ func SSHArgs(sshConfig, local string) []string {
 	return []string{
 		"-F", sshConfig,
 		"-N",
+		"-o", "ControlMaster=no",
+		"-o", "ControlPath=none",
 		"-o", "ExitOnForwardFailure=yes",
 		"-o", "StreamLocalBindUnlink=yes",
 		"-L", local + ":" + remoteSocket,
