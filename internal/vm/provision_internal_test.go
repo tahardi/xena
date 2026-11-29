@@ -275,6 +275,8 @@ func TestProvisioner_Provision(t *testing.T) {
 		wantPrefix    string
 		wantNoCalls   bool
 		usedVM        bool
+		freshDir      bool
+		lockState     bool
 		wantFreshGone bool
 	}{
 		{
@@ -431,6 +433,21 @@ func TestProvisioner_Provision(t *testing.T) {
 			wantFreshGone: true,
 		},
 		{
+			name:       "error - unreadable marker fails closed",
+			lockState:  true,
+			responses:  slices.Concat(happy()[:14], []response{{Match: exitCall}}),
+			wantErr:    ErrUsedVM,
+			wantPrefix: "logging in to claude: ",
+			wantLines:  upTo(credsCall),
+		},
+		{
+			name:       "error - marker cannot be cleared",
+			freshDir:   true,
+			responses:  loggedIn(),
+			wantLines:  append(upTo(restoreCall)[:len(upTo(restoreCall))-1], credsCall, exitCall),
+			wantPrefix: "clearing the fresh vm marker: ",
+		},
+		{
 			name:       "error - not logged in",
 			responses:  notLoggedIn,
 			wantLines:  allLines,
@@ -446,8 +463,16 @@ func TestProvisioner_Provision(t *testing.T) {
 			t.Setenv("XENA_STATE_DIR", stateDir)
 
 			fresh := filepath.Join(stateDir, "vm-fresh")
-			if !tt.usedVM {
+			switch {
+			case tt.freshDir:
+				require.NoError(t, os.MkdirAll(filepath.Join(fresh, "child"), 0o700))
+			case !tt.usedVM:
 				require.NoError(t, os.WriteFile(fresh, []byte("2026-11-23T00:00:00Z\n"), 0o600))
+			}
+
+			if tt.lockState {
+				require.NoError(t, os.Chmod(stateDir, 0o000))
+				t.Cleanup(func() { _ = os.Chmod(stateDir, 0o700) })
 			}
 
 			out := &bytes.Buffer{}
@@ -541,6 +566,8 @@ func TestProvisioner_Provision(t *testing.T) {
 			if restore := slices.Index(lines, restoreCall); restore >= 0 && slices.Contains(lines, loginCall) {
 				require.Less(t, restore, slices.Index(lines, loginCall))
 			}
+
+			require.NoError(t, os.Chmod(stateDir, 0o700))
 
 			_, statErr := os.Stat(fresh)
 			if tt.wantFreshGone {

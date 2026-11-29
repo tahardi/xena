@@ -1026,6 +1026,7 @@ func TestMachine_Build(t *testing.T) {
 				requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
 				require.Equal(t, tt.wantCalls, fake.lines())
 				require.Empty(t, store.puts)
+				require.NoFileExists(t, filepath.Join(stateDir, "vm-fresh"))
 				return
 			}
 
