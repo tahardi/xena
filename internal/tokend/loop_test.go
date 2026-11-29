@@ -415,6 +415,7 @@ func TestLoop_Step(t *testing.T) {
 
 			assert.Equal(t, wantHook, locked)
 			assert.Equal(t, tt.wantLocked, strings.Count(logs.String(), `"msg":"stopping unlock prompts"`))
+			assert.Equal(t, tt.wantLocked, strings.Count(logs.String(), `"retry_in":"6h0m0s"`))
 			assert.Equal(t, tt.wantMints, minter.calls)
 			require.Len(t, runner.calls, tt.wantPushes)
 			for _, c := range runner.calls {
