@@ -165,6 +165,18 @@ func TestPromptProfile(t *testing.T) {
 			},
 		},
 		{
+			name: "happy path - every dbus rule only sends",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				for _, line := range lines {
+					if strings.HasPrefix(line, "dbus") {
+						require.Equal(t, "dbus send", line)
+					}
+				}
+			},
+		},
+		{
 			name: "happy path - grants no capabilities",
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
