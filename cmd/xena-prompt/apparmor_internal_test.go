@@ -170,7 +170,8 @@ func TestPromptProfile(t *testing.T) {
 				t.Helper()
 
 				for _, line := range lines {
-					if strings.HasPrefix(line, "dbus") {
+					rule := strings.TrimPrefix(strings.TrimPrefix(line, "audit "), "allow ")
+					if strings.HasPrefix(rule, "dbus") {
 						require.Equal(t, "dbus send", line)
 					}
 				}

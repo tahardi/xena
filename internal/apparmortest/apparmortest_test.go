@@ -30,6 +30,11 @@ func TestFileRules(t *testing.T) {
 			want:  []string{"owner @{HOME}/.config/xena/a r,", "audit /etc/b r,", "allow /etc/c r,"},
 		},
 		{
+			name:  "happy path - keeps permissions-first rules",
+			lines: []string{"rw /etc/shadow,", "owner rix @{HOME}/bin/x,"},
+			want:  []string{"rw /etc/shadow,", "owner rix @{HOME}/bin/x,"},
+		},
+		{
 			name: "happy path - drops rules that are not file rules",
 			lines: []string{
 				"include <abstractions/base>",
@@ -75,6 +80,16 @@ func TestRulePerms(t *testing.T) {
 			name: "happy path - qualified rule",
 			rule: "owner @{HOME}/.cargo/bin/age-plugin-yubikey rix,",
 			want: "rix",
+		},
+		{
+			name: "happy path - named exec transition",
+			rule: "/usr/bin/foo Px -> other,",
+			want: "Px",
+		},
+		{
+			name: "happy path - permissions-first rule",
+			rule: "owner rw /etc/shadow,",
+			want: "rw",
 		},
 	}
 

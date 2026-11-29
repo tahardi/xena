@@ -3,11 +3,14 @@ package apparmortest
 import (
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+var permsPattern = regexp.MustCompile(`^[rwaklmixuUpPcCD]+$`)
 
 func ReadLines(t *testing.T, path string) []string {
 	t.Helper()
@@ -26,13 +29,10 @@ func ReadLines(t *testing.T, path string) []string {
 func FileRules(lines []string) []string {
 	var rules []string
 	for _, line := range lines {
-		path := line
-		for _, qualifier := range []string{"audit ", "allow ", "owner "} {
-			path = strings.TrimPrefix(path, qualifier)
-		}
-
-		isPath := strings.HasPrefix(path, "/") || strings.HasPrefix(path, "@{")
-		if isPath && strings.HasSuffix(line, ",") {
+		fields := strings.Fields(stripQualifiers(line))
+		isPath := len(fields) > 0 && isPathField(fields[0])
+		isPermsFirst := len(fields) > 1 && permsPattern.MatchString(fields[0]) && isPathField(fields[1])
+		if (isPath || isPermsFirst) && strings.HasSuffix(line, ",") {
 			rules = append(rules, line)
 		}
 	}
@@ -41,9 +41,12 @@ func FileRules(lines []string) []string {
 }
 
 func RulePerms(rule string) string {
-	fields := strings.Fields(strings.TrimSuffix(rule, ","))
+	fields := strings.Fields(strings.TrimSuffix(stripQualifiers(rule), ","))
+	if isPathField(fields[0]) {
+		return fields[1]
+	}
 
-	return fields[len(fields)-1]
+	return fields[0]
 }
 
 func RequireCompiles(t *testing.T, path string) {
@@ -65,4 +68,16 @@ func RequireCompiles(t *testing.T, path string) {
 
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, string(out))
+}
+
+func stripQualifiers(line string) string {
+	for _, qualifier := range []string{"audit ", "allow ", "owner "} {
+		line = strings.TrimPrefix(line, qualifier)
+	}
+
+	return line
+}
+
+func isPathField(field string) bool {
+	return strings.HasPrefix(field, "/") || strings.HasPrefix(field, "@{")
 }
