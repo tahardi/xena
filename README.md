@@ -56,3 +56,5 @@ Review `deploy/desktop/harden.sh`, then run `sudo deploy/desktop/harden.sh` for 
 ## Development
 
 Requires Go 1.27, shellcheck, jq, and python3-yaml. Run `make agent` once before using Go commands directly, and again after changing `cmd/xena-agent`, because the `xena` binary embeds the agent it builds. `make pre-pr` runs tidy, fix, lint, unit tests, govulncheck, gitleaks, and shellcheck, the same checks CI runs. See `docs/rulesets.md` for the branch rules on `main`.
+
+`make try` builds the branch and runs the proxy, prompt, and token services against an isolated tree under `.xena-try` as transient user units, then opens a shell where `xena` is the branch build; leaving the shell tears it all down, and `make try-down` cleans up after a killed shell.

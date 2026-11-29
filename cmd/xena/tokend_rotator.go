@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+
+	"github.com/tahardi/xena/internal/config"
 )
 
 const (
@@ -25,7 +27,8 @@ func newTokendRotator(out io.Writer) *tokendRotator {
 }
 
 func restartTokend(ctx context.Context) error {
-	return exec.CommandContext(ctx, "systemctl", "--user", "restart", "xena-tokend.service").Run()
+	// #nosec G204 -- systemctl is fixed and the unit name comes from the caller's own environment, with no shell.
+	return exec.CommandContext(ctx, "systemctl", "--user", "restart", config.TokendUnit()).Run()
 }
 
 func (r *tokendRotator) RotateVMTokens(ctx context.Context) error {

@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo_dir=$(dirname "$script_dir")
+try_dir="$repo_dir/.xena-try"
+config_src="$HOME/.config/xena"
+secrets_src="$HOME/.local/share/xena/secrets"
+units=(
+	xena-try-proxy
+	xena-try-prompt
+	xena-try-tokend
+)
+
+refuse() {
+	echo "$*" >&2
+	exit 1
+}
+
+warn() {
+	echo "warning: $*" >&2
+}
+
+socket_dir() {
+	[[ -n "${XDG_RUNTIME_DIR:-}" ]] || refuse "XDG_RUNTIME_DIR is not set"
+
+	echo "$XDG_RUNTIME_DIR/xena-try"
+}
+
+teardown() {
+	local unit
+	for unit in "${units[@]}"; do
+		systemctl --user stop "$unit" 2>/dev/null || true
+	done
+
+	rm -rf "$(socket_dir)" "$try_dir"
+}
+
+check_sources() {
+	[[ -d "$config_src" ]] || refuse "missing $config_src: copy the real config there before running try"
+	[[ -d "$secrets_src" ]] || refuse "missing $secrets_src: copy the real secrets there before running try"
+}
+
+build() {
+	(
+		cd "$repo_dir"
+		mkdir -p vm/agent "$try_dir/bin"
+		CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+			-trimpath \
+			-o vm/agent/xena-agent \
+			./cmd/xena-agent
+		CGO_ENABLED=0 go build \
+			-trimpath \
+			-ldflags "-X main.version=try" \
+			-o "$try_dir/bin/" \
+			./cmd/...
+	)
+}
+
+patch_key() {
+	local file=$1 key=$2 value=$3
+
+	grep -qE "^[[:space:]]*$key:" "$file" || refuse "patching $file: no $key key"
+	sed -i -E "s/^([[:space:]]*$key:).*/\1 $value/" "$file"
+}
+
+seed() {
+	mkdir -m 700 "$try_dir/config" "$try_dir/secrets"
+	cp -a "$config_src/." "$try_dir/config/"
+	cp -a "$secrets_src/." "$try_dir/secrets/"
+
+	mkdir -p "$try_dir/repo-config"
+	cp "$repo_dir"/config/*.yaml "$try_dir/repo-config/"
+
+	local vm="$try_dir/repo-config/vm.yaml"
+	patch_key "$vm" bridge_address 127.0.0.1
+	patch_key "$vm" vm_address 127.0.0.1
+	patch_key "$vm" proxy_port 3129
+
+	local dir
+	for dir in state proxy watch vm gateway guard expose; do
+		mkdir -p "$try_dir/$dir"
+	done
+	mkdir -p "$(socket_dir)"
+	chmod 700 "$(socket_dir)"
+}
+
+environment() {
+	local sockets
+	sockets=$(socket_dir)
+
+	try_env=(
+		"XENA_CONFIG_DIR=$try_dir/config"
+		"XENA_SECRETS_DIR=$try_dir/secrets"
+		"XENA_REPO_CONFIG_DIR=$try_dir/repo-config"
+		"XENA_STATE_DIR=$try_dir/state"
+		"XENA_PROXY_STATE_DIR=$try_dir/proxy"
+		"XENA_WATCH_STATE_DIR=$try_dir/watch"
+		"XENA_VM_DIR=$try_dir/vm"
+		"XENA_GATEWAY_LOG_DIR=$try_dir/gateway"
+		"XENA_GUARD_RUN_DIR=$try_dir/guard"
+		"XENA_EXPOSE_STATE_DIR=$try_dir/expose"
+		"XENA_CUT_MARKER=$try_dir/cut"
+		"XENA_PROMPT_SOCKET=$sockets/prompt.sock"
+		"XENA_TOKEND_SOCKET=$sockets/tokend.sock"
+		"XENA_PROMPT_SOCKET_GROUP=-"
+		"XENA_TOKEND_SOCKET_GROUP=-"
+		"XENA_TOKEND_UNIT=xena-try-tokend.service"
+	)
+}
+
+start_unit() {
+	local unit=$1 binary=$2
+
+	systemd-run \
+		--user \
+		--unit="$unit" \
+		--collect \
+		"${try_env[@]/#/--setenv=}" \
+		"$try_dir/bin/$binary"
+}
+
+wait_for_proxy() {
+	local socket
+	socket="$(socket_dir)/tokend.sock"
+
+	local _
+	for _ in {1..100}; do
+		[[ -e "$socket" ]] && return 0
+		sleep 0.1
+	done
+
+	journalctl --user -u xena-try-proxy -n 20 --no-pager >&2 || true
+	refuse "xena-try-proxy did not create $socket within 10 seconds"
+}
+
+start() {
+	start_unit xena-try-proxy xena-proxy
+	wait_for_proxy
+	start_unit xena-try-prompt xena-prompt
+	start_unit xena-try-tokend xena-tokend
+}
+
+open_shell() {
+	local unit
+	echo "Running from $try_dir:"
+	for unit in "${units[@]}"; do
+		echo "  $unit: journalctl --user -u $unit"
+	done
+	warn "the try token service runs outside tokend.slice and its AppArmor profile: no egress fence, no file confinement"
+
+	env \
+		"${try_env[@]}" \
+		PATH="$try_dir/bin:$PATH" \
+		XENA_TRY=1 \
+		"${SHELL:-/bin/bash}"
+}
+
+run() {
+	check_sources
+	[[ ! -e "$try_dir" ]] || refuse "$try_dir exists: run make try-down first"
+
+	trap teardown EXIT
+	build
+	seed
+	environment
+	start
+	open_shell
+}
+
+case "${1:-run}" in
+run)
+	run
+	;;
+down)
+	teardown
+	;;
+*)
+	refuse "usage: $0 [run|down]"
+	;;
+esac

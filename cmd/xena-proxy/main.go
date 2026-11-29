@@ -20,8 +20,6 @@ import (
 )
 
 const (
-	promptGroup = "xena-prompt"
-	tokendGroup = "xena-tokend"
 	dialTimeout = 10 * time.Second
 	maxPort     = 65535
 	servers     = 3
@@ -100,7 +98,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		logger.With("listener", "tokend"),
 	)
 
-	promptLn, err := proxy.ListenSocket(ctx, config.PromptSocket(), promptGroup)
+	promptLn, err := proxy.ListenSocket(ctx, config.PromptSocket(), config.PromptSocketGroup())
 	if err != nil {
 		return err
 	}
@@ -112,7 +110,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("listening on %s: %w", proxyAddr, err)
 	}
 
-	tokendLn, err := proxy.ListenSocket(ctx, config.TokendSocket(), tokendGroup)
+	tokendLn, err := proxy.ListenSocket(ctx, config.TokendSocket(), config.TokendSocketGroup())
 	if err != nil {
 		_ = proxyLn.Close()
 		_ = promptLn.Close()
