@@ -69,6 +69,8 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 		return runVM(ctx, args[1:], logger)
 	case "memory":
 		return runMemory(ctx, args[1:], logger)
+	case "display":
+		return runDisplayCmd(ctx, args[1:])
 	default:
 		return fmt.Errorf("%w: %s", errUnknownCommand, args[0])
 	}

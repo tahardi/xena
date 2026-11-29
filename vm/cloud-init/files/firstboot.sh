@@ -43,6 +43,8 @@ chown -R dev:dev /home/dev/.config
 systemctl daemon-reload
 systemctl enable --now xena-package-age.timer
 
+systemd-tmpfiles --create /etc/tmpfiles.d/xena-display.conf
+systemctl --global enable xena-display.service xena-wm.service
 loginctl enable-linger dev
 
 uid=$(id -u dev)

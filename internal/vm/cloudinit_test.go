@@ -260,7 +260,7 @@ func TestRenderSeed(t *testing.T) {
 			"X11Forwarding no",
 			"PermitTunnel no",
 			"PermitUserEnvironment no",
-			"AllowStreamLocalForwarding remote",
+			"AllowStreamLocalForwarding all",
 			"StreamLocalBindUnlink yes",
 			"HostKey /etc/ssh/ssh_host_ed25519_key",
 			"ListenAddress 192.168.150.10",
@@ -273,6 +273,51 @@ func TestRenderSeed(t *testing.T) {
 		for _, line := range want {
 			require.Contains(t, lines, line)
 		}
+	})
+
+	t.Run("happy path - display", func(t *testing.T) {
+		// given
+		wantDisplay := []string{
+			"ExecStart=/usr/bin/Xvnc :1 -geometry 1920x1080 -depth 24 -rfbport -1 " +
+				"-rfbunixpath /run/xena-display/vnc.sock -rfbunixmode 0600 -SecurityTypes None " +
+				"-AcceptCutText=0 -SendCutText=0 -SetPrimary=0 -SendPrimary=0 -nolisten tcp",
+			"Restart=on-failure",
+		}
+		wantWM := []string{
+			"After=xena-display.service",
+			"Requires=xena-display.service",
+			"Environment=DISPLAY=:1",
+			"ExecStart=/usr/bin/openbox",
+		}
+
+		// when
+		unit := files["/etc/systemd/user/xena-display.service"]
+		wm := files["/etc/systemd/user/xena-wm.service"]
+		tmpfiles := files["/etc/tmpfiles.d/xena-display.conf"]
+		marker, found := files["/etc/xena/vm"]
+
+		// then
+		for _, f := range []seedFile{unit, wm, tmpfiles, marker} {
+			require.Equal(t, "root:root", f.Owner)
+			require.Equal(t, "0644", f.Permissions)
+		}
+		for _, line := range wantDisplay {
+			require.Contains(t, strings.Split(unit.decoded, "\n"), line)
+		}
+		for _, line := range wantWM {
+			require.Contains(t, strings.Split(wm.decoded, "\n"), line)
+		}
+		require.Equal(t, "d /run/xena-display 0700 dev dev -\n", tmpfiles.decoded)
+		require.True(t, found)
+		require.Empty(t, marker.decoded)
+		require.Contains(t, strings.Split(files["/etc/environment"].decoded, "\n"), "DISPLAY=:1")
+
+		script := files[firstboot].decoded
+		enable := strings.Index(script, "systemctl --global enable xena-display.service xena-wm.service")
+		linger := strings.Index(script, "loginctl enable-linger dev")
+		require.GreaterOrEqual(t, enable, 0)
+		require.Less(t, enable, linger)
+		require.Contains(t, script, "systemd-tmpfiles --create /etc/tmpfiles.d/xena-display.conf")
 	})
 
 	t.Run("happy path - wait online", func(t *testing.T) {
@@ -705,7 +750,8 @@ func TestRenderPrepareSeed(t *testing.T) {
 		want := []any{
 			"qemu-guest-agent", "unattended-upgrades", "docker.io", "rootlesskit", "uidmap", "slirp4netns",
 			"dbus-user-session", "socat", "tmux", "git", "gh", "jq", "sqlite3", "coreutils", "findutils", "nodejs",
-			"npm",
+			"npm", "tigervnc-standalone-server", "openbox", "fonts-dejavu-core", "libnss3", "libatk-bridge2.0-0t64",
+			"libgtk-3-0t64", "libgbm1", "libasound2t64", "libxss1", "libxshmfence1", "libdrm2",
 		}
 
 		// when
