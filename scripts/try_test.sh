@@ -21,10 +21,18 @@ write_fakes() {
 	mkdir -p "$work/fakebin"
 
 	write_fake go </dev/null
-	write_fake systemctl </dev/null
 	write_fake journalctl </dev/null
 
+	write_fake systemctl <<'EOF'
+if [[ "$2" == is-active ]]; then
+	[[ " ${FAKE_ACTIVE:-} " == *" $4 "* ]]
+fi
+EOF
+
 	write_fake systemd-run <<'EOF'
+if [[ -n "${FAKE_RUN_FAIL:-}" ]]; then
+	exit 1
+fi
 if [[ " $* " == *" --unit=xena-try-proxy "* ]]; then
 	: >"$XDG_RUNTIME_DIR/xena-try/tokend.sock"
 fi
@@ -97,6 +105,10 @@ assert_refused() {
 	! grep -q '^systemd-run' "$FAKE_LOG" || fail "started a unit after refusing"
 }
 
+assert_nothing_stopped() {
+	! grep -q '^systemctl --user stop' "$FAKE_LOG" || fail "stopped a unit after refusing"
+}
+
 test_try_refuses_missing_config() {
 	rm -rf "$home/.config/xena"
 
@@ -133,6 +145,40 @@ test_try_refuses_unpatchable_vm_config() {
 	assert_refused "bridge_address"
 }
 
+test_try_refuses_vm_config_missing_one_key() {
+	sed -i '/proxy_port/d' "$repo/config/vm.yaml"
+
+	assert_refused "proxy_port"
+}
+
+test_try_refuses_existing_tree() {
+	mkdir -p "$try_dir/bin"
+
+	assert_refused "make try-down"
+
+	[[ -d "$try_dir/bin" ]] || fail "existing tree removed"
+}
+
+test_try_refuses_running_unit() {
+	export FAKE_ACTIVE=xena-try-tokend
+
+	assert_refused "xena-try-tokend"
+	assert_nothing_stopped
+}
+
+test_try_refuses_existing_socket_dir() {
+	mkdir -p "$runtime/xena-try"
+
+	assert_refused "$runtime/xena-try"
+	assert_nothing_stopped
+
+	[[ -d "$runtime/xena-try" ]] || fail "existing socket directory removed"
+}
+
+test_try_refuses_unknown_subcommand() {
+	assert_refused "usage:" bogus
+}
+
 test_try_starts_three_units_proxy_first() {
 	run_try >/dev/null
 
@@ -144,13 +190,46 @@ test_try_starts_three_units_proxy_first() {
 	local missing
 	missing=$(grep '^systemd-run' "$FAKE_LOG" | grep -vc -- ' --collect ' || true)
 	[[ "$missing" -eq 0 ]] || fail "$missing systemd-run calls lack --collect"
+
+	missing=$(grep '^systemd-run' "$FAKE_LOG" | grep -vc -- " --setenv=PATH=/usr/bin:/bin:$home/.cargo/bin " || true)
+	[[ "$missing" -eq 0 ]] || fail "$missing systemd-run calls lack the service PATH"
+
+	missing=$(grep '^systemd-run' "$FAKE_LOG" | grep -vc -- ' --property=UMask=0077 ' || true)
+	[[ "$missing" -eq 0 ]] || fail "$missing systemd-run calls lack UMask=0077"
+}
+
+test_try_shell_gets_the_try_environment() {
+	TRY_SHELL="$work/record"
+	printf '#!/usr/bin/env bash\nenv >%q\n' "$work/shell.env" >"$TRY_SHELL"
+	chmod +x "$TRY_SHELL"
+
+	run_try >/dev/null 2>&1
+
+	local got="$work/shell.env"
+	grep -q "^PATH=$try_dir/bin:" "$got" || fail "shell PATH does not start with the try bin"
+	grep -qx 'XENA_TRY=1' "$got" || fail "shell lacks XENA_TRY=1"
+	grep -qx "XENA_CONFIG_DIR=$try_dir/config" "$got" || fail "shell lacks XENA_CONFIG_DIR"
+	grep -qx "XENA_TOKEND_SOCKET=$runtime/xena-try/tokend.sock" "$got" || fail "shell lacks XENA_TOKEND_SOCKET"
+	grep -qx 'XENA_TOKEND_UNIT=xena-try-tokend.service' "$got" || fail "shell lacks XENA_TOKEND_UNIT"
+}
+
+test_try_tears_down_after_a_failed_start() {
+	export FAKE_RUN_FAIL=1
+
+	if run_try >/dev/null 2>&1; then
+		fail "try succeeded, want the start to fail"
+	fi
+
+	assert_log "systemctl --user stop xena-try-proxy"
+	assert_absent "$try_dir"
+	assert_absent "$runtime/xena-try"
 }
 
 test_try_points_every_variable_inside_the_tree() {
 	run_try >/dev/null
 
 	local values value
-	values=$(grep '^systemd-run' "$FAKE_LOG" | grep -o -- '--setenv=[^ ]*' | cut -d= -f3-)
+	values=$(grep '^systemd-run' "$FAKE_LOG" | grep -o -- '--setenv=[^ ]*' | grep -v -- '^--setenv=PATH=' | cut -d= -f3-)
 	[[ -n "$values" ]] || fail "no --setenv flags recorded"
 
 	while IFS= read -r value; do
@@ -217,10 +296,17 @@ tests=(
 	test_try_refuses_missing_secrets
 	test_try_copies_trees_and_patches_vm_config
 	test_try_refuses_unpatchable_vm_config
+	test_try_refuses_vm_config_missing_one_key
+	test_try_refuses_existing_tree
+	test_try_refuses_running_unit
+	test_try_refuses_existing_socket_dir
+	test_try_refuses_unknown_subcommand
 	test_try_starts_three_units_proxy_first
+	test_try_shell_gets_the_try_environment
 	test_try_points_every_variable_inside_the_tree
 	test_try_down_stops_units_and_removes_dirs
 	test_try_tears_down_after_a_failed_shell
+	test_try_tears_down_after_a_failed_start
 )
 
 for t in "${tests[@]}"; do

@@ -37,18 +37,28 @@ teardown() {
 }
 
 check_sources() {
-	[[ -d "$config_src" ]] || refuse "missing $config_src: copy the real config there before running try"
-	[[ -d "$secrets_src" ]] || refuse "missing $secrets_src: copy the real secrets there before running try"
+	[[ -d "$config_src" ]] ||
+		refuse "missing $config_src: try copies the installed config, including the age identity"
+	[[ -d "$secrets_src" ]] ||
+		refuse "missing $secrets_src: try copies the installed secrets, including the GitHub App key"
+}
+
+check_idle() {
+	[[ ! -e "$try_dir" ]] || refuse "$try_dir exists: run make try-down first"
+
+	local unit
+	for unit in "${units[@]}"; do
+		! systemctl --user is-active --quiet "$unit" ||
+			refuse "$unit is running, maybe from another worktree: leave that try shell first"
+	done
+
+	[[ ! -e "$(socket_dir)" ]] || refuse "$(socket_dir) exists: leave the other try shell or run make try-down"
 }
 
 build() {
 	(
 		cd "$repo_dir"
-		mkdir -p vm/agent "$try_dir/bin"
-		CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
-			-trimpath \
-			-o vm/agent/xena-agent \
-			./cmd/xena-agent
+		mkdir -p "$try_dir/bin"
 		CGO_ENABLED=0 go build \
 			-trimpath \
 			-ldflags "-X main.version=try" \
@@ -81,6 +91,7 @@ seed() {
 	for dir in state proxy watch vm gateway guard expose; do
 		mkdir -p "$try_dir/$dir"
 	done
+
 	mkdir -p "$(socket_dir)"
 	chmod 700 "$(socket_dir)"
 }
@@ -116,6 +127,8 @@ start_unit() {
 		--user \
 		--unit="$unit" \
 		--collect \
+		--property=UMask=0077 \
+		--setenv=PATH="/usr/bin:/bin:$HOME/.cargo/bin" \
 		"${try_env[@]/#/--setenv=}" \
 		"$try_dir/bin/$binary"
 }
@@ -142,11 +155,13 @@ start() {
 }
 
 open_shell() {
-	local unit
 	echo "Running from $try_dir:"
+
+	local unit
 	for unit in "${units[@]}"; do
 		echo "  $unit: journalctl --user -u $unit"
 	done
+
 	warn "the try token service runs outside tokend.slice and its AppArmor profile: no egress fence, no file confinement"
 
 	env \
@@ -158,7 +173,7 @@ open_shell() {
 
 run() {
 	check_sources
-	[[ ! -e "$try_dir" ]] || refuse "$try_dir exists: run make try-down first"
+	check_idle
 
 	trap teardown EXIT
 	build

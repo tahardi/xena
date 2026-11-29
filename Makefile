@@ -114,7 +114,7 @@ test-scripts:
 	@./scripts/try_test.sh
 
 .PHONY: try
-try:
+try: agent
 	./scripts/try.sh
 
 .PHONY: try-down

@@ -276,6 +276,7 @@ func TestGitHubAppKey_Revoke(t *testing.T) {
 			if wantUnit == "" {
 				wantUnit = "xena-tokend.service"
 			}
+
 			srv := newGitHubServer(t, newKey, http.StatusOK)
 			cmd := &fakeCommand{results: map[string]fakeResult{"--user try-restart": tt.result}}
 			var out bytes.Buffer
