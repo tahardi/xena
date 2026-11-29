@@ -101,7 +101,13 @@ func startWriter(t *testing.T, db string) func() {
 	}()
 
 	require.Eventually(t, func() bool {
-		got, err := strconv.Atoi(runSqlite(t, db, "SELECT count(*) FROM notes"))
+		out, err := exec.CommandContext(t.Context(), "sqlite3", db, "SELECT count(*) FROM notes").Output()
+		if err != nil {
+			return false
+		}
+
+		got, err := strconv.Atoi(strings.TrimSpace(string(out)))
+
 		return err == nil && got > seededRows
 	}, 5*time.Second, 10*time.Millisecond)
 
