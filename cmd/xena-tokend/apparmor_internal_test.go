@@ -1,12 +1,12 @@
 package main
 
 import (
-	"os"
-	"os/exec"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/tahardi/xena/internal/apparmortest"
 )
 
 const profilePath = "../../deploy/apparmor/usr.local.bin.xena-tokend"
@@ -45,8 +45,8 @@ func TestTokendProfile(t *testing.T) {
 				t.Helper()
 
 				var writes []string
-				for _, rule := range fileRules(lines) {
-					if strings.ContainsAny(rulePerms(rule), "wakl") {
+				for _, rule := range apparmortest.FileRules(lines) {
+					if strings.ContainsAny(apparmortest.RulePerms(rule), "wakl") {
 						writes = append(writes, rule)
 					}
 				}
@@ -65,7 +65,7 @@ func TestTokendProfile(t *testing.T) {
 				t.Helper()
 
 				var xenaRules []string
-				for _, rule := range fileRules(lines) {
+				for _, rule := range apparmortest.FileRules(lines) {
 					if strings.Contains(rule, "/xena/") {
 						xenaRules = append(xenaRules, rule)
 					}
@@ -86,8 +86,8 @@ func TestTokendProfile(t *testing.T) {
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
 
-				for _, rule := range fileRules(lines) {
-					require.NotRegexp(t, `[uUpPcC]i?x`, rulePerms(rule), "child escapes the profile: %s", rule)
+				for _, rule := range apparmortest.FileRules(lines) {
+					require.NotRegexp(t, `[uUpPcC]i?x`, apparmortest.RulePerms(rule), "child escapes the profile: %s", rule)
 				}
 			},
 		},
@@ -118,13 +118,13 @@ func TestTokendProfile(t *testing.T) {
 				t.Helper()
 
 				var execs []string
-				for _, rule := range fileRules(lines) {
-					if strings.Contains(rulePerms(rule), "x") {
+				for _, rule := range apparmortest.FileRules(lines) {
+					if strings.Contains(apparmortest.RulePerms(rule), "x") {
 						execs = append(execs, rule)
 					}
 
 					if strings.Contains(rule, "/fs/cgroup/") {
-						require.Equal(t, "r", rulePerms(rule), "cgroup rule allows more than reading: %s", rule)
+						require.Equal(t, "r", apparmortest.RulePerms(rule), "cgroup rule allows more than reading: %s", rule)
 					}
 				}
 
@@ -223,22 +223,7 @@ func TestTokendProfile(t *testing.T) {
 			check: func(t *testing.T, _ []string) {
 				t.Helper()
 
-				if _, err := exec.LookPath("apparmor_parser"); err != nil {
-					t.Skip("apparmor_parser not installed")
-				}
-
-				cmd := exec.CommandContext(
-					t.Context(),
-					"apparmor_parser",
-					"-Q",
-					"-K",
-					"-I",
-					"/etc/apparmor.d",
-					profilePath,
-				)
-
-				out, err := cmd.CombinedOutput()
-				require.NoError(t, err, string(out))
+				apparmortest.RequireCompiles(t, profilePath)
 			},
 		},
 	}
@@ -246,40 +231,13 @@ func TestTokendProfile(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
-			profile, err := os.ReadFile(profilePath)
-			require.NoError(t, err)
+			lines := apparmortest.ReadLines(t, profilePath)
 
 			// when
-			var lines []string
-			for line := range strings.SplitSeq(string(profile), "\n") {
-				lines = append(lines, strings.TrimSpace(line))
-			}
+			check := tt.check
 
 			// then
-			tt.check(t, lines)
+			check(t, lines)
 		})
 	}
-}
-
-func fileRules(lines []string) []string {
-	var rules []string
-	for _, line := range lines {
-		path := line
-		for _, qualifier := range []string{"audit ", "allow ", "owner "} {
-			path = strings.TrimPrefix(path, qualifier)
-		}
-
-		isPath := strings.HasPrefix(path, "/") || strings.HasPrefix(path, "@{")
-		if isPath && strings.HasSuffix(line, ",") {
-			rules = append(rules, line)
-		}
-	}
-
-	return rules
-}
-
-func rulePerms(rule string) string {
-	fields := strings.Fields(strings.TrimSuffix(rule, ","))
-
-	return fields[len(fields)-1]
 }

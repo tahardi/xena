@@ -1,0 +1,44 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile xena-prompt /usr/local/bin/xena-prompt flags=(attach_disconnected) {
+  include <abstractions/base>
+  include <abstractions/nameservice-strict>
+  include <abstractions/dbus-session-strict>
+  include <abstractions/fonts>
+  include <abstractions/freedesktop.org>
+  include <abstractions/gtk>
+  include <abstractions/wayland>
+  include <abstractions/dconf>
+  include <abstractions/dbus-accessibility-strict>
+  include <abstractions/mesa>
+
+  network unix stream,
+
+  dbus send
+       bus=session
+       path=/org/freedesktop/Notifications
+       interface=org.freedesktop.Notifications
+       member={GetCapabilities,GetServerInformation,Notify}
+       peer=(label=unconfined),
+
+  /usr/local/bin/xena-prompt mr,
+  /usr/bin/age rix,
+  owner @{HOME}/.cargo/bin/age-plugin-yubikey rix,
+  /usr/bin/notify-send rix,
+  /usr/bin/zenity rix,
+
+  owner @{HOME}/.config/xena/age-identities.txt r,
+  owner @{HOME}/.local/share/xena/secrets/touch-check.age r,
+  /usr/local/share/xena/config/vm.yaml r,
+  /var/lib/xena-watch/ r,
+  /var/lib/xena-watch/alerts-*.jsonl r,
+  @{PROC}/@{pid}/cgroup r,
+  @{PROC}/@{pid}/mountinfo r,
+  @{sys}/fs/cgroup/{,**/}cpu.max r,
+  /dev/null rw,
+  /dev/tty rw,
+  /run/pcscd/pcscd.comm rw,
+  /run/xena-proxy/prompt.sock rw,
+}
