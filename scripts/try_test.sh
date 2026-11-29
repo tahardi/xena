@@ -33,6 +33,7 @@ EOF
 if [[ -n "${FAKE_RUN_FAIL:-}" ]]; then
 	exit 1
 fi
+
 if [[ " $* " == *" --unit=xena-try-proxy "* ]]; then
 	: >"$XDG_RUNTIME_DIR/xena-try/tokend.sock"
 fi
