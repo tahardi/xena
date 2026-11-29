@@ -212,3 +212,57 @@ func TestRunDisplay(t *testing.T) {
 		})
 	}
 }
+
+func TestStartDisplayCommand(t *testing.T) {
+	tests := []struct {
+		name       string
+		args       []string
+		wantExited bool
+		wantErr    string
+	}{
+		{
+			name:       "happy path - exit error is reported",
+			args:       []string{"-c", "exit 3"},
+			wantExited: true,
+			wantErr:    "exit status 3",
+		},
+		{
+			name: "happy path - stop ends a running command",
+			args: []string{"-c", "sleep 60"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			ctx := context.Background()
+
+			// when
+			stop, exited, err := startDisplayCommand(ctx, "sh", tt.args...)
+
+			// then
+			require.NoError(t, err)
+
+			if tt.wantExited {
+				select {
+				case exitErr := <-exited:
+					require.EqualError(t, exitErr, tt.wantErr)
+				case <-time.After(5 * time.Second):
+					t.Fatal("command did not exit")
+				}
+			}
+
+			stopped := make(chan struct{})
+			go func() {
+				stop()
+				close(stopped)
+			}()
+
+			select {
+			case <-stopped:
+			case <-time.After(5 * time.Second):
+				t.Fatal("stop did not return")
+			}
+		})
+	}
+}

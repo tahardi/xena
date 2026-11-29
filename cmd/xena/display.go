@@ -80,11 +80,7 @@ func runDisplay(ctx context.Context, deps displayDeps, stateDir, sshConfig strin
 		return fmt.Errorf("removing old display socket: %w", err)
 	}
 
-	_, _ = fmt.Fprintln(deps.out, "touch your YubiKey to "+displayReason)
-
-	if err := deps.desktop.Show(ctx, "Touch your YubiKey", "to "+displayReason, true); err != nil {
-		deps.logger.Warn("sending desktop notification", "error", err)
-	}
+	announceTouch(ctx, deps.desktop, deps.out, deps.logger, displayReason)
 
 	stop, exited, err := deps.start(ctx, "ssh", display.SSHArgs(sshConfig, local)...)
 	if err != nil {
