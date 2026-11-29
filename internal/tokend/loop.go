@@ -17,6 +17,8 @@ const (
 	unlockRetry  = 5 * time.Minute
 	quickRetry   = 10 * time.Second
 	quickTries   = 3
+	slowTries    = 3
+	lockedWait   = 6 * time.Hour
 	refreshRetry = time.Minute
 )
 
@@ -26,6 +28,7 @@ type Minter interface {
 
 type Loop struct {
 	Unlock func(ctx context.Context) (Minter, error)
+	Locked func(ctx context.Context)
 	Runner vmexec.Runner
 	Now    func() time.Time
 	Logger *slog.Logger
@@ -43,11 +46,8 @@ func (l *Loop) Step(ctx context.Context) (time.Duration, error) {
 		minter, err := l.Unlock(ctx)
 		if err != nil {
 			l.failed++
-			if l.failed <= quickTries {
-				return quickRetry, fmt.Errorf("unlocking app key: %w", err)
-			}
 
-			return unlockRetry, fmt.Errorf("unlocking app key: %w", err)
+			return l.unlockWait(ctx), fmt.Errorf("unlocking app key: %w", err)
 		}
 
 		l.failed = 0
@@ -83,4 +83,20 @@ func (l *Loop) Run(ctx context.Context) error {
 		case <-time.After(wait):
 		}
 	}
+}
+
+func (l *Loop) unlockWait(ctx context.Context) time.Duration {
+	if l.failed <= quickTries {
+		return quickRetry
+	}
+
+	if l.failed <= quickTries+slowTries {
+		return unlockRetry
+	}
+
+	if l.failed == quickTries+slowTries+1 && l.Locked != nil {
+		l.Locked(ctx)
+	}
+
+	return lockedWait
 }

@@ -76,12 +76,30 @@ func TestLoop_Step(t *testing.T) {
 		return time.Date(2026, 10, day, hour, minute, 0, 0, loc)
 	}
 
+	failAt := func(at time.Time, wait time.Duration) loopStep {
+		return loopStep{at: at, unlockErr: errUnlock, wantWait: wait, wantErrPrefix: "unlocking app key"}
+	}
+
+	giveUp := func(at time.Time) []loopStep {
+		return []loopStep{
+			failAt(at, 10*time.Second),
+			failAt(at, 10*time.Second),
+			failAt(at, 10*time.Second),
+			failAt(at, 5*time.Minute),
+			failAt(at, 5*time.Minute),
+			failAt(at, 5*time.Minute),
+			failAt(at, 6*time.Hour),
+		}
+	}
+
 	tests := []struct {
 		name        string
 		steps       []loopStep
 		wantUnlocks int
 		wantMints   int
 		wantPushes  int
+		wantLocked  int
+		noLocked    bool
 	}{
 		{
 			name: "happy path - first step unlocks, mints, pushes",
@@ -250,6 +268,39 @@ func TestLoop_Step(t *testing.T) {
 			wantPushes:  1,
 		},
 		{
+			name:        "happy path - stops asking after three slow retries",
+			steps:       giveUp(at(24, 0, 5)),
+			wantUnlocks: 7,
+			wantLocked:  1,
+		},
+		{
+			name: "happy path - stays quiet once locked",
+			steps: append(
+				giveUp(at(24, 0, 5)),
+				failAt(at(24, 6, 20), 6*time.Hour),
+				failAt(at(24, 12, 20), 6*time.Hour),
+			),
+			wantUnlocks: 9,
+			wantLocked:  1,
+		},
+		{
+			name: "happy path - a touch after the loop locks resumes the daily cycle",
+			steps: append(
+				giveUp(at(24, 0, 5)),
+				loopStep{at: at(24, 6, 20), expiresAt: at(24, 7, 20), wantWait: 50 * time.Minute},
+			),
+			wantUnlocks: 8,
+			wantMints:   1,
+			wantPushes:  1,
+			wantLocked:  1,
+		},
+		{
+			name:        "happy path - locks with no notifier",
+			steps:       giveUp(at(24, 0, 5)),
+			wantUnlocks: 7,
+			noLocked:    true,
+		},
+		{
 			name: "error - unlock fails",
 			steps: []loopStep{
 				{
@@ -295,6 +346,7 @@ func TestLoop_Step(t *testing.T) {
 			var now time.Time
 			var unlockErr error
 			unlocks := 0
+			locked := 0
 			minter := &fakeMinter{}
 			runner := &fakeRunner{}
 			loop := &tokend.Loop{
@@ -308,6 +360,10 @@ func TestLoop_Step(t *testing.T) {
 				Runner: runner,
 				Now:    func() time.Time { return now },
 				Logger: slog.New(slog.DiscardHandler),
+			}
+
+			if !tt.noLocked {
+				loop.Locked = func(_ context.Context) { locked++ }
 			}
 
 			for _, s := range tt.steps {
@@ -335,6 +391,7 @@ func TestLoop_Step(t *testing.T) {
 
 			// then
 			assert.Equal(t, tt.wantUnlocks, unlocks)
+			assert.Equal(t, tt.wantLocked, locked)
 			assert.Equal(t, tt.wantMints, minter.calls)
 			require.Len(t, runner.calls, tt.wantPushes)
 			for _, c := range runner.calls {
