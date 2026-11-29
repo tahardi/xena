@@ -13,14 +13,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
 
-const (
-	snapshotMember = ".claude-mem/claude-mem.db"
-	seededRows     = 50
-)
+const seededRows = 50
 
 func readMembers(t *testing.T, r io.Reader) (map[string]byte, map[string][]byte) {
 	t.Helper()
@@ -102,6 +100,11 @@ func startWriter(t *testing.T, db string) func() {
 		}
 	}()
 
+	require.Eventually(t, func() bool {
+		got, err := strconv.Atoi(runSqlite(t, db, "SELECT count(*) FROM notes"))
+		return err == nil && got > seededRows
+	}, 5*time.Second, 10*time.Millisecond)
+
 	return func() {
 		cancel()
 		<-done
@@ -156,11 +159,23 @@ func TestAgent_exportMemory(t *testing.T) {
 			name: "happy path - database snapshot",
 			setup: func(t *testing.T, home string) {
 				t.Helper()
+				writeFile(t, filepath.Join(home, ".claude", "projects", "p1", "memory", "m.md"), "memory")
 				seedDatabase(t, home)
 			},
-			wantMembers:  []string{snapshotMember},
-			notMembers:   []string{snapshotMember + "-wal", snapshotMember + "-shm"},
+			wantMembers:  []string{".claude/projects/p1/memory/m.md", snapshotName},
+			notMembers:   []string{snapshotName + "-wal", snapshotName + "-shm"},
 			wantSnapshot: true,
+		},
+		{
+			name: "happy path - skips symlinked database",
+			setup: func(t *testing.T, home string) {
+				t.Helper()
+				other := filepath.Join(home, "other")
+				seedDatabase(t, other)
+				require.NoError(t, os.MkdirAll(filepath.Join(home, ".claude-mem"), 0o700))
+				require.NoError(t, os.Symlink(filepath.Join(other, snapshotName), filepath.Join(home, snapshotName)))
+			},
+			notMembers: []string{snapshotName},
 		},
 		{
 			name: "happy path - snapshot while a writer commits",
@@ -169,8 +184,8 @@ func TestAgent_exportMemory(t *testing.T) {
 				seedDatabase(t, home)
 			},
 			writer:       true,
-			wantMembers:  []string{snapshotMember},
-			notMembers:   []string{snapshotMember + "-wal", snapshotMember + "-shm"},
+			wantMembers:  []string{snapshotName},
+			notMembers:   []string{snapshotName + "-wal", snapshotName + "-shm"},
 			wantSnapshot: true,
 		},
 		{
@@ -179,7 +194,7 @@ func TestAgent_exportMemory(t *testing.T) {
 				t.Helper()
 				junk := make([]byte, 4096)
 				_, _ = rand.Read(junk)
-				writeFile(t, filepath.Join(home, snapshotMember), string(junk))
+				writeFile(t, filepath.Join(home, snapshotName), string(junk))
 			},
 			wantErr: true,
 		},
@@ -230,7 +245,7 @@ func TestAgent_exportMemory(t *testing.T) {
 
 			stopWriter := func() {}
 			if tt.writer {
-				stopWriter = startWriter(t, filepath.Join(h.agent.home, snapshotMember))
+				stopWriter = startWriter(t, filepath.Join(h.agent.home, snapshotName))
 			}
 
 			// when
@@ -238,6 +253,12 @@ func TestAgent_exportMemory(t *testing.T) {
 			stopWriter()
 
 			// then
+			entries, readErr := os.ReadDir(h.agent.home)
+			require.NoError(t, readErr)
+			for _, e := range entries {
+				require.False(t, strings.HasPrefix(e.Name(), ".xena-export-"), e.Name())
+			}
+
 			if tt.wantErr {
 				require.Error(t, err)
 				return
@@ -255,13 +276,7 @@ func TestAgent_exportMemory(t *testing.T) {
 			}
 
 			if tt.wantSnapshot {
-				requireSnapshot(t, bodies[snapshotMember])
-			}
-
-			entries, err := os.ReadDir(h.agent.home)
-			require.NoError(t, err)
-			for _, e := range entries {
-				require.False(t, strings.HasPrefix(e.Name(), ".xena-export-"), e.Name())
+				requireSnapshot(t, bodies[snapshotName])
 			}
 
 			if tt.wantMembers == nil && tt.notMembers == nil {

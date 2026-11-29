@@ -57,13 +57,14 @@ func (r *fakeRunner) Run(_ context.Context, verb string, args []string, stdin io
 	return r.out[verb], r.err[verb]
 }
 
-func fakeSqlite(t *testing.T, fail bool, torn bool) string {
+func fakeSqlite(t *testing.T, fail, torn, empty bool) string {
 	t.Helper()
 
 	body := `[ "$#" -eq 4 ] || exit 9
 [ "$1 $2 $4" = "-readonly -safe .dump" ] || exit 9
 [ -f "$3" ] || exit 8
 [ "` + strconv.FormatBool(fail) + `" = false ] || exit 1
+[ "` + strconv.FormatBool(empty) + `" = false ] || exit 0
 echo 'BEGIN TRANSACTION;'
 printf 'INSERT INTO notes VALUES(%s);\n' "'token ` + syncSecret + `'"
 if [ "` + strconv.FormatBool(torn) + `" = true ]; then
@@ -172,6 +173,7 @@ func TestSync_Pull(t *testing.T) {
 		gitleaksMode  string
 		sqliteFails   bool
 		sqliteTorn    bool
+		sqliteEmpty   bool
 		want          memory.Result
 		wantFiles     map[string]string
 		wantErr       error
@@ -227,6 +229,14 @@ func TestSync_Pull(t *testing.T) {
 			export:        fullExport,
 			existing:      true,
 			sqliteTorn:    true,
+			wantErr:       memory.ErrTornDatabase,
+			wantErrPrefix: "dumping claude-mem: incomplete claude-mem dump",
+		},
+		{
+			name:          "error - empty claude-mem dump",
+			export:        fullExport,
+			existing:      true,
+			sqliteEmpty:   true,
 			wantErr:       memory.ErrTornDatabase,
 			wantErrPrefix: "dumping claude-mem: incomplete claude-mem dump",
 		},
@@ -287,7 +297,7 @@ func TestSync_Pull(t *testing.T) {
 				runner,
 				dir,
 				fakeSyncGitleaks(t, cmp.Or(tt.gitleaksMode, "once")),
-				fakeSqlite(t, tt.sqliteFails, tt.sqliteTorn),
+				fakeSqlite(t, tt.sqliteFails, tt.sqliteTorn, tt.sqliteEmpty),
 				func() time.Time { return now },
 				slog.New(slog.DiscardHandler),
 			)
