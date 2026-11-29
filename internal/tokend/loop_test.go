@@ -1,6 +1,7 @@
 package tokend_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -298,7 +299,22 @@ func TestLoop_Step(t *testing.T) {
 			name:        "happy path - locks with no notifier",
 			steps:       giveUp(at(24, 0, 5)),
 			wantUnlocks: 7,
+			wantLocked:  1,
 			noLocked:    true,
+		},
+		{
+			name: "happy path - locks again on a later night after a touch",
+			steps: append(
+				append(
+					giveUp(at(24, 0, 5)),
+					loopStep{at: at(24, 6, 20), expiresAt: at(24, 7, 20), wantWait: 50 * time.Minute},
+				),
+				giveUp(at(25, 0, 5))...,
+			),
+			wantUnlocks: 15,
+			wantMints:   1,
+			wantPushes:  1,
+			wantLocked:  2,
 		},
 		{
 			name: "error - unlock fails",
@@ -345,6 +361,7 @@ func TestLoop_Step(t *testing.T) {
 			// given
 			var now time.Time
 			var unlockErr error
+			var logs bytes.Buffer
 			unlocks := 0
 			locked := 0
 			minter := &fakeMinter{}
@@ -359,7 +376,7 @@ func TestLoop_Step(t *testing.T) {
 				},
 				Runner: runner,
 				Now:    func() time.Time { return now },
-				Logger: slog.New(slog.DiscardHandler),
+				Logger: slog.New(slog.NewJSONHandler(&logs, nil)),
 			}
 
 			if !tt.noLocked {
@@ -391,7 +408,13 @@ func TestLoop_Step(t *testing.T) {
 
 			// then
 			assert.Equal(t, tt.wantUnlocks, unlocks)
-			assert.Equal(t, tt.wantLocked, locked)
+			wantHook := tt.wantLocked
+			if tt.noLocked {
+				wantHook = 0
+			}
+
+			assert.Equal(t, wantHook, locked)
+			assert.Equal(t, tt.wantLocked, strings.Count(logs.String(), `"msg":"stopping unlock prompts"`))
 			assert.Equal(t, tt.wantMints, minter.calls)
 			require.Len(t, runner.calls, tt.wantPushes)
 			for _, c := range runner.calls {

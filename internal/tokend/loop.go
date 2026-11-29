@@ -94,7 +94,13 @@ func (l *Loop) unlockWait(ctx context.Context) time.Duration {
 		return unlockRetry
 	}
 
-	if l.failed == quickTries+slowTries+1 && l.Locked != nil {
+	if l.failed != quickTries+slowTries+1 {
+		return lockedWait
+	}
+
+	l.Logger.Warn("stopping unlock prompts", "retry_in", lockedWait)
+
+	if l.Locked != nil {
 		l.Locked(ctx)
 	}
 
