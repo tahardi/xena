@@ -57,14 +57,20 @@ func (r *fakeRunner) Run(_ context.Context, verb string, args []string, stdin io
 	return r.out[verb], r.err[verb]
 }
 
-func fakeSqlite(t *testing.T, fail bool) string {
+func fakeSqlite(t *testing.T, fail bool, torn bool) string {
 	t.Helper()
 
 	body := `[ "$#" -eq 4 ] || exit 9
 [ "$1 $2 $4" = "-readonly -safe .dump" ] || exit 9
 [ -f "$3" ] || exit 8
 [ "` + strconv.FormatBool(fail) + `" = false ] || exit 1
+echo 'BEGIN TRANSACTION;'
 printf 'INSERT INTO notes VALUES(%s);\n' "'token ` + syncSecret + `'"
+if [ "` + strconv.FormatBool(torn) + `" = true ]; then
+  echo 'ROLLBACK; -- due to errors'
+else
+  echo 'COMMIT;'
+fi
 `
 
 	return writeScript(t, t.TempDir(), "sqlite3", body)
@@ -101,6 +107,8 @@ func exportTar(t *testing.T, entries ...tarEntry) []byte {
 
 	return buildTar(t, entries).Bytes()
 }
+
+const wholeDump = "BEGIN TRANSACTION;\nINSERT INTO notes VALUES('token [REDACTED:github-pat]');\nCOMMIT;\n"
 
 var fullExport = []tarEntry{
 	{name: memoryPath, body: "remember this"},
@@ -163,6 +171,7 @@ func TestSync_Pull(t *testing.T) {
 		force         bool
 		gitleaksMode  string
 		sqliteFails   bool
+		sqliteTorn    bool
 		want          memory.Result
 		wantFiles     map[string]string
 		wantErr       error
@@ -174,7 +183,7 @@ func TestSync_Pull(t *testing.T) {
 			want:   memory.Result{Time: now, Files: 2, Redactions: 1},
 			wantFiles: map[string]string{
 				"projects/p/memory/MEMORY.md": "remember this",
-				"claude-mem/claude-mem.sql":   "INSERT INTO notes VALUES('token [REDACTED:github-pat]');\n",
+				"claude-mem/claude-mem.sql":   wholeDump,
 			},
 		},
 		{
@@ -184,7 +193,7 @@ func TestSync_Pull(t *testing.T) {
 			want:     memory.Result{Time: now, Files: 2, Redactions: 1},
 			wantFiles: map[string]string{
 				"projects/p/memory/MEMORY.md": "remember this",
-				"claude-mem/claude-mem.sql":   "INSERT INTO notes VALUES('token [REDACTED:github-pat]');\n",
+				"claude-mem/claude-mem.sql":   wholeDump,
 			},
 		},
 		{
@@ -212,6 +221,14 @@ func TestSync_Pull(t *testing.T) {
 			existing:      true,
 			sqliteFails:   true,
 			wantErrPrefix: "dumping claude-mem",
+		},
+		{
+			name:          "error - torn claude-mem dump",
+			export:        fullExport,
+			existing:      true,
+			sqliteTorn:    true,
+			wantErr:       memory.ErrTornDatabase,
+			wantErrPrefix: "dumping claude-mem: incomplete claude-mem dump",
 		},
 		{
 			name:          "error - scan fails",
@@ -270,7 +287,7 @@ func TestSync_Pull(t *testing.T) {
 				runner,
 				dir,
 				fakeSyncGitleaks(t, cmp.Or(tt.gitleaksMode, "once")),
-				fakeSqlite(t, tt.sqliteFails),
+				fakeSqlite(t, tt.sqliteFails, tt.sqliteTorn),
 				func() time.Time { return now },
 				slog.New(slog.DiscardHandler),
 			)

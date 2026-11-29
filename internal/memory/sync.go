@@ -12,14 +12,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/tahardi/xena/internal/vmexec"
 )
 
+const dumpTailBytes = 64
+
 var (
 	ErrEmptyExport   = errors.New("empty memory export")
 	ErrSecretsRemain = errors.New("secrets remain after redaction")
+	ErrTornDatabase  = errors.New("incomplete claude-mem dump")
 )
 
 type Result struct {
@@ -145,7 +149,9 @@ func (s *Sync) dumpDB(ctx context.Context, staging string) error {
 		return err
 	}
 
-	out, err := os.OpenFile(filepath.Join(outDir, "claude-mem.sql"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
+	sqlPath := filepath.Join(outDir, "claude-mem.sql")
+
+	out, err := os.OpenFile(sqlPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
 	if err != nil {
 		return err
 	}
@@ -159,7 +165,11 @@ func (s *Sync) dumpDB(ctx context.Context, staging string) error {
 		return err
 	}
 
-	return out.Close()
+	if err := out.Close(); err != nil {
+		return err
+	}
+
+	return checkWholeDump(sqlPath)
 }
 
 func (s *Sync) checkNotEmpty(files int, force bool) error {
@@ -235,4 +245,28 @@ func tarTree(dir string) (*bytes.Buffer, error) {
 	}
 
 	return &buf, nil
+}
+
+func checkWholeDump(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+
+	tail := make([]byte, min(info.Size(), dumpTailBytes))
+	if _, err := f.ReadAt(tail, info.Size()-int64(len(tail))); err != nil {
+		return err
+	}
+
+	if !strings.HasSuffix(strings.TrimSpace(string(tail)), "COMMIT;") {
+		return ErrTornDatabase
+	}
+
+	return nil
 }

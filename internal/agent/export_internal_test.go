@@ -2,47 +2,186 @@ package agent
 
 import (
 	"archive/tar"
+	"context"
+	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
-func listMembers(t *testing.T, r io.Reader) map[string]byte {
+const (
+	snapshotMember = ".claude-mem/claude-mem.db"
+	seededRows     = 50
+)
+
+func readMembers(t *testing.T, r io.Reader) (map[string]byte, map[string][]byte) {
 	t.Helper()
 
 	members := map[string]byte{}
+	bodies := map[string][]byte{}
 	tr := tar.NewReader(r)
 
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return members
+			return members, bodies
 		}
 
 		require.NoError(t, err)
 		members[h.Name] = h.Typeflag
+
+		body, err := io.ReadAll(tr)
+		require.NoError(t, err)
+		bodies[h.Name] = body
 	}
+}
+
+func runSqlite(t *testing.T, db string, args ...string) string {
+	t.Helper()
+
+	// #nosec G204 -- the database path and SQL come from this test file only.
+	out, err := exec.CommandContext(t.Context(), "sqlite3", append([]string{db}, args...)...).CombinedOutput()
+	require.NoError(t, err, string(out))
+
+	return strings.TrimSpace(string(out))
+}
+
+func seedDatabase(t *testing.T, home string) string {
+	t.Helper()
+
+	db := filepath.Join(home, ".claude-mem", "claude-mem.db")
+	require.NoError(t, os.MkdirAll(filepath.Dir(db), 0o700))
+
+	values := make([]string, 0, seededRows)
+	for i := range seededRows {
+		values = append(values, fmt.Sprintf("(%d, 'note %d')", i, i))
+	}
+
+	runSqlite(
+		t,
+		db,
+		".filectrl persist_wal 1",
+		"PRAGMA journal_mode=WAL",
+		"CREATE TABLE notes(id INTEGER PRIMARY KEY, body TEXT)",
+		"INSERT INTO notes VALUES "+strings.Join(values, ", "),
+	)
+
+	require.FileExists(t, db+"-wal")
+	require.FileExists(t, db+"-shm")
+
+	return db
+}
+
+func startWriter(t *testing.T, db string) func() {
+	t.Helper()
+
+	cmd := exec.CommandContext(t.Context(), "sqlite3", db)
+	stdin, err := cmd.StdinPipe()
+	require.NoError(t, err)
+	require.NoError(t, cmd.Start())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		_, _ = io.WriteString(stdin, ".timeout 5000\nPRAGMA synchronous=OFF;\n")
+		for i := seededRows; ctx.Err() == nil; i++ {
+			if _, err := fmt.Fprintf(stdin, "INSERT INTO notes VALUES (%d, 'note %d');\n", i, i); err != nil {
+				return
+			}
+		}
+	}()
+
+	return func() {
+		cancel()
+		<-done
+		_ = stdin.Close()
+		require.NoError(t, cmd.Wait())
+
+		got, err := strconv.Atoi(runSqlite(t, db, "SELECT count(*) FROM notes"))
+		require.NoError(t, err)
+		require.Greater(t, got, seededRows)
+	}
+}
+
+func requireSnapshot(t *testing.T, body []byte) {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "snapshot.db")
+	require.NoError(t, os.WriteFile(path, body, 0o600))
+
+	require.Equal(t, "ok", runSqlite(t, path, "-readonly", "PRAGMA integrity_check"))
+
+	got := runSqlite(t, path, "-readonly", "SELECT count(*) FROM notes WHERE id < "+strconv.Itoa(seededRows))
+	require.Equal(t, strconv.Itoa(seededRows), got)
 }
 
 func TestAgent_exportMemory(t *testing.T) {
 	tests := []struct {
-		name        string
-		setup       func(t *testing.T, home string)
-		wantMembers []string
-		notMembers  []string
+		name         string
+		setup        func(t *testing.T, home string)
+		writer       bool
+		wantMembers  []string
+		notMembers   []string
+		wantSnapshot bool
+		wantErr      bool
 	}{
 		{
-			name: "happy path - memory and claude-mem",
+			name: "happy path - skips the vector index and settings",
 			setup: func(t *testing.T, home string) {
 				t.Helper()
 				writeFile(t, filepath.Join(home, ".claude", "projects", "p1", "memory", "m.md"), "memory")
-				writeFile(t, filepath.Join(home, ".claude-mem", "db"), "db")
+				writeFile(t, filepath.Join(home, ".claude-mem", "chroma", "x.bin"), "vectors")
+				writeFile(t, filepath.Join(home, ".claude-mem", "settings.json"), "{}")
+				writeFile(t, filepath.Join(home, ".claude-mem", "logs", "a.log"), "log")
 			},
-			wantMembers: []string{".claude/projects/p1/memory/m.md", ".claude-mem/db"},
+			wantMembers: []string{".claude/projects/p1/memory/m.md"},
+			notMembers: []string{
+				".claude-mem/chroma/x.bin",
+				".claude-mem/settings.json",
+				".claude-mem/logs/a.log",
+			},
+		},
+		{
+			name: "happy path - database snapshot",
+			setup: func(t *testing.T, home string) {
+				t.Helper()
+				seedDatabase(t, home)
+			},
+			wantMembers:  []string{snapshotMember},
+			notMembers:   []string{snapshotMember + "-wal", snapshotMember + "-shm"},
+			wantSnapshot: true,
+		},
+		{
+			name: "happy path - snapshot while a writer commits",
+			setup: func(t *testing.T, home string) {
+				t.Helper()
+				seedDatabase(t, home)
+			},
+			writer:       true,
+			wantMembers:  []string{snapshotMember},
+			notMembers:   []string{snapshotMember + "-wal", snapshotMember + "-shm"},
+			wantSnapshot: true,
+		},
+		{
+			name: "error - database is not a database",
+			setup: func(t *testing.T, home string) {
+				t.Helper()
+				junk := make([]byte, 4096)
+				_, _ = rand.Read(junk)
+				writeFile(t, filepath.Join(home, snapshotMember), string(junk))
+			},
+			wantErr: true,
 		},
 		{
 			name:  "happy path - nothing to export",
@@ -89,19 +228,40 @@ func TestAgent_exportMemory(t *testing.T) {
 			h := newHarness(t, "")
 			tt.setup(t, h.agent.home)
 
+			stopWriter := func() {}
+			if tt.writer {
+				stopWriter = startWriter(t, filepath.Join(h.agent.home, snapshotMember))
+			}
+
 			// when
-			err := h.agent.exportMemory()
+			err := h.agent.exportMemory(context.Background())
+			stopWriter()
 
 			// then
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+
 			require.NoError(t, err)
 
-			members := listMembers(t, h.stdout)
+			members, bodies := readMembers(t, h.stdout)
 			for _, name := range tt.wantMembers {
 				require.Equal(t, byte(tar.TypeReg), members[name], name)
 			}
 
 			for _, name := range tt.notMembers {
 				require.NotContains(t, members, name)
+			}
+
+			if tt.wantSnapshot {
+				requireSnapshot(t, bodies[snapshotMember])
+			}
+
+			entries, err := os.ReadDir(h.agent.home)
+			require.NoError(t, err)
+			for _, e := range entries {
+				require.False(t, strings.HasPrefix(e.Name(), ".xena-export-"), e.Name())
 			}
 
 			if tt.wantMembers == nil && tt.notMembers == nil {
