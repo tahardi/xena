@@ -265,36 +265,42 @@ func TestProvisioner_Provision(t *testing.T) {
 	notLoggedIn[afterLogin].Err = errFake
 
 	tests := []struct {
-		name        string
-		responses   []response
-		repos       []string
-		getErr      error
-		noRestorer  bool
-		wantLines   []string
-		wantErr     error
-		wantPrefix  string
-		wantNoCalls bool
+		name          string
+		responses     []response
+		repos         []string
+		getErr        error
+		noRestorer    bool
+		wantLines     []string
+		wantErr       error
+		wantPrefix    string
+		wantNoCalls   bool
+		usedVM        bool
+		wantFreshGone bool
 	}{
 		{
-			name:      "happy path - provisions the vm",
-			responses: happy(),
-			wantLines: allLines,
+			name:          "happy path - provisions the vm",
+			responses:     happy(),
+			wantLines:     allLines,
+			wantFreshGone: true,
 		},
 		{
-			name:       "happy path - no memory to restore",
-			responses:  slices.DeleteFunc(happy(), func(r response) bool { return r.Match == restoreCall }),
-			noRestorer: true,
-			wantLines:  slices.DeleteFunc(slices.Clone(allLines), func(l string) bool { return l == restoreCall }),
+			name:          "happy path - no memory to restore",
+			responses:     slices.DeleteFunc(happy(), func(r response) bool { return r.Match == restoreCall }),
+			noRestorer:    true,
+			wantLines:     slices.DeleteFunc(slices.Clone(allLines), func(l string) bool { return l == restoreCall }),
+			wantFreshGone: true,
 		},
 		{
-			name:      "happy path - memory already in the vm",
-			responses: replace(restoreCall, response{Match: restoreCall, Err: importExists}),
-			wantLines: allLines,
+			name:          "happy path - memory already in the vm",
+			responses:     replace(restoreCall, response{Match: restoreCall, Err: importExists}),
+			wantLines:     allLines,
+			wantFreshGone: true,
 		},
 		{
-			name:      "happy path - already logged in",
-			responses: loggedIn(),
-			wantLines: append(upTo(restoreCall)[:len(upTo(restoreCall))-1], credsCall, exitCall),
+			name:          "happy path - already logged in",
+			responses:     loggedIn(),
+			wantLines:     append(upTo(restoreCall)[:len(upTo(restoreCall))-1], credsCall, exitCall),
+			wantFreshGone: true,
 		},
 		{
 			name:       "error - memory import fails",
@@ -321,9 +327,10 @@ func TestProvisioner_Provision(t *testing.T) {
 			wantPrefix: "checking managed settings: ",
 		},
 		{
-			name:      "happy path - restarts the token daemon when the first touch is missed",
-			responses: tokenRetry,
-			wantLines: tokenRetryLines,
+			name:          "happy path - restarts the token daemon when the first touch is missed",
+			responses:     tokenRetry,
+			wantLines:     tokenRetryLines,
+			wantFreshGone: true,
 		},
 		{
 			name:       "error - token never arrives",
@@ -408,6 +415,22 @@ func TestProvisioner_Provision(t *testing.T) {
 			wantPrefix: "restoring memory: ",
 		},
 		{
+			name:          "error - used vm is not logged in",
+			usedVM:        true,
+			responses:     slices.Concat(happy()[:14], []response{{Match: exitCall}}),
+			wantErr:       ErrUsedVM,
+			wantPrefix:    "logging in to claude: ",
+			wantLines:     upTo(credsCall),
+			wantFreshGone: true,
+		},
+		{
+			name:          "happy path - used vm already logged in",
+			usedVM:        true,
+			responses:     loggedIn(),
+			wantLines:     append(upTo(restoreCall)[:len(upTo(restoreCall))-1], credsCall, exitCall),
+			wantFreshGone: true,
+		},
+		{
 			name:       "error - not logged in",
 			responses:  notLoggedIn,
 			wantLines:  allLines,
@@ -419,6 +442,14 @@ func TestProvisioner_Provision(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
+			stateDir := t.TempDir()
+			t.Setenv("XENA_STATE_DIR", stateDir)
+
+			fresh := filepath.Join(stateDir, "vm-fresh")
+			if !tt.usedVM {
+				require.NoError(t, os.WriteFile(fresh, []byte("2026-11-23T00:00:00Z\n"), 0o600))
+			}
+
 			out := &bytes.Buffer{}
 			outAt := map[string]string{}
 			responses := slices.Clone(tt.responses)
@@ -509,6 +540,13 @@ func TestProvisioner_Provision(t *testing.T) {
 
 			if restore := slices.Index(lines, restoreCall); restore >= 0 && slices.Contains(lines, loginCall) {
 				require.Less(t, restore, slices.Index(lines, loginCall))
+			}
+
+			_, statErr := os.Stat(fresh)
+			if tt.wantFreshGone {
+				require.ErrorIs(t, statErr, fs.ErrNotExist)
+			} else {
+				require.NoError(t, statErr)
 			}
 		})
 	}
