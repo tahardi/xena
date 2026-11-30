@@ -14,6 +14,7 @@ import (
 
 	"github.com/tahardi/xena/internal/backup"
 	"github.com/tahardi/xena/internal/config"
+	"github.com/tahardi/xena/internal/notify"
 	"github.com/tahardi/xena/internal/secrets"
 )
 
@@ -32,6 +33,8 @@ type backupDeps struct {
 	Sources        []backup.Source
 	MountInfo      string
 	Out            io.Writer
+	Prompt         io.Writer
+	Desktop        touchShower
 	Now            func() time.Time
 	Logger         *slog.Logger
 }
@@ -66,6 +69,8 @@ func defaultBackupDeps(logger *slog.Logger) (backupDeps, error) {
 		},
 		MountInfo: "/proc/self/mountinfo",
 		Out:       os.Stdout,
+		Prompt:    os.Stderr,
+		Desktop:   notify.Desktop{Run: notify.ExecRun},
 		Now:       time.Now,
 		Logger:    logger,
 	}, nil
@@ -144,6 +149,8 @@ func backupRestore(ctx context.Context, args []string, deps backupDeps) error {
 		return err
 	}
 
+	announceTouch(ctx, deps.Desktop, deps.Prompt, deps.Logger, "restore a backup")
+
 	if err := backup.Restore(ctx, deps.Age, identity, paths[0], paths[1]); err != nil {
 		return err
 	}
@@ -157,6 +164,8 @@ func backupVerify(ctx context.Context, args []string, deps backupDeps) error {
 	if err != nil {
 		return err
 	}
+
+	announceTouch(ctx, deps.Desktop, deps.Prompt, deps.Logger, "verify a backup")
 
 	if err := backup.Verify(ctx, deps.Age, identity, paths[0]); err != nil {
 		return err

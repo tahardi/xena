@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -18,14 +19,15 @@ import (
 
 func TestRunBackupWith(t *testing.T) {
 	tests := []struct {
-		name     string
-		args     func(p backupPaths) []string
-		noConfig bool
-		config   string
-		existing []string
-		wantOut  string
-		wantErr  error
-		wantText string
+		name      string
+		args      func(p backupPaths) []string
+		noConfig  bool
+		config    string
+		existing  []string
+		wantOut   string
+		wantErr   error
+		wantText  string
+		wantTouch []string
 	}{
 		{
 			name:     "happy path - backs up and prunes",
@@ -42,17 +44,20 @@ func TestRunBackupWith(t *testing.T) {
 			args: func(p backupPaths) []string {
 				return []string{"restore", p.archive, p.target, "--identity", p.identity}
 			},
-			wantOut: "restored {archive} into {target}\n",
+			wantOut:   "restored {archive} into {target}\n",
+			wantTouch: []string{"Touch your YubiKey: to restore a backup"},
 		},
 		{
-			name:    "happy path - verify",
-			args:    func(p backupPaths) []string { return []string{"verify", p.archive, "--identity", p.identity} },
-			wantOut: "verified {archive}\n",
+			name:      "happy path - verify",
+			wantTouch: []string{"Touch your YubiKey: to verify a backup"},
+			args:      func(p backupPaths) []string { return []string{"verify", p.archive, "--identity", p.identity} },
+			wantOut:   "verified {archive}\n",
 		},
 		{
-			name:    "happy path - verify with default identity",
-			args:    func(p backupPaths) []string { return []string{"verify", p.archive} },
-			wantOut: "verified {archive}\n",
+			name:      "happy path - verify with default identity",
+			wantTouch: []string{"Touch your YubiKey: to verify a backup"},
+			args:      func(p backupPaths) []string { return []string{"verify", p.archive} },
+			wantOut:   "verified {archive}\n",
 		},
 		{
 			name:    "error - restore without target",
@@ -115,6 +120,10 @@ func TestRunBackupWith(t *testing.T) {
 			if tt.wantErr != nil {
 				return
 			}
+
+			shower, ok := deps.Desktop.(*fakeShower)
+			require.True(t, ok)
+			assert.Equal(t, tt.wantTouch, shower.shown)
 
 			want := strings.NewReplacer(
 				"{mount}", mount,
@@ -207,6 +216,8 @@ func newBackupDeps(t *testing.T) (backupDeps, *bytes.Buffer, string) {
 		Sources:        []backup.Source{{Name: "config", Dir: configDir}},
 		MountInfo:      mountinfo,
 		Out:            out,
+		Prompt:         io.Discard,
+		Desktop:        &fakeShower{},
 		Now:            func() time.Time { return time.Date(2026, 10, 24, 2, 0, 0, 0, time.Local) },
 		Logger:         slog.New(slog.DiscardHandler),
 	}, out, mount
