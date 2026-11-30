@@ -21,13 +21,14 @@ const (
 	sshCfg      = "ssh -F /c/ssh_config xena-dev -- "
 	jiraEnv     = "JIRA_SITE=https://example.atlassian.net\nJIRA_EMAIL=bot@example.com\nJIRA_TOKEN=jira-fake-0000\n"
 	versionCall = sshCfg + "claude --version"
-	settingCall = sshCfg + "test -f /etc/claude-code/managed-settings.json"
-	clearCall   = sshCfg + "rm -f /home/dev/.config/xena/github-token"
-	daemonCall  = "systemctl --user restart xena-tokend.service"
-	tokenCall   = sshCfg + "test -s /home/dev/.config/xena/github-token"
-	healthCall  = "agent health"
-	jiraPut     = "agent secret-put jira-token"
-	linkCall    = sshCfg + "mkdir -p /home/dev/.config/jira && " +
+	settingCall = sshCfg + "jq -e '.hooks | has(\"Notification\") and has(\"SessionStart\") and has(\"Stop\") and " +
+		"has(\"UserPromptSubmit\")' /etc/claude-code/managed-settings.json"
+	clearCall  = sshCfg + "rm -f /home/dev/.config/xena/github-token"
+	daemonCall = "systemctl --user restart xena-tokend.service"
+	tokenCall  = sshCfg + "test -s /home/dev/.config/xena/github-token"
+	healthCall = "agent health"
+	jiraPut    = "agent secret-put jira-token"
+	linkCall   = sshCfg + "mkdir -p /home/dev/.config/jira && " +
 		"ln -sfn /home/dev/.config/xena/jira-token /home/dev/.config/jira/env"
 	cloneXena = sshCfg + "test -d /home/dev/Documents/code/xena || " +
 		"git clone https://github.com/tahardi/xena /home/dev/Documents/code/xena"
@@ -323,10 +324,10 @@ func TestProvisioner_Provision(t *testing.T) {
 			wantErr:   ErrWrongVersion,
 		},
 		{
-			name:       "error - managed settings missing",
+			name:       "error - managed settings hooks missing",
 			responses:  replace(settingCall, response{Match: settingCall, Err: errFake}),
 			wantLines:  upTo(settingCall),
-			wantPrefix: "checking managed settings: ",
+			wantPrefix: "checking managed settings hooks: ",
 		},
 		{
 			name:          "happy path - restarts the token daemon when the first touch is missed",
