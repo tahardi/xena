@@ -130,3 +130,31 @@ func TestGitleaksPath(t *testing.T) {
 		{name: "happy path - default", home: "/home/test", want: "/usr/local/lib/xena/gitleaks"},
 	})
 }
+
+func TestTokendUnit(t *testing.T) {
+	runPathCases(t, "XENA_TOKEND_UNIT", TokendUnit, []pathCase{
+		{
+			name: "happy path - env set",
+			env:  "xena-try-tokend.service",
+			home: "/home/test",
+			want: "xena-try-tokend.service",
+		},
+		{name: "happy path - default", home: "/home/test", want: "xena-tokend.service"},
+	})
+}
+
+func TestPromptSocketGroup(t *testing.T) {
+	runPathCases(t, "XENA_PROMPT_SOCKET_GROUP", PromptSocketGroup, []pathCase{
+		{name: "happy path - env set", env: "staff", home: "/home/test", want: "staff"},
+		{name: "happy path - default", home: "/home/test", want: "xena-prompt"},
+		{name: "happy path - dash means no group", env: "-", home: "/home/test", want: ""},
+	})
+}
+
+func TestTokendSocketGroup(t *testing.T) {
+	runPathCases(t, "XENA_TOKEND_SOCKET_GROUP", TokendSocketGroup, []pathCase{
+		{name: "happy path - env set", env: "staff", home: "/home/test", want: "staff"},
+		{name: "happy path - default", home: "/home/test", want: "xena-tokend"},
+		{name: "happy path - dash means no group", env: "-", home: "/home/test", want: ""},
+	})
+}

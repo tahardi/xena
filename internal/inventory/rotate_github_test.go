@@ -240,8 +240,17 @@ func TestGitHubAppKey_Revoke(t *testing.T) {
 		wantCalls  int
 		wantErr    error
 		wantPrefix string
+		env        string
+		wantUnit   string
 	}{
 		{name: "happy path - restarts tokend and waits for delete", in: "\n", wantCalls: 1},
+		{
+			name:      "happy path - restarts the unit XENA_TOKEND_UNIT names",
+			in:        "\n",
+			wantCalls: 1,
+			env:       "xena-try-tokend.service",
+			wantUnit:  "xena-try-tokend.service",
+		},
 		{
 			name:       "error - restart fails",
 			in:         "\n",
@@ -262,6 +271,12 @@ func TestGitHubAppKey_Revoke(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
+			t.Setenv("XENA_TOKEND_UNIT", tt.env)
+			wantUnit := tt.wantUnit
+			if wantUnit == "" {
+				wantUnit = "xena-tokend.service"
+			}
+
 			srv := newGitHubServer(t, newKey, http.StatusOK)
 			cmd := &fakeCommand{results: map[string]fakeResult{"--user try-restart": tt.result}}
 			var out bytes.Buffer
@@ -278,7 +293,7 @@ func TestGitHubAppKey_Revoke(t *testing.T) {
 			require.Len(t, cmd.calls, tt.wantCalls)
 			for _, c := range cmd.calls {
 				assert.Equal(t, "systemctl", c.name)
-				assert.Equal(t, []string{"--user", "try-restart", "xena-tokend.service"}, c.args)
+				assert.Equal(t, []string{"--user", "try-restart", wantUnit}, c.args)
 			}
 			assert.NotContains(t, out.String(), "PRIVATE KEY")
 			assert.Empty(t, srv.requests)

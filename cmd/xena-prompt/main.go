@@ -19,11 +19,16 @@ import (
 	"github.com/tahardi/xena/internal/secrets"
 )
 
-const pollInterval = 2 * time.Second
+const (
+	pollInterval = 2 * time.Second
+	terminal     = "/dev/tty"
+)
 
 var errInvalidPromptTimeout = errors.New("must be positive")
 
 func main() {
+	useTerminal(terminal)
+
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -91,6 +96,15 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 			}
 		}
 	}
+}
+
+func useTerminal(path string) {
+	tty, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return
+	}
+
+	os.Stdout, os.Stderr = tty, tty
 }
 
 func newTouchCheckStore() (secrets.Store, error) {
