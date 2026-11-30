@@ -29,7 +29,7 @@ const (
 	githubToken    = vmHome + "/.config/xena/github-token"
 	managedSetting = "/etc/claude-code/managed-settings.json"
 	hooksCheck     = "jq -e '.hooks | has(\"Notification\") and has(\"SessionStart\") and has(\"Stop\") and " +
-		"has(\"UserPromptSubmit\")' " + managedSetting
+		"has(\"UserPromptSubmit\") and has(\"PreToolUse\")' " + managedSetting
 	freshMarker = "vm-fresh"
 	loginText   = "Log in to Claude in the VM: type /login, choose your Claude subscription, " +
 		"open the link on this desktop, check that the consent screen names Claude Code, paste the code, " +
