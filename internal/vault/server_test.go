@@ -122,10 +122,12 @@ type toolReply struct {
 }
 
 type harness struct {
-	notes  *fakeNotes
-	log    *fakeLog
-	client net.Conn
-	reader *bufio.Reader
+	root      string
+	snapshots string
+	notes     *fakeNotes
+	log       *fakeLog
+	client    net.Conn
+	reader    *bufio.Reader
 }
 
 func newHarness(t *testing.T) *harness {
@@ -148,15 +150,16 @@ func newHarness(t *testing.T) *harness {
 	now := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 
-	h := &harness{notes: &fakeNotes{}, log: &fakeLog{}}
+	h := &harness{root: root, snapshots: t.TempDir(), notes: &fakeNotes{}, log: &fakeLog{}}
 	server := &vault.Server{
-		Policy:  vault.NewPolicy(root),
-		Notes:   h.notes,
-		Log:     h.log,
-		Limit:   vault.NewBucket(10, 10, clock),
-		Now:     clock,
-		Version: "v-test",
-		Logger:  slog.New(slog.DiscardHandler),
+		Policy:    vault.NewPolicy(root),
+		Notes:     h.notes,
+		Log:       h.log,
+		Limit:     vault.NewBucket(10, 10, clock),
+		Now:       clock,
+		Version:   "v-test",
+		Logger:    slog.New(slog.DiscardHandler),
+		Snapshots: h.snapshots,
 	}
 
 	serverConn, client := net.Pipe()
@@ -534,6 +537,42 @@ func TestServer_Handle(t *testing.T) {
 			require.Equal(t, []logs.GatewayEntry{entry("write_note", tt.want.rel, "allow")}, h.log.decisions())
 		})
 	}
+
+	t.Run("happy path - write snapshots the prior note", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		session := "11111111-2222-3333-4444-555555555555"
+		require.NoError(t, os.WriteFile(filepath.Join(h.snapshots, "session"), []byte(session+"\n"), 0o600))
+
+		// when
+		result := h.tool(t, "write_note", map[string]any{"path": "Projects/A.md", "content": "b", "mode": "overwrite"})
+
+		// then
+		require.False(t, result.IsError)
+		require.Equal(t, "written", result.Content[0].Text)
+
+		got, err := os.ReadFile(filepath.Join(h.snapshots, session, "Projects", "A.md"))
+		require.NoError(t, err)
+		require.Equal(t, "---\ntitle: a\n---\nold", string(got))
+		require.Equal(t, []logs.GatewayEntry{entry("write_note", "Projects/A.md", "allow")}, h.log.decisions())
+	})
+
+	t.Run("happy path - write without a session keeps writing", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+
+		// when
+		result := h.tool(t, "write_note", map[string]any{"path": "Projects/A.md", "content": "b", "mode": "overwrite"})
+
+		// then
+		require.False(t, result.IsError)
+		require.Equal(t, "written", result.Content[0].Text)
+		require.Len(t, h.notes.writes, 1)
+
+		entries, err := os.ReadDir(h.snapshots)
+		require.NoError(t, err)
+		require.Empty(t, entries)
+	})
 
 	t.Run("error - write reports", func(t *testing.T) {
 		// given

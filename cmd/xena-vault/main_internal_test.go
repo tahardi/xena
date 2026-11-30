@@ -19,13 +19,31 @@ func writeScript(t *testing.T, body string) string {
 	return bin
 }
 
+func captureStdout(t *testing.T) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "stdout")
+	file, err := os.Create(path)
+	require.NoError(t, err)
+
+	saved := os.Stdout
+	os.Stdout = file
+	t.Cleanup(func() {
+		os.Stdout = saved
+		file.Close()
+	})
+	return path
+}
+
 func TestRun(t *testing.T) {
 	tests := []struct {
 		name    string
 		args    []string
+		wantOut string
 		wantErr string
 	}{
-		{name: "happy path - help", args: []string{"-h"}},
+		{name: "happy path - help", args: []string{"-h"}, wantOut: "-snapshots"},
+		{name: "happy path - snapshots flag", args: []string{"-snapshots", t.TempDir(), "-h"}},
 		{name: "error - unknown flag", args: []string{"-bogus"}, wantErr: "parsing flags"},
 		{
 			name:    "error - anchorhold fails",
@@ -42,12 +60,18 @@ func TestRun(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
+			t.Setenv("HOME", t.TempDir())
 			logger := slog.New(slog.DiscardHandler)
+			out := captureStdout(t)
 
 			// when
 			err := run(t.Context(), tt.args, logger)
 
 			// then
+			printed, readErr := os.ReadFile(out)
+			require.NoError(t, readErr)
+			require.Contains(t, string(printed), tt.wantOut)
+
 			if tt.wantErr == "" {
 				require.NoError(t, err)
 				return

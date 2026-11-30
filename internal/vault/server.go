@@ -51,13 +51,14 @@ type recordWriter interface {
 }
 
 type Server struct {
-	Policy  *Policy
-	Notes   Notes
-	Log     recordWriter
-	Limit   *Bucket
-	Now     func() time.Time
-	Version string
-	Logger  *slog.Logger
+	Policy    *Policy
+	Notes     Notes
+	Log       recordWriter
+	Limit     *Bucket
+	Now       func() time.Time
+	Version   string
+	Logger    *slog.Logger
+	Snapshots string
 
 	writeMu sync.Mutex
 }
@@ -280,6 +281,10 @@ func (s *Server) writeNote(ctx context.Context, raw json.RawMessage) toolResult 
 
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+
+	if err := s.snapshot(rel); err != nil {
+		s.Logger.Warn("snapshotting note", "path", rel, "error", err)
+	}
 
 	content := *args.Content
 	if mode == modeAppend {
