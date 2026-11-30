@@ -1,0 +1,15 @@
+[Unit]
+Description=Xena encrypted backup to the external drive
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/local/bin:/usr/bin:/bin:%h/.cargo/bin
+ExecStart=/usr/local/bin/xena backup
+TimeoutStartSec=30min
+UMask=0077
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX
