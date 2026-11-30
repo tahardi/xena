@@ -22,7 +22,7 @@ const (
 	jiraEnv     = "JIRA_SITE=https://example.atlassian.net\nJIRA_EMAIL=bot@example.com\nJIRA_TOKEN=jira-fake-0000\n"
 	versionCall = sshCfg + "claude --version"
 	settingCall = sshCfg + "jq -e '.hooks | has(\"Notification\") and has(\"SessionStart\") and has(\"Stop\") and " +
-		"has(\"UserPromptSubmit\")' /etc/claude-code/managed-settings.json"
+		"has(\"UserPromptSubmit\") and has(\"PreToolUse\")' /etc/claude-code/managed-settings.json"
 	clearCall  = sshCfg + "rm -f /home/dev/.config/xena/github-token"
 	daemonCall = "systemctl --user restart xena-tokend.service"
 	tokenCall  = sshCfg + "test -s /home/dev/.config/xena/github-token"
