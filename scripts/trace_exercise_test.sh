@@ -36,7 +36,7 @@ EOF
 
 	write_fake ip <<'EOF'
 if [[ "$1 $2" == "netns exec" ]]; then
-	printf 200
+	printf "200 200"
 fi
 EOF
 
@@ -106,6 +106,7 @@ setup() {
 	echo "abc123 complain" >"$work/trace-mode"
 	echo "hosts: [github.com]" >"$work/proxy/overlay.yaml"
 	echo '{"rule":"old"}' >"$work/watch/alerts-$(date -u '+%Y-%m-%d').jsonl"
+	touch "$work/prompt.sock"
 }
 
 teardown() {
@@ -124,6 +125,8 @@ run_exercise() {
 		XENA_PROXY_STATE_DIR="$work/proxy" \
 		XENA_VAULT_SOCKET="$work/vault.sock" \
 		XENA_VAULT_ROOT="$work/vault" \
+		XENA_SNAPSHOT_DIR="$work/snapshots" \
+		XENA_PROMPT_SOCKET="$work/prompt.sock" \
 		XENA_TRACE_SETTLE=0 \
 		XENA_TRACE_TOKEND_WAIT=0 \
 		PATH="$work/fakebin:$PATH" \
@@ -186,7 +189,7 @@ test_exercise_restarts_every_unit() {
 
 	assert_log "systemctl restart xena-nftables.service xena-proxy.service"
 	assert_log "systemctl --user restart xena-prompt.service xena-vault.service"
-	assert_log "systemctl --user restart xena-tokend.service"
+	! grep -q 'restart xena-tokend' "$FAKE_LOG" || fail "restarted the token service the install already started"
 	assert_log "systemctl start xena-tokend-fence@$(id -u).service"
 	assert_log "systemctl --user start xena-audit.service"
 	assert_log "systemctl --user start xena-memory-sync.service"
@@ -197,22 +200,48 @@ test_exercise_announces_before_each_touch_and_dialog() {
 
 	run_exercise >"$work/out"
 
-	assert_before "$work/out" \
-		">> touch your YubiKey when it blinks: the token service is unlocking" \
-		">> proxy: api.anthropic.com is on the allowlist, so no dialog appears"
-	assert_before "$work/out" ">> click Allow once in the Xena dialog for example.com" "proxy example.com: 200"
-	assert_before "$work/out" ">> click Deny in the Xena dialog for example.net" "proxy example.net: 200"
+	assert_before "$work/out" ">> click Allow once in the Xena dialog for example.com" "proxy example.com: proxy 200, site 200"
+	assert_before "$work/out" ">> click Deny in the Xena dialog for example.net" "proxy example.net: proxy 200, site 200"
 	assert_before "$work/out" \
 		">> click Allow always in the Xena dialog for example.org, then touch your YubiKey when it blinks" \
-		"proxy example.org: 200"
+		"proxy example.org: proxy 200, site 200"
 	assert_before "$work/out" \
 		">> do not click the Xena dialog for www.example.com; it closes by itself after 60 seconds" \
-		"proxy www.example.com: 200"
+		"proxy www.example.com: proxy 200, site 200"
 	assert_before "$work/out" \
 		">> touch your YubiKey when it blinks: the token dry run mints and revokes one token" \
 		">> exercise done"
 	assert_log "xena-tokend --dry-run"
-	assert_before "$FAKE_LOG" "systemctl --user restart xena-tokend.service" "xena-tokend --dry-run"
+}
+
+test_exercise_waits_for_the_prompt_socket() {
+	start_vault
+	rm "$work/prompt.sock"
+
+	run_exercise >"$work/out"
+
+	grep -qxF "proxy prompt socket $work/prompt.sock never appeared, see the report" "$work/out" ||
+		fail "missing prompt socket not reported"
+}
+
+test_exercise_uses_a_trace_session_without_maple() {
+	start_vault
+
+	run_exercise >"$work/out"
+
+	grep -qxF ">> no Maple session, so the note snapshot uses a trace session" "$work/out" || fail "trace session not used"
+	[[ ! -e "$work/snapshots/session" ]] || fail "trace session left behind"
+	[[ ! -e "$work/snapshots/xena-trace" ]] || fail "trace snapshots left behind"
+}
+
+test_exercise_keeps_the_maple_session() {
+	start_vault
+	mkdir -p "$work/snapshots"
+	echo "maple-1" >"$work/snapshots/session"
+
+	run_exercise >/dev/null
+
+	[[ "$(cat "$work/snapshots/session")" == maple-1 ]] || fail "Maple session changed"
 }
 
 test_exercise_drives_proxy_as_the_vm() {
@@ -312,6 +341,9 @@ tests=(
 	test_exercise_refuses_existing_trace_note
 	test_exercise_restarts_every_unit
 	test_exercise_announces_before_each_touch_and_dialog
+	test_exercise_waits_for_the_prompt_socket
+	test_exercise_uses_a_trace_session_without_maple
+	test_exercise_keeps_the_maple_session
 	test_exercise_drives_proxy_as_the_vm
 	test_exercise_restores_overlay_and_alerts
 	test_exercise_calls_every_vault_tool

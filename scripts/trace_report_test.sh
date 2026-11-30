@@ -37,6 +37,7 @@ system_lines() {
 	cat <<'EOF'
 {"MESSAGE":"xena-proxy.service: Failed with result 'exit-code'.","UNIT":"xena-proxy.service","_SYSTEMD_UNIT":"init.scope","PRIORITY":"4"}
 {"MESSAGE":"open /var/lib/xena/cut: read-only file system","_SYSTEMD_UNIT":"xena-cut.service","PRIORITY":"3"}
+{"MESSAGE":"/etc/systemd/system/xena-cut.service.d/xena-trace.conf:3: System call fstatat is not known, ignoring.","UNIT":"xena-cut.service","_SYSTEMD_UNIT":"init.scope","PRIORITY":"4"}
 {"MESSAGE":"cupsd failed","_SYSTEMD_UNIT":"cups.service","PRIORITY":"3"}
 {"MESSAGE":"apparmor=\"DENIED\" operation=\"dbus_method_call\"  bus=\"system\" path=\"/org/freedesktop/login1\" interface=\"org.freedesktop.login1.Manager\" member=\"Inhibit\" mask=\"send\" name=\"org.freedesktop.login1\" pid=6 label=\"xena-tokend\" peer_pid=1 peer_label=\"unconfined\"","_SYSTEMD_UNIT":"dbus.service","PRIORITY":"5"}
 EOF

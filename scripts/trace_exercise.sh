@@ -10,6 +10,8 @@ watch_dir=${XENA_WATCH_STATE_DIR:-/var/lib/xena-watch}
 proxy_state=${XENA_PROXY_STATE_DIR:-/var/lib/xena-proxy}
 vault_socket=${XENA_VAULT_SOCKET:-${XENA_STATE_DIR:-$HOME/.local/state/xena}/vault.sock}
 vault_root=${XENA_VAULT_ROOT:-$HOME/Documents/obsidian-vault}
+snapshot_dir=${XENA_SNAPSHOT_DIR:-$HOME/.config/maple/snapshots}
+prompt_socket=${XENA_PROMPT_SOCKET:-/run/xena-proxy/prompt.sock}
 settle=${XENA_TRACE_SETTLE:-15}
 tokend_wait=${XENA_TRACE_TOKEND_WAIT:-180}
 netns=xena-trace
@@ -23,6 +25,7 @@ overlay_saved=
 alerts_file=
 alerts_size=
 note_made=
+session_made=
 
 refuse() {
 	echo "$*" >&2
@@ -68,6 +71,11 @@ cleanup() {
 	if [[ -n "$note_made" ]]; then
 		rm -f "$vault_root/$trace_note"
 	fi
+
+	if [[ -n "$session_made" ]]; then
+		rm -f "$snapshot_dir/session"
+		rm -rf "${snapshot_dir:?}/xena-trace"
+	fi
 }
 
 check_ready() {
@@ -90,15 +98,26 @@ check_ready() {
 start_units() {
 	say "restarting every Xena unit"
 	as_root systemctl restart xena-nftables.service xena-proxy.service
+	wait_for_prompt_socket
 	systemctl --user restart xena-prompt.service xena-vault.service
-
-	say "touch your YubiKey when it blinks: the token service is unlocking"
-	systemctl --user restart xena-tokend.service
 	sleep "$settle"
 
 	systemctl start "xena-tokend-fence@$(id -u).service"
 	systemctl --user start xena-audit.service || echo "xena-audit failed, see the report"
 	systemctl --user start xena-memory-sync.service || echo "xena-memory-sync failed, see the report"
+}
+
+wait_for_prompt_socket() {
+	local waited=0
+
+	until [[ -e "$prompt_socket" ]]; do
+		if [[ $waited -ge $settle ]]; then
+			echo "proxy prompt socket $prompt_socket never appeared, see the report"
+			return
+		fi
+		sleep 1
+		waited=$((waited + 1))
+	done
 }
 
 raise_alerts() {
@@ -118,7 +137,7 @@ raise_alerts() {
 }
 
 vm_curl() {
-	local host=$1 code
+	local host=$1 code connect site
 
 	code=$(as_root ip netns exec "$netns" \
 		setpriv \
@@ -128,11 +147,12 @@ vm_curl() {
 		curl \
 		--silent \
 		--output /dev/null \
-		--write-out '%{http_code}' \
+		--write-out '%{http_connect} %{http_code}' \
 		--max-time "$curl_time" \
 		--proxy "http://$bridge_address:$port" \
 		"https://$host/") || true
-	echo "proxy $host: ${code:-no answer}"
+	read -r connect site <<<"${code:-000 000}"
+	echo "proxy $host: proxy $connect, site $site"
 }
 
 drive_proxy() {
@@ -179,7 +199,9 @@ drive_proxy() {
 }
 
 wait_for_token() {
-	local since=$1 waited=0
+	local since waited=0
+
+	since=$(date -r "$trace_marker" '+%Y-%m-%d %H:%M:%S')
 
 	say "waiting for the token service to mint a token"
 	until journalctl --user -u xena-tokend.service --since "$since" -o cat --no-pager |
@@ -197,6 +219,13 @@ wait_for_token() {
 }
 
 drive_vault() {
+	if [[ ! -s "$snapshot_dir/session" ]]; then
+		say "no Maple session, so the note snapshot uses a trace session"
+		mkdir -p "$snapshot_dir"
+		echo xena-trace >"$snapshot_dir/session"
+		session_made=yes
+	fi
+
 	note_made=yes
 	python3 -I - "$vault_socket" "$trace_note" <<'PY'
 import json
@@ -246,16 +275,13 @@ cut_and_resume() {
 }
 
 main() {
-	local since
-
 	check_ready
 	trap cleanup EXIT
-	since=$(date '+%Y-%m-%d %H:%M:%S')
 
 	start_units
 	raise_alerts
 	drive_proxy
-	wait_for_token "$since"
+	wait_for_token
 	drive_vault
 	cut_and_resume
 

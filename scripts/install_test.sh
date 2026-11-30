@@ -864,6 +864,17 @@ test_trace_prints_start_time() {
 		fail "output '$out' has no local start time"
 }
 
+test_trace_announces_token_touch_before_restarting() {
+	local out
+
+	out=$(run_trace trace)
+
+	[[ "$out" == *">> touch your YubiKey when it blinks: the token service is unlocking"* ]] ||
+		fail "output '$out' does not announce the token service touch"
+	out=$(run_install v0.1.0)
+	[[ "$out" != *"touch your YubiKey"* ]] || fail "release install announces a trace touch"
+}
+
 test_trace_end_removes_drop_ins_before_reinstalling() {
 	commit_filtered_proxy
 	run_trace trace >/dev/null
@@ -1454,6 +1465,7 @@ tests=(
 	test_trace_enforce_removes_old_drop_ins
 	test_trace_writes_marker
 	test_trace_prints_start_time
+	test_trace_announces_token_touch_before_restarting
 	test_trace_end_removes_drop_ins_before_reinstalling
 	test_trace_end_installs_latest_tag
 	test_install_usage

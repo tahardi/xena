@@ -36,6 +36,7 @@ import sys
 FIELD = re.compile(r'(\w+)=("([^"]*)"|\S+)')
 PROBLEM = re.compile(r"warn|error|critical|fail|denied|not permitted|read-only", re.IGNORECASE)
 SLOG_PROBLEM = {"WARN", "ERROR"}
+TRACE_DROP_IN = re.compile(r"xena-trace\.conf:\d+: System call \S+ is not known, ignoring")
 
 syscalls = {}
 try:
@@ -102,7 +103,7 @@ def unit_error(entry, text):
         (entry[k] for k in ("USER_UNIT", "UNIT", "_SYSTEMD_USER_UNIT", "_SYSTEMD_UNIT") if entry.get(k)),
         "",
     )
-    if not unit.startswith("xena-"):
+    if not unit.startswith("xena-") or TRACE_DROP_IN.search(text):
         return None
 
     try:

@@ -476,6 +476,9 @@ install_build() {
 	install_trace_files
 	seed_vault_model
 	check_not_cut
+	if [[ -n "$trace_mode" ]]; then
+		echo ">> touch your YubiKey when it blinks: the token service is unlocking"
+	fi
 	enable_units
 	remove_dropped_network
 	define_network
