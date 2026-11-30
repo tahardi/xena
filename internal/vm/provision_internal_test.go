@@ -324,7 +324,7 @@ func TestProvisioner_Provision(t *testing.T) {
 			wantErr:   ErrWrongVersion,
 		},
 		{
-			name:       "error - managed settings missing",
+			name:       "error - managed settings hooks missing",
 			responses:  replace(settingCall, response{Match: settingCall, Err: errFake}),
 			wantLines:  upTo(settingCall),
 			wantPrefix: "checking managed settings hooks: ",
