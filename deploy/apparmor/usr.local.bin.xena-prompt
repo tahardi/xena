@@ -23,6 +23,20 @@ profile xena-prompt /usr/local/bin/xena-prompt flags=(attach_disconnected) {
        member={GetCapabilities,GetServerInformation,Notify}
        peer=(label=unconfined),
 
+  dbus send
+       bus=session
+       path=/org/freedesktop/DBus
+       interface=org.freedesktop.DBus
+       member=ListActivatableNames
+       peer=(label=unconfined),
+
+  dbus send
+       bus=session
+       path=/org/a11y/bus
+       interface=org.a11y.Bus
+       member=GetAddress
+       peer=(label=unconfined),
+
   /usr/local/bin/xena-prompt mr,
   /usr/bin/age rix,
   owner @{HOME}/.cargo/bin/age-plugin-yubikey rix,
@@ -35,6 +49,9 @@ profile xena-prompt /usr/local/bin/xena-prompt flags=(attach_disconnected) {
   /var/lib/xena-watch/ r,
   /var/lib/xena-watch/alerts-*.jsonl r,
   /usr/share/xkeyboard-config-2/** r,
+  /var/lib/snapd/desktop/icons/{,**} r,
+  /etc/vulkan/{icd.d,{explicit,implicit}_layer.d}/{,*.json} r,
+  /usr/share/vulkan/{icd.d,{explicit,implicit}_layer.d}/{,*.json} r,
   @{PROC}/@{pid}/cgroup r,
   @{PROC}/@{pid}/mountinfo r,
   @{sys}/fs/cgroup/{,**/}cpu.max r,
