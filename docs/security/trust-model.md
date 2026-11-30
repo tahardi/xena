@@ -21,11 +21,11 @@ Xena moves agentic coding off Taylor's desktop into a disposable, encrypted VM b
 ## Who Might Attack
 
 - `prompt-injector`: anyone who can put text in front of a VM session, such as issue, PR, or card text, a web page, or a dependency README. Reaches the VM session.
-- `hijacked-session`: a misled or hijacked VM session, or any code it runs. Taylor assumes this happens at some point. Reaches the proxy, firewall, vault gateway, anchorhold through the gateway, VM agent replies, GitHub App, VM settings, VM SSH server, cloud sandboxes, Maple through VM output, the guard, memory sync through memory exports, and the VM display viewer through the screen data it reads.
+- `hijacked-session`: a misled or hijacked VM session, or any code it runs. Taylor assumes this happens at some point. Reaches the proxy, firewall, vault gateway, anchorhold through the gateway, VM agent replies, GitHub App, VM settings, VM SSH server, cloud sandboxes, Maple through VM output, the guard, memory sync through memory exports, the VM display viewer through the screen data it reads, and backups through the memory exports and logs they archive.
 - `malicious-package`: the author of a dependency, image package, or plugin, or someone who took over a registry account. Reaches the VM session and CI.
 - `pr-author`: anyone who can open a PR or comment on the public repo. Reaches CI.
 - `lan-device`: any device on the home network. Reaches the firewall and the `harden` script's `inet host_filter` table; `xena expose` is not built.
-- `thief`: someone who steals the desktop, its disk, or a backup drive. Reaches the encrypted secrets store and VM disk.
+- `thief`: someone who steals the desktop, its disk, or a backup drive. Reaches the encrypted secrets store, VM disk, and backup archives.
 - `third-party`: Anthropic, GitHub, and Atlassian, which see session content, code, and card text.
 
 ## Trust Boundaries
@@ -54,6 +54,7 @@ The desktop is trusted and the VM is not. `xena-cli`, `tokend`, `prompt`, `watch
 - `cloud-sandbox`: the AWS and GCP sandbox accounts.
 - `ci`: GitHub Actions.
 - `try`: `make try`, which runs a branch's proxy, prompt, and token services from the worktree.
+- `backup`: the `xena backup`, `restore`, and `verify` commands and the nightly timer that archive the desktop's secrets, config, state, and log folders to the external backup drive.
 - `vm-to-desktop-net`: all VM packets. Only new TCP to the proxy port passes; everything else is dropped and logged at up to 10 a second; a cut address and broadcast or multicast are dropped without logging. The bridge name, VM address, and proxy port come from `config/vm.yaml` and apply to both tables, the `inet xena` table the installer fills from the signed tag's copy and the `inet host_filter` table `harden.sh` renders from the first copy it finds. A changed port takes effect only after a tag carrying it is installed and `harden.sh` is rerun; a packet must pass both tables, so until both hold the same port the VM cannot reach the proxy.
 - `vm-to-proxy`: VM web requests. Host and port checked against the allowlist, resolved only after, names under `.test`, `.invalid`, `.localhost`, and `.example` resolved only from `/etc/hosts` and never through DNS, private and metadata ranges refused, exact address dialed.
 - `proxy-to-prompt`: questions about unknown hosts. Group-only socket and deny after 60 seconds. The prompt service asks for a touch before allow always; the proxy does not check it.
@@ -93,6 +94,7 @@ Any part that runs Claude can be misled, so its trust is a best effort and its l
 - `cloud-sandbox`: trusted with whatever cloud work a grant allows. Limited by touch-gated expiring grants, the AWS SCP and GCP deny policy, quotas, and a GCP budget that cuts billing.
 - `ci`: trusted with running checks on every PR. Limited by a read-only token, no persisted credentials, SHA-pinned actions, and no secrets.
 - `try`: `make try`, which runs a branch's proxy, prompt, and token services from the worktree. Trusted with copies of the config folder and encrypted secrets store, the automation key in that copy, and the GitHub App key once the try token service is unlocked with a touch. Limited only by Taylor typing the branch name to confirm they reviewed the listed commits and files, private copy and socket folders removed when the shell exits, and loopback VM addresses so it cannot reach the real VM. It has no AppArmor profile, no egress fence, and no system user.
+- `backup`: trusted with reading every file in the secrets, config, state, proxy, watch, and gateway log folders as Taylor, including the plaintext automation key, VM memory exports whose names and text the VM chooses, and logs the VM shapes, and with writing plaintext copies into a restore folder Taylor names or a temporary verify folder. Limited by refusing to run unless the drive path is a mount point, skipping links and special files, encrypting to the secrets-store YubiKeys so the drive never holds plaintext, and restoring only regular files and folders into an empty target, mode 0600 and 0700. Archives are not signed: the manifest proves an archive is intact, not who made it, so anyone holding the drive can swap in an older archive under a newer date.
 
 ## Users and Access
 
