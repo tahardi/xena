@@ -21,7 +21,7 @@ Xena moves agentic coding off Taylor's desktop into a disposable, encrypted VM b
 ## Who Might Attack
 
 - `prompt-injector`: anyone who can put text in front of a VM session, such as issue, PR, or card text, a web page, or a dependency README. Reaches the VM session.
-- `hijacked-session`: a misled or hijacked VM session, or any code it runs. Taylor assumes this happens at some point. Reaches the proxy, firewall, vault gateway, anchorhold through the gateway, VM agent replies, GitHub App, VM settings, VM SSH server, cloud sandboxes, Maple through VM output, the guard, and memory sync through memory exports.
+- `hijacked-session`: a misled or hijacked VM session, or any code it runs. Taylor assumes this happens at some point. Reaches the proxy, firewall, vault gateway, anchorhold through the gateway, VM agent replies, GitHub App, VM settings, VM SSH server, cloud sandboxes, Maple through VM output, the guard, memory sync through memory exports, and the VM display viewer through the screen data it reads.
 - `malicious-package`: the author of a dependency, image package, or plugin, or someone who took over a registry account. Reaches the VM session and CI.
 - `pr-author`: anyone who can open a PR or comment on the public repo. Reaches CI.
 - `lan-device`: any device on the home network. Reaches the firewall and the `harden` script's `inet host_filter` table; `xena expose` is not built.
@@ -47,6 +47,7 @@ The desktop is trusted and the VM is not. `xena-cli`, `tokend`, `prompt`, and `w
 - `vm-session`: everything running as `dev` in the VM.
 - `vm-settings`: root-owned managed Claude settings in the VM.
 - `vm-sshd`: the VM's SSH server.
+- `vm-display`: the `xena display` command and the desktop `vncviewer` it starts to show the VM's screen.
 - `xena-agent`: the forced command for automation-key logins.
 - `memory-sync`: the `xena memory` commands and hourly timer that pull Claude memory out of the VM, keep a redacted copy on the desktop, and restore it into a fresh VM.
 - `github-app`: the App the VM uses on GitHub.
@@ -83,7 +84,8 @@ Any part that runs Claude can be misled, so its trust is a best effort and its l
 - `maple`: trusted with Taylor's gh login and the merge decision. Limited by its own trust model treating VM content as untrusted, and merges pinned to the head commit.
 - `vm-session`: trusted with a best-effort try at the card's task, never an honest report on its own work. Limited by the VM with no sudo, the managed sandbox and write list, the deny list, the proxy allowlist, and no desktop tokens. Its GitHub token lasts an hour and cloud grants end with the grant, but its Jira bot token rotates every 90 days and its Claude login lasts until rebuild.
 - `vm-settings`: trusted with keeping the sandbox, deny list, hooks, no connectors, and proxy settings in force. Limited by root ownership, changes only by merged dotclaude PR, and the guard; deny rules match text only.
-- `vm-sshd`: trusted with letting in only the desktop's keys. Limited by the pinned host key, root-owned keys file, no forwarding except Unix sockets, and the firewall; a VM root compromise gets past it.
+- `vm-sshd`: trusted with letting in only the desktop's keys. Limited by the pinned host key, root-owned keys file, no forwarding except Unix sockets, and the firewall. Local and remote Unix socket forwarding are both on for the touch keys, so any of them can open any Unix socket `dev` can reach in the VM; the automation key can forward nothing. A VM root compromise gets past it.
+- `vm-display`: trusted with the VM's screen data, which a hijacked session fully controls, and Taylor's keyboard and mouse while the window has focus. Limited by the touch key and pinned host key on the forward, no control master, agent, or X11 forwarding, a local socket in a private folder, clipboard off on both ends, and an unshared viewer. The viewer runs as Taylor with no sandbox, so a viewer bug reaches the desktop.
 - `xena-agent`: trusted with running its fixed automation commands. Limited by the forced command and fixed verb and name checks; its replies are untrusted.
 - `memory-sync`: trusted with VM memory exports, which it unpacks, dumps to SQL with sqlite3, redacts with the pinned gitleaks at `/usr/local/lib/xena/gitleaks` (`XENA_GITLEAKS` overrides the path), and can load back into a fresh VM. Limited by keeping only memory notes and the claude-mem database, refusing links and paths that climb out, caps of 10,000 files and 1 GiB (applied after the whole export is in memory), sqlite3 read-only safe mode with no sandbox, refusing a copy that still has secrets, escaping hidden characters in the diff, accepting a review only for the digest Taylor saw, and loading only the reviewed copy into a new VM during `xena vm build`. It runs as Taylor.
 - `github-app`: trusted with pushing branches and opening PRs. Limited by no admin permission, one-hour tokens, required CI checks, and only Taylor's signed tags installing; the `main` ruleset requires no approval today, so the App could merge.
