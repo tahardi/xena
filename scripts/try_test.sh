@@ -155,12 +155,14 @@ test_try_copies_trees_and_patches_vm_config() {
 
 test_try_refuses_unpatchable_vm_config() {
 	echo "name: xena-dev" >"$repo/config/vm.yaml"
+	git -C "$repo" commit -q -am "Drop the vm keys"
 
 	assert_refused "bridge_address"
 }
 
 test_try_refuses_vm_config_missing_one_key() {
 	sed -i '/proxy_port/d' "$repo/config/vm.yaml"
+	git -C "$repo" commit -q -am "Drop the proxy port"
 
 	assert_refused "proxy_port"
 }
@@ -211,6 +213,24 @@ test_try_lists_branch_commits_and_files() {
 	[[ "$out" == *"Change the token service"* ]] || fail "output does not list the branch commit"
 	[[ "$out" == *"token.go"* ]] || fail "output does not list the changed file"
 	[[ "$out" != *"initial"* ]] || fail "output lists a commit already on main"
+}
+
+test_try_refuses_uncommitted_changes() {
+	echo "package main" >"$repo/extra.go"
+
+	assert_refused "uncommitted"
+
+	assert_absent "$try_dir"
+}
+
+test_try_shows_control_characters_in_commits() {
+	git -C "$repo" commit -q --allow-empty -m $'Hide \e[8mthis'
+
+	local out
+	out=$(run_try 2>/dev/null)
+
+	[[ "$out" != *$'\e'* ]] || fail "output holds a raw escape character"
+	[[ "$out" == *'^['* ]] || fail "output does not show the escape as text"
 }
 
 test_try_refuses_unknown_subcommand() {
@@ -341,6 +361,8 @@ tests=(
 	test_try_refuses_wrong_branch_name
 	test_try_refuses_without_confirmation
 	test_try_lists_branch_commits_and_files
+	test_try_refuses_uncommitted_changes
+	test_try_shows_control_characters_in_commits
 	test_try_refuses_unknown_subcommand
 	test_try_starts_three_units_proxy_first
 	test_try_shell_gets_the_try_environment

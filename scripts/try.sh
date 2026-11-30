@@ -60,10 +60,13 @@ confirm_branch() {
 	branch=$(git -C "$repo_dir" rev-parse --abbrev-ref HEAD)
 
 	echo "try runs this branch's token service unconfined, and it unlocks the real GitHub App key."
+	[[ -z "$(git -C "$repo_dir" status --porcelain)" ]] ||
+		refuse "$repo_dir has uncommitted changes: commit them so the listed commits are all that runs"
+
 	echo "Commits on $branch since origin/main:"
-	git -C "$repo_dir" log --format='  %h %an: %s' origin/main..HEAD
+	git -C "$repo_dir" --no-pager log --format='  %h %an: %s' origin/main..HEAD | cat -v
 	echo "Files changed:"
-	git -C "$repo_dir" diff --stat origin/main...HEAD
+	git -C "$repo_dir" --no-pager diff --stat origin/main...HEAD | cat -v
 
 	local answer=""
 	read -r -p "Type the branch name to confirm you reviewed these changes: " answer || true
