@@ -21,6 +21,7 @@ func TestRunBackupWith(t *testing.T) {
 		name     string
 		args     func(p backupPaths) []string
 		noConfig bool
+		config   string
 		existing []string
 		wantOut  string
 		wantErr  error
@@ -33,6 +34,8 @@ func TestRunBackupWith(t *testing.T) {
 				"deleted xena-2026-04-01.tar.age\n",
 		},
 		{name: "happy path - no backup config", noConfig: true},
+		{name: "error - mount not set", config: "version: 1\n", wantErr: backup.ErrInvalidMount},
+		{name: "error - relative mount", config: "version: 1\nmount: media/x\n", wantErr: backup.ErrInvalidMount},
 		{
 			name: "happy path - restore",
 			args: func(p backupPaths) []string {
@@ -79,6 +82,10 @@ func TestRunBackupWith(t *testing.T) {
 
 			if tt.noConfig {
 				require.NoError(t, os.Remove(deps.ConfigFile))
+			}
+
+			if tt.config != "" {
+				require.NoError(t, os.WriteFile(deps.ConfigFile, []byte(tt.config), 0o600))
 			}
 
 			paths := backupPaths{target: filepath.Join(t.TempDir(), "restore"), identity: deps.IdentityFile}

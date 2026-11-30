@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"crypto/sha256"
 	"encoding/hex"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,6 +21,7 @@ func TestRestore(t *testing.T) {
 		files       []tarFile
 		header      func(*tar.Header)
 		nonEmpty    bool
+		wrongKey    bool
 		wantErr     error
 		wantContain string
 	}{
@@ -47,12 +49,14 @@ func TestRestore(t *testing.T) {
 			wantContain: "config/link",
 		},
 		{name: "error - target not empty", nonEmpty: true, wantErr: backup.ErrTargetNotEmpty},
+		{name: "error - wrong identity", wrongKey: true, wantContain: "restoring backup"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
 			keys := newKeys(t)
 			b := newBackup(t, keys)
+			writeFile(t, filepath.Join(b.Sources[2].Dir, "memory", "current", "MEMORY.md"), "made-up memory\n")
 
 			archive, err := b.Run(t.Context())
 			require.NoError(t, err)
@@ -61,17 +65,25 @@ func TestRestore(t *testing.T) {
 				archive = encryptFiles(t, keys, tt.files, tt.header)
 			}
 
+			identity := keys.identity
+			if tt.wrongKey {
+				identity = newKeys(t).identity
+			}
+
 			target := t.TempDir()
 			if tt.nonEmpty {
 				writeFile(t, filepath.Join(target, "existing"), "x")
 			}
 
 			// when
-			err = backup.Restore(t.Context(), "age", keys.identity, archive, target)
+			err = backup.Restore(t.Context(), "age", identity, archive, target)
 
 			// then
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
+			if tt.wantErr != nil || tt.wantContain != "" {
+				if tt.wantErr != nil {
+					require.ErrorIs(t, err, tt.wantErr)
+				}
+
 				require.ErrorContains(t, err, tt.wantContain)
 				return
 			}
@@ -79,27 +91,35 @@ func TestRestore(t *testing.T) {
 			require.NoError(t, err)
 
 			for _, src := range b.Sources {
-				entries, err := os.ReadDir(src.Dir)
-				if os.IsNotExist(err) {
+				if _, err := os.Stat(src.Dir); os.IsNotExist(err) {
 					assert.NoDirExists(t, filepath.Join(target, src.Name))
 					continue
 				}
 
-				require.NoError(t, err)
+				require.NoError(t, filepath.WalkDir(src.Dir, func(p string, d fs.DirEntry, err error) error {
+					require.NoError(t, err)
 
-				for _, e := range entries {
-					if !e.Type().IsRegular() {
-						assert.NoFileExists(t, filepath.Join(target, src.Name, e.Name()))
-						continue
+					rel, err := filepath.Rel(src.Dir, p)
+					require.NoError(t, err)
+
+					restored := filepath.Join(target, src.Name, rel)
+					switch {
+					case d.IsDir():
+						assert.DirExists(t, restored)
+					case !d.Type().IsRegular():
+						assert.NoFileExists(t, restored)
+					default:
+						// #nosec G122 G304 -- p is a file under the temp source folder this test made.
+						want, err := os.ReadFile(p)
+						require.NoError(t, err)
+
+						got, err := os.ReadFile(restored)
+						require.NoError(t, err)
+						assert.Equal(t, want, got)
 					}
 
-					want, err := os.ReadFile(filepath.Join(src.Dir, e.Name()))
-					require.NoError(t, err)
-
-					got, err := os.ReadFile(filepath.Join(target, src.Name, e.Name()))
-					require.NoError(t, err)
-					assert.Equal(t, want, got)
-				}
+					return nil
+				}))
 			}
 		})
 	}
@@ -145,6 +165,12 @@ func TestVerify(t *testing.T) {
 			},
 			wantErr:     backup.ErrUnlisted,
 			wantContain: "config/extra.yaml",
+		},
+		{
+			name:        "error - no manifest",
+			files:       []tarFile{{name: "config/inventory.yaml", body: inventory}},
+			wantErr:     fs.ErrNotExist,
+			wantContain: "checking manifest",
 		},
 	}
 	for _, tt := range tests {

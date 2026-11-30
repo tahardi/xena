@@ -70,7 +70,9 @@ func TestPrune(t *testing.T) {
 	tests := []struct {
 		name        string
 		files       []string
+		readOnly    bool
 		wantDeleted []string
+		wantErr     string
 	}{
 		{
 			name:        "happy path - keeps 30 daily and 2 monthly",
@@ -98,6 +100,12 @@ func TestPrune(t *testing.T) {
 				archiveName("2026-08-31"),
 			),
 		},
+		{
+			name:     "error - read-only folder",
+			files:    archives("2026-08-01", "2026-10-24"),
+			readOnly: true,
+			wantErr:  "pruning backups",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -107,10 +115,20 @@ func TestPrune(t *testing.T) {
 				require.NoError(t, os.WriteFile(filepath.Join(dir, name), nil, 0o600))
 			}
 
+			if tt.readOnly {
+				require.NoError(t, os.Chmod(dir, 0o500))
+				t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+			}
+
 			// when
 			deleted, err := backup.Prune(dir)
 
 			// then
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+
 			require.NoError(t, err)
 			assert.ElementsMatch(t, tt.wantDeleted, deleted)
 
@@ -151,13 +169,14 @@ func without(names []string, drop ...string) []string {
 
 func TestBackup_Run(t *testing.T) {
 	tests := []struct {
-		name        string
-		notMounted  bool
-		unreadable  bool
-		runs        int
-		wantErr     error
-		wantMessage string
-		wantContain string
+		name         string
+		notMounted   bool
+		unreadable   bool
+		noRecipients bool
+		runs         int
+		wantErr      error
+		wantMessage  string
+		wantContain  string
 	}{
 		{name: "happy path - writes encrypted archive", runs: 1},
 		{name: "happy path - second run replaces archive", runs: 2},
@@ -169,6 +188,7 @@ func TestBackup_Run(t *testing.T) {
 			wantMessage: "refusing backup: /x is not a mount point: backup drive not mounted",
 		},
 		{name: "error - unreadable file", unreadable: true, runs: 1, wantContain: "reading"},
+		{name: "error - age fails", noRecipients: true, runs: 1, wantContain: "encrypting backup"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -178,6 +198,10 @@ func TestBackup_Run(t *testing.T) {
 
 			if tt.notMounted {
 				b.Mount = "/x"
+			}
+
+			if tt.noRecipients {
+				b.RecipientsFile = filepath.Join(t.TempDir(), "missing.txt")
 			}
 
 			var (
