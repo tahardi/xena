@@ -24,6 +24,7 @@ func ViewerArgs(local string) []string {
 		"-SendClipboard=0",
 		"-SendPrimary=0",
 		"-Shared=0",
+		"-SecurityTypes=None",
 		local,
 	}
 }

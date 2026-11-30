@@ -73,13 +73,14 @@ func TestViewerArgs(t *testing.T) {
 		want  []string
 	}{
 		{
-			name:  "happy path - no clipboard and not shared",
+			name:  "happy path - no clipboard, not shared, no login",
 			local: "/home/taylor/.local/state/xena/display/vnc.sock",
 			want: []string{
 				"-AcceptClipboard=0",
 				"-SendClipboard=0",
 				"-SendPrimary=0",
 				"-Shared=0",
+				"-SecurityTypes=None",
 				"/home/taylor/.local/state/xena/display/vnc.sock",
 			},
 		},
