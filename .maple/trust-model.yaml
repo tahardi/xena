@@ -59,7 +59,7 @@ components:
   - id: prompt
     what: The xena-prompt user service that shows host questions and alerts
     trusted_with: Showing Taylor host questions and alerts, and returning Taylor's answer
-    limited_by: Unix sockets only with no network address families, an AppArmor profile allowing only age, the YubiKey plugin, notify-send and zenity as children, reads of its own config, touch-check secret, identities and alert files, and its own writes only to /dev/null, /dev/tty, the pcscd socket and the prompt socket, plus the settings, cache and config writes the stock GTK, dconf, Wayland and graphics abstractions grant, asking for a touch before it answers allow always, and deny after a 60-second timeout
+    limited_by: Unix sockets only with no network address families, an AppArmor profile allowing only age, the YubiKey plugin, notify-send and zenity as children, reads of its own config, touch-check secret, identities and alert files, plus read-only access to the Vulkan driver and layer lists and snap desktop icons, its own writes only to /dev/null, /dev/tty, the pcscd socket and the prompt socket, plus the settings, cache and config writes the stock GTK, dconf, Wayland and graphics abstractions grant, session bus calls limited to the notification service, listing activatable names, and asking for the accessibility bus address, asking for a touch before it answers allow always, and deny after a 60-second timeout
   - id: firewall
     what: The inet xena nftables table and the root cut, resume, and reapply services
     trusted_with: Dropping all VM traffic except to the proxy port, logging drops at up to 10 a second, and cutting the VM on command; drops from a cut address and broadcast or multicast drops are not logged
@@ -75,11 +75,11 @@ components:
   - id: vault-gateway
     what: The xena-vault desktop user service, which serves VM vault calls over MCP on a forwarded socket, calls anchorhold, marks every note it writes source xena-vm, and copies a note's prior bytes into Maple's snapshot folder before a session's first write to it
     trusted_with: VM reads and writes in Projects, Ideas.md, and Learning/Security, except the Xena reports; reading the active session id from the session file Maple writes, and writing note snapshots under Maple's snapshot folder for Maple's Vault tab to show
-    limited_by: The path policy refusing dot-dot, symlinks, and absolute paths, a socket only Taylor can open, size and rate caps, and a log of every call; a snapshot happens only after the path policy passes the write, its session id must be 1 to 64 letters, digits, dashes or underscores so it is one folder name, copies are 0600 files in 0700 folders, a note over 2 MiB is not copied, and the copied bytes are never parsed
+    limited_by: The path policy refusing dot-dot, symlinks, and absolute paths, a socket only Taylor can open, size and rate caps, a log of every call, and an AppArmor profile allowing Unix sockets only, no capabilities, and vault note writes only under Projects, Learning/Security, and Ideas.md, plus reads of Maple's session file and writes only under Maple's snapshot folder; a snapshot happens only after the path policy passes the write, its session id must be 1 to 64 letters, digits, dashes or underscores so it is one folder name, copies are 0600 files in 0700 folders, a note over 2 MiB is not copied, and the copied bytes are never parsed
   - id: anchorhold
     what: The anchorhold CLI the vault gateway runs as Taylor to search, read, write, and reindex vault notes, including the local embedding model
     trusted_with: Note paths the gateway's path policy already passed, and VM-written note text and search queries to parse, store, and embed
-    limited_by: The gateway's path policy and its own refusal of dot-dot, hidden, and symlinked paths, safe YAML loading, no network through the gateway unit's AF_UNIX-only rule and HF_HUB_OFFLINE, and a 60-second timeout per call; it runs as Taylor with no file confinement
+    limited_by: The gateway's path policy and its own refusal of dot-dot, hidden, and symlinked paths, safe YAML loading, no network through the gateway unit's AF_UNIX-only rule and HF_HUB_OFFLINE, a 60-second timeout per call, and the gateway's AppArmor profile, which it runs under and which allows vault note writes only under Projects, Learning/Security, and Ideas.md, Unix sockets only, and no children outside the profile
   - id: watch
     what: Planned, not built; only alert reading exists. The service that follows logs and cuts the network on high alerts
     trusted_with: Spotting misbehavior in the logs and cutting the network on high alerts
@@ -194,7 +194,7 @@ boundaries:
   - id: vm-to-vault
     between: [vm-session, vault-gateway]
     crosses: MCP calls over the forwarded socket
-    checks: Path policy, a mode 0600 socket with a same-user peer check, a 64 KB message cap, a 10-per-second rate limit, and a log of every call
+    checks: Path policy, a mode 0600 socket with a same-user peer check, a 64 KB message cap, a 10-per-second rate limit, a log of every call, and the gateway AppArmor profile limiting vault note writes to Projects, Learning/Security, and Ideas.md
   - id: pr-to-ci
     between: [ci]
     crosses: PR code running in Actions
