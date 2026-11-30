@@ -13,7 +13,6 @@ profile xena-prompt /usr/local/bin/xena-prompt flags=(attach_disconnected) {
   include <abstractions/dconf>
   include <abstractions/dbus-accessibility-strict>
   include <abstractions/mesa>
-  include <abstractions/vulkan>
 
   network unix stream,
 
@@ -51,6 +50,8 @@ profile xena-prompt /usr/local/bin/xena-prompt flags=(attach_disconnected) {
   /var/lib/xena-watch/alerts-*.jsonl r,
   /usr/share/xkeyboard-config-2/** r,
   /var/lib/snapd/desktop/icons/{,**} r,
+  /etc/vulkan/{icd.d,{explicit,implicit}_layer.d}/{,*.json} r,
+  /usr/share/vulkan/{icd.d,{explicit,implicit}_layer.d}/{,*.json} r,
   @{PROC}/@{pid}/cgroup r,
   @{PROC}/@{pid}/mountinfo r,
   @{sys}/fs/cgroup/{,**/}cpu.max r,

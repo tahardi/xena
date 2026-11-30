@@ -105,7 +105,9 @@ func TestPromptProfile(t *testing.T) {
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
 
-				require.Contains(t, lines, "include <abstractions/vulkan>")
+				require.Contains(t, lines, "/etc/vulkan/{icd.d,{explicit,implicit}_layer.d}/{,*.json} r,")
+				require.Contains(t, lines, "/usr/share/vulkan/{icd.d,{explicit,implicit}_layer.d}/{,*.json} r,")
+				require.NotContains(t, lines, "include <abstractions/vulkan>")
 			},
 		},
 		{
