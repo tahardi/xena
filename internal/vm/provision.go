@@ -28,8 +28,10 @@ const (
 	credentials    = vmHome + "/.claude/.credentials.json"
 	githubToken    = vmHome + "/.config/xena/github-token"
 	managedSetting = "/etc/claude-code/managed-settings.json"
-	freshMarker    = "vm-fresh"
-	loginText      = "Log in to Claude in the VM: type /login, choose your Claude subscription, " +
+	hooksCheck     = "jq -e '.hooks | has(\"Notification\") and has(\"SessionStart\") and has(\"Stop\") and " +
+		"has(\"UserPromptSubmit\")' " + managedSetting
+	freshMarker = "vm-fresh"
+	loginText   = "Log in to Claude in the VM: type /login, choose your Claude subscription, " +
 		"open the link on this desktop, check that the consent screen names Claude Code, paste the code, " +
 		"then type /exit."
 	waitText = "starting the GitHub token service: take your finger off the YubiKey and touch it when the " +
@@ -177,8 +179,8 @@ func (p *Provisioner) checkClaudeCode(ctx context.Context) error {
 		)
 	}
 
-	if _, err = p.remote(ctx, "test -f "+managedSetting); err != nil {
-		return fmt.Errorf("checking managed settings: %w", err)
+	if _, err = p.remote(ctx, hooksCheck); err != nil {
+		return fmt.Errorf("checking managed settings hooks: %w", err)
 	}
 
 	return nil
