@@ -45,6 +45,10 @@ func TestVaultProfile(t *testing.T) {
 					"owner @{HOME}/Documents/obsidian-vault/Projects/** w,",
 					"owner @{HOME}/Documents/obsidian-vault/Learning/Security/*.md w,",
 					"owner @{HOME}/Documents/obsidian-vault/Ideas.md w,",
+					"owner @{HOME}/.config/maple/snapshots/ w,",
+					"owner @{HOME}/.config/maple/snapshots/session r,",
+					"owner @{HOME}/.config/maple/snapshots/*/ w,",
+					"owner @{HOME}/.config/maple/snapshots/*/** w,",
 					"owner @{HOME}/.local/state/xena/ w,",
 					"owner @{HOME}/.local/state/xena/vault.sock rw,",
 					"/var/lib/xena-desktop/ r,",
@@ -80,6 +84,26 @@ func TestVaultProfile(t *testing.T) {
 					"owner @{HOME}/Documents/obsidian-vault/Learning/Security/*.md w,",
 					"owner @{HOME}/Documents/obsidian-vault/Ideas.md w,",
 				}, writes)
+			},
+		},
+		{
+			name: "happy path - reads the session file and writes snapshots only in session folders",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				var snapshots []string
+				for _, rule := range apparmortest.FileRules(lines) {
+					if strings.Contains(rule, "maple") {
+						snapshots = append(snapshots, rule)
+					}
+				}
+
+				require.Equal(t, []string{
+					"owner @{HOME}/.config/maple/snapshots/ w,",
+					"owner @{HOME}/.config/maple/snapshots/session r,",
+					"owner @{HOME}/.config/maple/snapshots/*/ w,",
+					"owner @{HOME}/.config/maple/snapshots/*/** w,",
+				}, snapshots)
 			},
 		},
 		{
