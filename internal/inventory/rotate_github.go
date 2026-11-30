@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/tahardi/xena/internal/config"
 	"github.com/tahardi/xena/internal/github"
 )
 
@@ -71,7 +72,7 @@ func (g GitHubAppKey) Revoke(ctx context.Context, old, _ []byte) error {
 		return err
 	}
 
-	if _, err := g.Cmd.Output(ctx, nil, "systemctl", "--user", "try-restart", "xena-tokend.service"); err != nil {
+	if _, err := g.Cmd.Output(ctx, nil, "systemctl", "--user", "try-restart", config.TokendUnit()); err != nil {
 		return fmt.Errorf("restarting xena-tokend: %w", err)
 	}
 

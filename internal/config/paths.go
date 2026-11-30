@@ -61,6 +61,27 @@ func GitleaksPath() string {
 	return fromEnv("XENA_GITLEAKS", "/usr/local/lib/xena/gitleaks")
 }
 
+func TokendUnit() string {
+	return fromEnv("XENA_TOKEND_UNIT", "xena-tokend.service")
+}
+
+func PromptSocketGroup() string {
+	return socketGroup("XENA_PROMPT_SOCKET_GROUP", "xena-prompt")
+}
+
+func TokendSocketGroup() string {
+	return socketGroup("XENA_TOKEND_SOCKET_GROUP", "xena-tokend")
+}
+
+func socketGroup(name, fallback string) string {
+	group := fromEnv(name, fallback)
+	if group == "-" {
+		return ""
+	}
+
+	return group
+}
+
 func fromEnv(name, fallback string) string {
 	if v := os.Getenv(name); v != "" {
 		return v

@@ -111,6 +111,15 @@ test-shell:
 .PHONY: test-scripts
 test-scripts:
 	@./scripts/install_test.sh
+	@./scripts/try_test.sh
+
+.PHONY: try
+try: agent
+	./scripts/try.sh
+
+.PHONY: try-down
+try-down:
+	./scripts/try.sh down
 
 .PHONY: install
 install:
