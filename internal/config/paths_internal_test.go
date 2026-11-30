@@ -158,3 +158,11 @@ func TestTokendSocketGroup(t *testing.T) {
 		{name: "happy path - dash means no group", env: "-", home: "/home/test", want: ""},
 	})
 }
+
+func TestSnapshotDir(t *testing.T) {
+	runPathCases(t, "XENA_SNAPSHOT_DIR", SnapshotDir, []pathCase{
+		{name: "happy path - env set", env: "/tmp/x", home: "/home/test", want: "/tmp/x"},
+		{name: "happy path - default", home: "/home/test", want: "/home/test/.config/maple/snapshots"},
+		{name: "happy path - home unknown", want: "/nonexistent/.config/maple/snapshots"},
+	})
+}

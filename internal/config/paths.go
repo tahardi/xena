@@ -17,6 +17,10 @@ func SecretsDir() string {
 	return fromEnv("XENA_SECRETS_DIR", homePath(".local", "share", "xena", "secrets"))
 }
 
+func SnapshotDir() string {
+	return fromEnv("XENA_SNAPSHOT_DIR", homePath(".config", "maple", "snapshots"))
+}
+
 func ProxyStateDir() string {
 	return fromEnv("XENA_PROXY_STATE_DIR", "/var/lib/xena-proxy")
 }

@@ -52,6 +52,7 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 	flags.SetOutput(os.Stdout)
 	bin := flags.String("anchorhold", "anchorhold", "anchorhold binary to run")
 	socket := flags.String("socket", filepath.Join(config.StateDir(), "vault.sock"), "path of the gateway socket")
+	snapshots := flags.String("snapshots", config.SnapshotDir(), "folder where note snapshots are kept")
 	err := flags.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
 		return nil
@@ -78,13 +79,14 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 	}
 
 	server := &vault.Server{
-		Policy:  vault.NewPolicy(resolved),
-		Notes:   notes,
-		Log:     &logs.Writer{Dir: config.GatewayLogDir(), Name: "vault"},
-		Limit:   vault.NewBucket(rate, burst, time.Now),
-		Now:     time.Now,
-		Version: version,
-		Logger:  logger,
+		Policy:    vault.NewPolicy(resolved),
+		Notes:     notes,
+		Log:       &logs.Writer{Dir: config.GatewayLogDir(), Name: "vault"},
+		Limit:     vault.NewBucket(rate, burst, time.Now),
+		Now:       time.Now,
+		Version:   version,
+		Logger:    logger,
+		Snapshots: *snapshots,
 	}
 
 	logger.Info("serving vault gateway", "socket", *socket)
