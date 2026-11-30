@@ -447,6 +447,10 @@ func (m *Machine) Build(ctx context.Context, client *http.Client, now time.Time)
 		return fmt.Errorf("recording build time: %w", err)
 	}
 
+	if err = markFresh(now); err != nil {
+		return fmt.Errorf("marking the vm fresh: %w", err)
+	}
+
 	m.logger.Info("vm built", "name", m.config.Name)
 
 	return nil
