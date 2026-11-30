@@ -30,6 +30,10 @@ const (
 	proxyHost   = "tokend-proxy"
 	appKeyName  = "github-app-key"
 	terminal    = "/dev/tty"
+	lockedTitle = "GitHub token service stopped asking"
+	lockedBody  = "No YubiKey touch came, so the VM has no GitHub token. " +
+		"Run systemctl --user restart xena-tokend.service to ask again now, " +
+		"or the service will try again by itself in about six hours."
 )
 
 func main() {
@@ -82,6 +86,7 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 			}
 			return app, nil
 		},
+		Locked: func(ctx context.Context) { notifyLocked(ctx, logger) },
 		Runner: runner,
 		Now:    time.Now,
 		Logger: logger,
@@ -113,6 +118,13 @@ func runDry(ctx context.Context, cfg github.AppConfig, logger *slog.Logger) erro
 
 	_, err = fmt.Fprintln(os.Stdout, "token revoked")
 	return err
+}
+
+func notifyLocked(ctx context.Context, logger *slog.Logger) {
+	desktop := notify.Desktop{Run: notify.ExecRun}
+	if err := desktop.Show(ctx, lockedTitle, lockedBody, true); err != nil {
+		logger.Warn("sending locked notification", "error", err)
+	}
 }
 
 func useTerminal(path string) {
