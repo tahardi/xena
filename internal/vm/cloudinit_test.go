@@ -254,7 +254,7 @@ func TestRenderSeed(t *testing.T) {
 			"AllowUsers dev",
 			"AuthorizedKeysFile /etc/ssh/authorized_keys/%u",
 			"AllowAgentForwarding no",
-			"AllowTcpForwarding remote",
+			"AllowTcpForwarding yes",
 			"PermitListen none",
 			"PubkeyAuthOptions touch-required",
 			"X11Forwarding no",
@@ -272,6 +272,10 @@ func TestRenderSeed(t *testing.T) {
 		// then
 		for _, line := range want {
 			require.Contains(t, lines, line)
+		}
+
+		for _, line := range lines {
+			require.False(t, strings.HasPrefix(line, "PermitOpen"), line)
 		}
 	})
 
