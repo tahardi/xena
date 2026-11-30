@@ -64,7 +64,7 @@ The desktop is trusted and the VM is not. `xena-cli`, `tokend`, `prompt`, `watch
 - `tokend-to-github`: token requests. Only `api.github.com` through the proxy socket, fenced by nftables and AppArmor.
 - `vm-to-github`: pushes and PRs with the App token. No admin and required CI checks; the `main` ruleset requires no approval today.
 - `vm-to-cloud`: cloud API calls during a grant. A touch per grant, expiry, and account caps.
-- `vm-to-vault`: MCP calls to the gateway. Path policy, a mode 0600 socket with a same-user peer check, a 64 KB message cap, a 10-per-second rate limit, and a log of every call.
+- `vm-to-vault`: MCP calls to the gateway. Path policy, a mode 0600 socket with a same-user peer check, a 64 KB message cap, a 10-per-second rate limit, a log of every call, and the gateway AppArmor profile limiting vault note writes to the project, ideas, and lesson notes.
 - `pr-to-ci`: PR code in Actions. Read-only token and no secrets.
 
 ## What We Trust
