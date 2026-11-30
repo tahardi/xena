@@ -99,7 +99,7 @@ components:
   - id: vm-sshd
     what: The VM's SSH server
     trusted_with: Letting in only the desktop's keys
-    limited_by: Host key pinned at build, a root-owned keys file, no password, root, agent, X11, TCP forwarding, or tunnels, with local and remote Unix socket forwarding on for the touch keys, so any of them can open any Unix socket dev can reach in the VM, the automation key restricted from all forwarding, and the firewall; a root compromise of the VM gets past it
+    limited_by: Host key pinned at build, a root-owned keys file, no password, root, agent, X11, or tunnels, no TCP listener opened in the VM, the touch keys allowed local TCP forwarding to any address the VM can reach and local and remote Unix socket forwarding, so any of them can open any Unix socket dev can reach in the VM, the automation key restricted from all forwarding, and the firewall; a root compromise of the VM gets past it
   - id: vm-display
     what: The xena display command and the desktop vncviewer it starts, which show the VM's virtual screen over an SSH-forwarded Unix socket
     trusted_with: VNC screen data and the desktop name from the VM, which a hijacked session fully controls, and Taylor's keyboard and mouse input while the window has focus
@@ -166,7 +166,7 @@ boundaries:
   - id: desktop-to-vm-ssh
     between: [tokend, vm-sshd]
     crosses: Commands and secrets from tokend, xena-cli, and maple
-    checks: Pinned host key, keys from a root-owned file, no password, root, agent, X11, or TCP forwarding, local and remote Unix socket forwarding for the touch keys, automation key restricted from all forwarding and forced to xena-agent with a fixed command set
+    checks: Pinned host key, keys from a root-owned file, no password, root, agent, X11, or tunnel, no TCP listener opened in the VM, local TCP forwarding to any address the VM can reach and local and remote Unix socket forwarding for the touch keys, automation key restricted from all forwarding and forced to xena-agent with a fixed command set
   - id: vm-to-desktop-data
     between: [xena-agent, maple]
     crosses: Agent replies, hook events, transcripts, findings, and memory exports
