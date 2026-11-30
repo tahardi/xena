@@ -149,6 +149,61 @@ func TestNewTouchCheckStore(t *testing.T) {
 	})
 }
 
+func TestUseTerminal(t *testing.T) {
+	tests := []struct {
+		name       string
+		terminal   func(t *testing.T) string
+		wantSwitch bool
+	}{
+		{
+			name: "happy path - sends output to the terminal",
+			terminal: func(t *testing.T) string {
+				t.Helper()
+
+				path := filepath.Join(t.TempDir(), "tty")
+				require.NoError(t, os.WriteFile(path, nil, 0o600))
+
+				return path
+			},
+			wantSwitch: true,
+		},
+		{
+			name: "happy path - keeps output without a terminal",
+			terminal: func(t *testing.T) string {
+				t.Helper()
+
+				return filepath.Join(t.TempDir(), "missing")
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			stdout, stderr := os.Stdout, os.Stderr
+			t.Cleanup(func() {
+				os.Stdout, os.Stderr = stdout, stderr
+			})
+
+			path := tt.terminal(t)
+
+			// when
+			useTerminal(path)
+
+			// then
+			if tt.wantSwitch {
+				assert.Equal(t, path, os.Stdout.Name())
+				assert.Equal(t, path, os.Stderr.Name())
+
+				return
+			}
+
+			assert.Same(t, stdout, os.Stdout)
+			assert.Same(t, stderr, os.Stderr)
+		})
+	}
+}
+
 func tempStdout(t *testing.T) string {
 	t.Helper()
 
