@@ -40,7 +40,11 @@ EOF
 
 	write_fake ip <<'EOF'
 if [[ "$1 $2" == "netns exec" ]]; then
-	printf "200 200"
+	if [[ "${*: -1}" == http://* ]]; then
+		printf "000 200"
+	else
+		printf "200 200"
+	fi
 fi
 EOF
 
@@ -228,7 +232,7 @@ test_exercise_sends_plain_http_through_the_proxy() {
 	grep -qF -- "--proxy http://192.168.150.1:3128 http://archive.ubuntu.com/" "$FAKE_LOG" || fail "plain http not sent"
 	assert_before "$work/out" \
 		">> proxy: plain http to archive.ubuntu.com is on the allowlist, so no dialog appears" \
-		"proxy archive.ubuntu.com: proxy 200, site 200, want proxy 000"
+		"proxy archive.ubuntu.com: proxy 000, site 200"
 }
 
 test_exercise_skips_backup_without_drive() {
