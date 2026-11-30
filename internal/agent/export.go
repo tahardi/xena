@@ -2,27 +2,34 @@ package agent
 
 import (
 	"archive/tar"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 )
 
-func (a *Agent) exportMemory() error {
+const snapshotName = ".claude-mem/claude-mem.db"
+
+func (a *Agent) exportMemory(ctx context.Context) error {
 	roots, err := filepath.Glob(filepath.Join(a.home, ".claude", "projects", "*", "memory"))
 	if err != nil {
 		return fmt.Errorf("finding memory dirs: %w", err)
 	}
 
-	roots = append(roots, filepath.Join(a.home, ".claude-mem"))
 	tw := tar.NewWriter(a.stdout)
 
 	for _, root := range roots {
 		if err := a.addTree(tw, root); err != nil {
 			return err
 		}
+	}
+
+	if err := a.addDatabase(ctx, tw); err != nil {
+		return err
 	}
 
 	if err := tw.Close(); err != nil {
@@ -48,6 +55,60 @@ func (a *Agent) addTree(tw *tar.Writer, root string) error {
 
 		return a.addMember(tw, path, d)
 	})
+}
+
+func (a *Agent) addDatabase(ctx context.Context, tw *tar.Writer) error {
+	db := filepath.Join(a.home, filepath.FromSlash(snapshotName))
+
+	info, err := os.Lstat(db)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("snapshotting claude-mem: %w", err)
+	}
+
+	if !info.Mode().IsRegular() {
+		return nil
+	}
+
+	tmp, err := os.MkdirTemp(a.home, ".xena-export-")
+	if err != nil {
+		return fmt.Errorf("snapshotting claude-mem: %w", err)
+	}
+	defer os.RemoveAll(tmp)
+
+	snapshot := filepath.Join(tmp, "claude-mem.db")
+
+	// #nosec G204 -- a.sqlite is fixed in main and the arguments are the database and snapshot paths under home.
+	cmd := exec.CommandContext(ctx, a.sqlite, "-readonly", db, ".backup "+snapshot)
+	cmd.Dir = a.home
+	cmd.Env = []string{"HOME=" + a.home, cleanPath}
+	cmd.Stderr = a.stderr
+
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("snapshotting claude-mem: %w", err)
+	}
+
+	info, err = os.Stat(snapshot)
+	if err != nil {
+		return fmt.Errorf("snapshotting claude-mem: %w", err)
+	}
+
+	h, err := tar.FileInfoHeader(info, "")
+	if err != nil {
+		return fmt.Errorf("building header for %s: %w", snapshotName, err)
+	}
+
+	h.Name = snapshotName
+	h.Uname, h.Gname = "", ""
+
+	if err := tw.WriteHeader(h); err != nil {
+		return fmt.Errorf("writing header for %s: %w", snapshotName, err)
+	}
+
+	return copyFile(tw, snapshot)
 }
 
 func (a *Agent) addMember(tw *tar.Writer, path string, d fs.DirEntry) error {

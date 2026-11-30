@@ -28,6 +28,7 @@ const (
 	credentials    = vmHome + "/.claude/.credentials.json"
 	githubToken    = vmHome + "/.config/xena/github-token"
 	managedSetting = "/etc/claude-code/managed-settings.json"
+	freshMarker    = "vm-fresh"
 	loginText      = "Log in to Claude in the VM: type /login, choose your Claude subscription, " +
 		"open the link on this desktop, check that the consent screen names Claude Code, paste the code, " +
 		"then type /exit."
@@ -39,6 +40,7 @@ var (
 	ErrInvalidAddress = errors.New("invalid address")
 	ErrWrongVersion   = errors.New("wrong claude code version")
 	ErrNotLoggedIn    = errors.New("claude not logged in")
+	ErrUsedVM         = errors.New("vm has already been logged in")
 	ErrInvalidRepo    = errors.New("invalid repo")
 
 	errAgentNotOK = errors.New("vm agent did not answer ok")
@@ -284,7 +286,11 @@ func (p *Provisioner) restoreMemory(ctx context.Context) error {
 func (p *Provisioner) login(ctx context.Context) error {
 	if _, err := p.remote(ctx, "test -s "+credentials); err == nil {
 		p.logger.Info("claude already logged in, skipping login")
-		return nil
+		return clearFresh()
+	}
+
+	if _, err := os.Stat(freshPath()); err != nil {
+		return fmt.Errorf("logging in to claude: %w: run xena vm destroy, then make vm", ErrUsedVM)
 	}
 
 	_, _ = fmt.Fprintln(p.out, loginText)
@@ -295,6 +301,26 @@ func (p *Provisioner) login(ctx context.Context) error {
 
 	if _, err := p.remote(ctx, "test -s "+credentials); err != nil {
 		return fmt.Errorf("logging in to claude: %w: %w", ErrNotLoggedIn, err)
+	}
+
+	return clearFresh()
+}
+
+func freshPath() string {
+	return filepath.Join(config.StateDir(), freshMarker)
+}
+
+func markFresh(now time.Time) error {
+	if err := os.MkdirAll(config.StateDir(), privateDir); err != nil {
+		return err
+	}
+
+	return config.WriteAtomic(freshPath(), []byte(now.Format(time.RFC3339)+"\n"), privateFile)
+}
+
+func clearFresh() error {
+	if err := removeIfExists(freshPath()); err != nil {
+		return fmt.Errorf("clearing the fresh vm marker: %w", err)
 	}
 
 	return nil

@@ -83,7 +83,7 @@ func (a *Agent) dispatch(ctx context.Context, command string) (int, error) {
 	case verb == "secret-clear" && len(args) == 1 && isSecretName(args[0]):
 		return result(a.clearSecret(args[0]))
 	case verb == "memory-export" && len(args) == 0:
-		return result(a.exportMemory())
+		return result(a.exportMemory(ctx))
 	case verb == "memory-import" && len(args) == 0:
 		return result(a.importMemory(ctx))
 	case verb == "guard" && len(args) == 1:

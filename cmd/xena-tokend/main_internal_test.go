@@ -291,6 +291,47 @@ func TestUnlock(t *testing.T) {
 	})
 }
 
+func TestNotifyLocked(t *testing.T) {
+	t.Run("happy path - critical notification names the restart command", func(t *testing.T) {
+		// given
+		binDir := t.TempDir()
+		t.Setenv("PATH", binDir)
+		argsFile := filepath.Join(binDir, "args")
+		script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$@\" > %q\n", argsFile)
+		require.NoError(t, os.WriteFile(filepath.Join(binDir, "notify-send"), []byte(script), 0o700))
+
+		// when
+		notifyLocked(context.Background(), slog.New(slog.DiscardHandler))
+
+		// then
+		args, err := os.ReadFile(argsFile)
+		require.NoError(t, err)
+
+		lines := strings.Split(strings.TrimSuffix(string(args), "\n"), "\n")
+		require.Len(t, lines, 4)
+		assert.Equal(t, "--app-name=Xena", lines[0])
+		assert.Equal(t, "--urgency=critical", lines[1])
+		assert.Equal(t, lockedTitle, lines[2])
+		assert.Contains(t, lines[3], "systemctl --user restart xena-tokend.service")
+	})
+
+	t.Run("error - logs when notify-send fails", func(t *testing.T) {
+		// given
+		t.Setenv("PATH", t.TempDir())
+
+		var logs bytes.Buffer
+		logger := slog.New(slog.NewJSONHandler(&logs, nil))
+
+		// when
+		notifyLocked(context.Background(), logger)
+
+		// then
+		assert.Contains(t, logs.String(), `"level":"WARN"`)
+		assert.Contains(t, logs.String(), `"msg":"sending locked notification"`)
+		assert.Contains(t, logs.String(), `"error":`)
+	})
+}
+
 func fakeAge(t *testing.T, binDir string) {
 	t.Helper()
 
