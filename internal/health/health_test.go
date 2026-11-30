@@ -127,6 +127,7 @@ func TestRun(t *testing.T) {
 		noModel     bool
 		modelFile   bool
 		traceMarker string
+		traceDir    bool
 		extra       []health.Check
 		want        map[string]health.Result
 		wantAllOK   bool
@@ -313,6 +314,13 @@ func TestRun(t *testing.T) {
 			},
 		},
 		{
+			name:     "error - trace marker unreadable",
+			traceDir: true,
+			want: map[string]health.Result{
+				"trace-mode": {Name: "trace-mode", Detail: "unreadable marker"},
+			},
+		},
+		{
 			name:    "error - vm never built",
 			noBuilt: true,
 			want:    map[string]health.Result{"vm-image": {Name: "vm-image", Detail: "never built"}},
@@ -332,6 +340,9 @@ func TestRun(t *testing.T) {
 			t.Setenv("XENA_TRACE_MARKER", traceMarker)
 			if tt.traceMarker != "" {
 				require.NoError(t, os.WriteFile(traceMarker, []byte(tt.traceMarker), 0o600))
+			}
+			if tt.traceDir {
+				require.NoError(t, os.Mkdir(traceMarker, 0o700))
 			}
 
 			model := filepath.Join(cacheDir, "xena", "vault", "fastembed_cache", "models--qdrant--all-MiniLM-L6-v2-onnx")

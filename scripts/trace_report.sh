@@ -143,8 +143,10 @@ with open(sys.argv[2]) as f:
         if not isinstance(text, str):
             continue
 
-        if "apparmor=" in text:
+        if 'apparmor="ALLOWED"' in text or 'apparmor="DENIED"' in text:
             item = apparmor(text)
+        elif "apparmor=" in text:
+            item = None
         elif "type=1326" in text:
             item = seccomp(text)
         else:

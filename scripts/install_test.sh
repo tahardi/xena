@@ -875,16 +875,45 @@ test_trace_announces_token_touch_before_restarting() {
 	[[ "$out" != *"touch your YubiKey"* ]] || fail "release install announces a trace touch"
 }
 
-test_trace_end_removes_drop_ins_before_reinstalling() {
+test_trace_end_keeps_trace_state_when_reinstall_fails() {
 	commit_filtered_proxy
 	run_trace trace >/dev/null
 	: >"$FAKE_LOG"
 
 	FAKE_GO_FAIL=1 run_trace trace-end >/dev/null 2>&1 || true
 
+	assert_file "$root/etc/systemd/system/xena-proxy.service.d/xena-trace.conf"
+	assert_file "$root/var/lib/xena/trace-mode"
+	assert_log_match '^go mod verify'
+}
+
+test_install_removes_leftover_trace_state() {
+	commit_filtered_proxy
+	git -C "$clone" push -q origin main
+	push_tag v0.2.0
+	run_trace trace >/dev/null
+
+	run_install v0.2.0 >/dev/null
+
 	assert_absent "$root/etc/systemd/system/xena-proxy.service.d/xena-trace.conf"
 	assert_absent "$root/var/lib/xena/trace-mode"
-	assert_log_match '^go mod verify'
+}
+
+test_trace_refuses_root() {
+	write_fake id <<<'echo 0'
+
+	assert_trace_refused "refusing install: run as your user, not root"
+}
+
+test_trace_refuses_while_cut() {
+	mkdir -p "$root/var/lib/xena"
+	touch "$root/var/lib/xena/cut"
+
+	assert_trace_refused "refusing install: vm network is cut, run xena resume first"
+}
+
+test_trace_refuses_unknown_mode() {
+	assert_trace_refused "refusing trace mode bogus: want enforce or nothing" bogus
 }
 
 test_trace_end_installs_latest_tag() {
@@ -1466,7 +1495,11 @@ tests=(
 	test_trace_writes_marker
 	test_trace_prints_start_time
 	test_trace_announces_token_touch_before_restarting
-	test_trace_end_removes_drop_ins_before_reinstalling
+	test_trace_end_keeps_trace_state_when_reinstall_fails
+	test_install_removes_leftover_trace_state
+	test_trace_refuses_root
+	test_trace_refuses_while_cut
+	test_trace_refuses_unknown_mode
 	test_trace_end_installs_latest_tag
 	test_install_usage
 	test_rollback_needs_version

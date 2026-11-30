@@ -5,6 +5,7 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 sudo_cmd=${SUDO-sudo}
 vm_name=${XENA_VM_NAME:-xena-dev}
 repo_config=${XENA_REPO_CONFIG_DIR:-/usr/local/share/xena/config}
+user_config=${XENA_CONFIG_DIR:-$HOME/.config/xena}
 trace_marker=${XENA_TRACE_MARKER:-/var/lib/xena/trace-mode}
 watch_dir=${XENA_WATCH_STATE_DIR:-/var/lib/xena-watch}
 proxy_state=${XENA_PROXY_STATE_DIR:-/var/lib/xena-proxy}
@@ -105,6 +106,21 @@ start_units() {
 	systemctl start "xena-tokend-fence@$(id -u).service"
 	systemctl --user start xena-audit.service || echo "xena-audit failed, see the report"
 	systemctl --user start xena-memory-sync.service || echo "xena-memory-sync failed, see the report"
+
+	run_backup
+}
+
+run_backup() {
+	local mount
+
+	mount=$(sed -n 's/^mount: *//p' "$user_config/backup.yaml" 2>/dev/null || true)
+	if [[ -z "$mount" ]] || ! mountpoint -q "$mount"; then
+		say "untraced: xena-backup, because the backup drive is not mounted"
+		return
+	fi
+
+	say "running a backup to $mount"
+	systemctl --user start xena-backup.service || echo "xena-backup failed, see the report"
 }
 
 wait_for_prompt_socket() {
@@ -137,7 +153,7 @@ raise_alerts() {
 }
 
 vm_curl() {
-	local host=$1 want=$2 code connect site
+	local host=$1 want=$2 scheme=${3:-https} code connect site
 
 	code=$(as_root ip netns exec "$netns" \
 		setpriv \
@@ -150,7 +166,7 @@ vm_curl() {
 		--write-out '%{http_connect} %{http_code}' \
 		--max-time "$curl_time" \
 		--proxy "http://$bridge_address:$port" \
-		"https://$host/") || true
+		"$scheme://$host/") || true
 	read -r connect site <<<"${code:-000 000}"
 	if [[ "$connect" == "$want" ]]; then
 		echo "proxy $host: proxy $connect, site $site"
@@ -160,13 +176,27 @@ vm_curl() {
 }
 
 drive_proxy() {
-	local values bridge vm_address prefix timeout allowed
+	local values bridge vm_address prefix timeout allowed plain
 
 	values=$(read_vm_config "$repo_config/vm.yaml") || exit 1
 	read -r _ bridge vm_address port bridge_address prefix <<<"$values"
 	timeout=$(sed -n 's/^prompt_timeout_seconds: *\([0-9]*\)$/\1/p' "$repo_config/vm.yaml")
 	curl_time=$((${timeout:-60} + 30))
 	allowed=$(sed -n 's/^  - host: \([a-z0-9.-]*\)$/\1/p' "$repo_config/allowlist.yaml" | head -n 1)
+	plain=$(python3 -I - "$repo_config/allowlist.yaml" <<'PY2'
+import sys
+
+import yaml
+
+with open(sys.argv[1]) as f:
+    hosts = yaml.safe_load(f).get("hosts", [])
+
+for rule in hosts:
+    if "*" not in rule["host"] and 80 in rule.get("ports", []):
+        print(rule["host"])
+        break
+PY2
+)
 
 	if as_root test -f "$proxy_state/overlay.yaml"; then
 		as_root cp -p "$proxy_state/overlay.yaml" "$proxy_state/overlay.yaml.xena-trace"
@@ -185,6 +215,13 @@ drive_proxy() {
 
 	say "proxy: $allowed is on the allowlist, so no dialog appears"
 	vm_curl "$allowed" 200
+
+	if [[ -n "$plain" ]]; then
+		say "proxy: plain http to $plain is on the allowlist, so no dialog appears"
+		vm_curl "$plain" 000 http
+	else
+		say "untraced: plain http forwarding, because no allowlisted host allows port 80"
+	fi
 
 	say "click Allow once in the Xena dialog for example.com"
 	vm_curl example.com 200

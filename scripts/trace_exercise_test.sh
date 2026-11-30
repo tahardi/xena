@@ -21,6 +21,10 @@ write_fakes() {
 
 	write_fake xena-tokend </dev/null
 
+	write_fake mountpoint <<'EOF'
+[[ -n "${FAKE_MOUNTED:-}" ]]
+EOF
+
 	write_fake systemctl <<'EOF'
 if [[ -n "${FAKE_SYSTEMCTL_FAIL:-}" && " $* " == *" $FAKE_SYSTEMCTL_FAIL "* ]]; then
 	exit 1
@@ -102,7 +106,8 @@ setup() {
 		'prompt_timeout_seconds: 60' \
 		'claude_code_version: "2.1.314"' >"$work/config/vm.yaml"
 	printf '%s\n' 'version: 1' 'hosts:' '  - host: "*.githubusercontent.com"' '  - host: api.anthropic.com' \
-		>"$work/config/allowlist.yaml"
+		'  - host: archive.ubuntu.com' '    ports: [80, 443]' >"$work/config/allowlist.yaml"
+	mkdir -p "$work/user-config"
 	echo "abc123 complain" >"$work/trace-mode"
 	echo "hosts: [github.com]" >"$work/proxy/overlay.yaml"
 	echo '{"rule":"old"}' >"$work/watch/alerts-$(date -u '+%Y-%m-%d').jsonl"
@@ -121,6 +126,7 @@ run_exercise() {
 	SUDO="" \
 		XENA_REPO_CONFIG_DIR="$work/config" \
 		XENA_TRACE_MARKER="$work/trace-mode" \
+		XENA_CONFIG_DIR="$work/user-config" \
 		XENA_WATCH_STATE_DIR="$work/watch" \
 		XENA_PROXY_STATE_DIR="$work/proxy" \
 		XENA_VAULT_SOCKET="$work/vault.sock" \
@@ -212,6 +218,36 @@ test_exercise_announces_before_each_touch_and_dialog() {
 		">> touch your YubiKey when it blinks: the token dry run mints and revokes one token" \
 		">> exercise done"
 	assert_log "xena-tokend --dry-run"
+}
+
+test_exercise_sends_plain_http_through_the_proxy() {
+	start_vault
+
+	run_exercise >"$work/out"
+
+	grep -qF -- "--proxy http://192.168.150.1:3128 http://archive.ubuntu.com/" "$FAKE_LOG" || fail "plain http not sent"
+	assert_before "$work/out" \
+		">> proxy: plain http to archive.ubuntu.com is on the allowlist, so no dialog appears" \
+		"proxy archive.ubuntu.com: proxy 200, site 200, want proxy 000"
+}
+
+test_exercise_skips_backup_without_drive() {
+	start_vault
+
+	run_exercise >"$work/out"
+
+	grep -qxF ">> untraced: xena-backup, because the backup drive is not mounted" "$work/out" || fail "skip not said"
+	! grep -q 'xena-backup.service' "$FAKE_LOG" || fail "backup ran without a drive"
+}
+
+test_exercise_runs_backup_with_drive() {
+	start_vault
+	echo "mount: /media/test/xena-backup" >"$work/user-config/backup.yaml"
+
+	FAKE_MOUNTED=1 run_exercise >"$work/out"
+
+	assert_log "systemctl --user start xena-backup.service"
+	grep -qxF ">> running a backup to /media/test/xena-backup" "$work/out" || fail "backup not announced"
 }
 
 test_exercise_waits_for_the_prompt_socket() {
@@ -341,6 +377,9 @@ tests=(
 	test_exercise_refuses_existing_trace_note
 	test_exercise_restarts_every_unit
 	test_exercise_announces_before_each_touch_and_dialog
+	test_exercise_sends_plain_http_through_the_proxy
+	test_exercise_skips_backup_without_drive
+	test_exercise_runs_backup_with_drive
 	test_exercise_waits_for_the_prompt_socket
 	test_exercise_uses_a_trace_session_without_maple
 	test_exercise_keeps_the_maple_session

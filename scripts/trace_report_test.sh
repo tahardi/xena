@@ -13,6 +13,9 @@ kernel_lines() {
 {"MESSAGE":"audit: type=1400 audit(1.2:6): apparmor=\"ALLOWED\" operation=\"mknod\" class=\"file\" profile=\"xena-vault\" name=\"/home/test/.cache/xena/vault/tmp-2026-11-30.log\" pid=11 comm=\"xena-vault\" requested_mask=\"c\" denied_mask=\"c\" fsuid=1000 ouid=1000","PRIORITY":"5"}
 {"MESSAGE":"audit: type=1400 audit(1.2:7): apparmor=\"DENIED\" operation=\"capable\" class=\"cap\" profile=\"xena-tokend\" pid=12 comm=\"xena-tokend\" capability=12  capname=\"net_admin\"","PRIORITY":"5"}
 {"MESSAGE":"audit: type=1400 audit(1.2:8): apparmor=\"DENIED\" operation=\"open\" class=\"file\" profile=\"/usr/sbin/cupsd\" name=\"/etc/paperspecs\" pid=13 comm=\"cupsd\" requested_mask=\"r\" denied_mask=\"r\" fsuid=0 ouid=0","PRIORITY":"5"}
+{"MESSAGE":"audit: type=1400 audit(1.2:13): apparmor=\"STATUS\" operation=\"profile_replace\" info=\"same as current profile, skipping\" profile=\"unconfined\" name=\"xena-prompt\" pid=16 comm=\"apparmor_parser\"","PRIORITY":"5"}
+{"MESSAGE":"audit: type=1400 audit(1.2:14): apparmor=\"STATUS\" operation=\"profile_load\" profile=\"xena-prompt\" name=\"xena-prompt\" pid=16 comm=\"apparmor_parser\"","PRIORITY":"5"}
+{"MESSAGE":"audit: type=1400 audit(1.2:15): apparmor=\"DENIED\" operation=\"create\" class=\"net\" profile=\"xena-vault\" pid=11 comm=\"xena-vault\" family=\"inet\" sock_type=\"stream\" protocol=6 requested_mask=\"create\" denied_mask=\"create\"","PRIORITY":"5"}
 {"MESSAGE":"audit: type=1326 audit(1.2:9): auid=1000 uid=1000 gid=1000 ses=2 subj=xena-prompt pid=10 comm=\"xena-prompt\" exe=\"/usr/local/bin/xena-prompt\" sig=0 arch=c000003e syscall=169 compat=0 ip=0x1 code=0x7ffc0000","PRIORITY":"5"}
 {"MESSAGE":"audit: type=1326 audit(1.2:10): auid=1000 uid=1000 gid=1000 ses=2 subj=xena-prompt pid=10 comm=\"xena-prompt\" exe=\"/usr/local/bin/xena-prompt\" sig=0 arch=c000003e syscall=169 compat=0 ip=0x2 code=0x7ffc0000","PRIORITY":"5"}
 {"MESSAGE":"audit: type=1326 audit(1.2:11): auid=1000 uid=1000 gid=1000 ses=2 subj=snap pid=14 comm=\"chrome\" exe=\"/opt/chrome\" sig=31 arch=c000003e syscall=169 compat=0 ip=0x3 code=0x80000000","PRIORITY":"5"}
@@ -107,6 +110,7 @@ apparmor xena-tokend dbus system /org/freedesktop/login1 org.freedesktop.login1.
 seccomp xena-tokend syscall-999
 apparmor xena-vault file mknod /home/test/.cache/xena/vault/tmp-*.log c
 apparmor xena-vault file open /proc/@{pid}/status r
+apparmor xena-vault net create inet stream
 EOF
 	)
 

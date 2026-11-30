@@ -70,7 +70,7 @@ is_system_unit() {
 }
 
 check_not_root() {
-	if [[ $EUID -eq 0 ]]; then
+	if [[ $(id -u) -eq 0 ]]; then
 		refuse "refusing install: run as your user, not root"
 	fi
 }
@@ -374,6 +374,7 @@ install_trace_files() {
 	done
 
 	if [[ -z "$trace_mode" ]]; then
+		as_root rm -f "$destdir$trace_marker"
 		return
 	fi
 
@@ -476,9 +477,11 @@ install_build() {
 	install_trace_files
 	seed_vault_model
 	check_not_cut
+
 	if [[ -n "$trace_mode" ]]; then
 		echo ">> touch your YubiKey when it blinks: the token service is unlocking"
 	fi
+
 	enable_units
 	remove_dropped_network
 	define_network
@@ -528,14 +531,6 @@ trace() {
 }
 
 trace_end() {
-	local file
-
-	check_not_root
-
-	for file in "$destdir"/etc/systemd/{system,user}/xena*.d/xena-trace.conf "$destdir$trace_marker"; do
-		as_root rm -f "$file"
-	done
-
 	install_tag
 }
 
