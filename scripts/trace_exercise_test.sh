@@ -201,13 +201,13 @@ test_exercise_announces_before_each_touch_and_dialog() {
 	run_exercise >"$work/out"
 
 	assert_before "$work/out" ">> click Allow once in the Xena dialog for example.com" "proxy example.com: proxy 200, site 200"
-	assert_before "$work/out" ">> click Deny in the Xena dialog for example.net" "proxy example.net: proxy 200, site 200"
+	assert_before "$work/out" ">> click Deny in the Xena dialog for example.net" "proxy example.net: proxy 200, site 200, want proxy 403"
 	assert_before "$work/out" \
 		">> click Allow always in the Xena dialog for example.org, then touch your YubiKey when it blinks" \
 		"proxy example.org: proxy 200, site 200"
 	assert_before "$work/out" \
 		">> do not click the Xena dialog for www.example.com; it closes by itself after 60 seconds" \
-		"proxy www.example.com: proxy 200, site 200"
+		"proxy www.example.com: proxy 200, site 200, want proxy 403"
 	assert_before "$work/out" \
 		">> touch your YubiKey when it blinks: the token dry run mints and revokes one token" \
 		">> exercise done"

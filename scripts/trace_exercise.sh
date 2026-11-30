@@ -137,7 +137,7 @@ raise_alerts() {
 }
 
 vm_curl() {
-	local host=$1 code connect site
+	local host=$1 want=$2 code connect site
 
 	code=$(as_root ip netns exec "$netns" \
 		setpriv \
@@ -152,7 +152,11 @@ vm_curl() {
 		--proxy "http://$bridge_address:$port" \
 		"https://$host/") || true
 	read -r connect site <<<"${code:-000 000}"
-	echo "proxy $host: proxy $connect, site $site"
+	if [[ "$connect" == "$want" ]]; then
+		echo "proxy $host: proxy $connect, site $site"
+	else
+		echo "proxy $host: proxy $connect, site $site, want proxy $want"
+	fi
 }
 
 drive_proxy() {
@@ -180,22 +184,22 @@ drive_proxy() {
 	as_root ip -n "$netns" link set xena-trace1 up
 
 	say "proxy: $allowed is on the allowlist, so no dialog appears"
-	vm_curl "$allowed"
+	vm_curl "$allowed" 200
 
 	say "click Allow once in the Xena dialog for example.com"
-	vm_curl example.com
+	vm_curl example.com 200
 
 	say "click Deny in the Xena dialog for example.net"
-	vm_curl example.net
+	vm_curl example.net 403
 
 	say "click Allow always in the Xena dialog for example.org, then touch your YubiKey when it blinks"
-	vm_curl example.org
+	vm_curl example.org 200
 
 	say "proxy: example.org again, the saved rule answers, so no dialog appears"
-	vm_curl example.org
+	vm_curl example.org 200
 
 	say "do not click the Xena dialog for www.example.com; it closes by itself after ${timeout:-60} seconds"
-	vm_curl www.example.com
+	vm_curl www.example.com 403
 }
 
 wait_for_token() {
