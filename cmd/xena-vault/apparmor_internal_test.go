@@ -38,6 +38,7 @@ func TestVaultProfile(t *testing.T) {
 					"owner @{HOME}/Documents/code/python/anchorhold/src/ r,",
 					"owner @{HOME}/Documents/code/python/anchorhold/src/** r,",
 					"owner @{HOME}/.config/anchorhold/config.toml r,",
+					"owner @{HOME}/.local/state/anchorhold/ r,",
 					"owner @{HOME}/.local/state/anchorhold/index.db{,-wal,-shm} rwk,",
 					"owner @{HOME}/.cache/xena/vault/ rw,",
 					"owner @{HOME}/.cache/xena/vault/** rwkl,",
@@ -74,6 +75,14 @@ func TestVaultProfile(t *testing.T) {
 				t.Helper()
 
 				require.Contains(t, apparmortest.FileRules(lines), "owner @{HOME}/Documents/code/python/anchorhold/src/ r,")
+			},
+		},
+		{
+			name: "happy path - can open its index folder",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				require.Contains(t, apparmortest.FileRules(lines), "owner @{HOME}/.local/state/anchorhold/ r,")
 			},
 		},
 		{

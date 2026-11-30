@@ -31,6 +31,11 @@ write_fakes() {
 
 	write_fake xena </dev/null
 
+	write_fake anchorhold <<'EOF'
+echo "anchorhold-env TMPDIR=${TMPDIR-} HF_HUB_OFFLINE=${HF_HUB_OFFLINE-}" >>"$FAKE_LOG"
+mkdir -p "$TMPDIR/fastembed_cache/models--qdrant--all-MiniLM-L6-v2-onnx"
+EOF
+
 	write_fake getent <<'EOF'
 [[ " ${FAKE_GETENT-xena-proxy xena-watch xena-prompt xena-tokend} " == *" $2 "* ]]
 EOF
@@ -170,6 +175,7 @@ run_install() {
 		DESTDIR="$root" \
 		SUDO="" \
 		XENA_ALLOWED_SIGNERS="$signers" \
+		XENA_VAULT_CACHE="$work/vault-cache" \
 		PATH="$work/fakebin:$PATH" \
 		TMPDIR="$work/tmp" \
 		"$install_sh" install "$@"
@@ -371,6 +377,30 @@ test_install_loads_apparmor() {
 		load_line=$(grep -nxF "apparmor_parser -r $profile" "$FAKE_LOG" | cut -d: -f1)
 		[[ $load_line -lt $systemctl_line ]] || fail "$name loaded after the first systemctl call"
 	done
+}
+
+test_install_seeds_vault_model() {
+	HF_HUB_OFFLINE=1 run_install v0.1.0 >/dev/null
+
+	assert_dir "$work/vault-cache/fastembed_cache/models--qdrant--all-MiniLM-L6-v2-onnx"
+	assert_mode 700 "$work/vault-cache"
+	assert_log "anchorhold-env TMPDIR=$work/vault-cache HF_HUB_OFFLINE="
+}
+
+test_install_keeps_seeded_vault_model() {
+	mkdir -p "$work/vault-cache/fastembed_cache/models--qdrant--all-MiniLM-L6-v2-onnx"
+
+	run_install v0.1.0 >/dev/null
+
+	assert_no_log_match '^anchorhold '
+}
+
+test_install_warns_when_vault_model_seed_fails() {
+	local err="$work/err"
+
+	FAKE_FAIL=anchorhold run_install v0.1.0 >/dev/null 2>"$err" || fail "install failed"
+
+	grep -qF "vault search model missing" "$err" || fail "missing vault model warning"
 }
 
 test_install_defines_network() {
@@ -1206,6 +1236,9 @@ tests=(
 	test_install_loads_apparmor
 	test_install_skips_missing_apparmor
 	test_install_stops_when_apparmor_fails
+	test_install_seeds_vault_model
+	test_install_keeps_seeded_vault_model
+	test_install_warns_when_vault_model_seed_fails
 	test_install_defines_network
 	test_install_starts_network_once
 	test_install_skips_missing_network

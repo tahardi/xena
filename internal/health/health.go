@@ -53,6 +53,7 @@ func Checks(run Command, vm vmexec.Runner, vmName string, now func() time.Time) 
 		serviceCheck("xena-prompt", run, "--user", "xena-prompt.service"),
 		serviceCheck("xena-tokend", run, "--user", "xena-tokend.service"),
 		serviceCheck("xena-vault", run, "--user", "xena-vault.service"),
+		{Name: "vault-model", Run: func(context.Context) (string, error) { return checkVaultModel() }},
 		timerCheck("xena-guard", run),
 		timerCheck("xena-audit", run),
 		timerCheck("xena-memory-sync", run),
@@ -170,6 +171,21 @@ func checkTokens(now time.Time) (string, error) {
 	}
 
 	return detail, nil
+}
+
+func checkVaultModel() (string, error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "missing", ErrNotOK
+	}
+
+	model := filepath.Join(cache, "xena", "vault", "fastembed_cache", "models--qdrant--all-MiniLM-L6-v2-onnx")
+	info, err := os.Stat(model)
+	if err != nil || !info.IsDir() {
+		return "missing", ErrNotOK
+	}
+
+	return "ready", nil
 }
 
 func checkNetwork(ctx context.Context, run Command) (string, error) {
