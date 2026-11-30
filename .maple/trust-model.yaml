@@ -166,7 +166,7 @@ boundaries:
   - id: desktop-to-vm-ssh
     between: [tokend, vm-sshd]
     crosses: Commands and secrets from tokend, xena-cli, and maple
-    checks: Pinned host key, keys from a root-owned file, no password, root, agent, X11, or TCP forwarding, only Unix socket forwarding, automation key forced to xena-agent with a fixed command set
+    checks: Pinned host key, keys from a root-owned file, no password, root, agent, X11, or TCP forwarding, local and remote Unix socket forwarding for the touch keys, automation key restricted from all forwarding and forced to xena-agent with a fixed command set
   - id: vm-to-desktop-data
     between: [xena-agent, maple]
     crosses: Agent replies, hook events, transcripts, findings, and memory exports
