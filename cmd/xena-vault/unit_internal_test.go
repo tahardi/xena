@@ -21,6 +21,7 @@ func TestVaultUnit(t *testing.T) {
 		"Environment=HF_HUB_OFFLINE=1",
 		"Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin",
 		"Environment=TMPDIR=%C/xena/vault",
+		"Environment=PYTHONDONTWRITEBYTECODE=1",
 		"CacheDirectory=xena/vault",
 		"NoNewPrivileges=yes",
 		"LockPersonality=yes",
