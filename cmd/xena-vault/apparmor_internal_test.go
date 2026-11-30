@@ -88,6 +88,21 @@ func TestVaultProfile(t *testing.T) {
 			},
 		},
 		{
+			name: "happy path - makes links only in its temp folder",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				var links []string
+				for _, rule := range apparmortest.FileRules(lines) {
+					if strings.Contains(apparmortest.RulePerms(rule), "l") {
+						links = append(links, rule)
+					}
+				}
+
+				require.Equal(t, []string{"owner @{HOME}/.cache/xena/vault/** rwkl,"}, links)
+			},
+		},
+		{
 			name: "happy path - writes vault notes only under Projects, Learning lessons, and Ideas",
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
