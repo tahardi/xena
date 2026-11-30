@@ -1,0 +1,11 @@
+[Unit]
+Description=Xena window manager
+After=xena-display.service
+Requires=xena-display.service
+
+[Service]
+Environment=DISPLAY=:1
+ExecStart=/usr/bin/openbox
+
+[Install]
+WantedBy=default.target

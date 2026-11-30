@@ -32,13 +32,17 @@ func newTouchStore(
 }
 
 func (s *touchStore) Get(ctx context.Context, name string) ([]byte, error) {
-	_, _ = fmt.Fprintln(s.out, "touch your YubiKey to "+s.reason)
-
-	if err := s.desktop.Show(ctx, "Touch your YubiKey", "to "+s.reason, true); err != nil {
-		s.logger.Warn("sending desktop notification", "error", err)
-	}
+	announceTouch(ctx, s.desktop, s.out, s.logger, s.reason)
 
 	return s.store.Get(ctx, name)
+}
+
+func announceTouch(ctx context.Context, desktop touchShower, out io.Writer, logger *slog.Logger, reason string) {
+	_, _ = fmt.Fprintln(out, "touch your YubiKey to "+reason)
+
+	if err := desktop.Show(ctx, "Touch your YubiKey", "to "+reason, true); err != nil {
+		logger.Warn("sending desktop notification", "error", err)
+	}
 }
 
 func (s *touchStore) Put(name string, value io.Reader) error {

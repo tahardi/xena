@@ -1,0 +1,9 @@
+[Unit]
+Description=Xena virtual display
+
+[Service]
+ExecStart=/usr/bin/Xvnc :1 -geometry 1920x1080 -depth 24 -rfbport -1 -rfbunixpath /run/xena-display/vnc.sock -rfbunixmode 0600 -SecurityTypes None -AcceptCutText=0 -SendCutText=0 -SetPrimary=0 -SendPrimary=0 -nolisten tcp
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

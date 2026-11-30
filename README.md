@@ -24,6 +24,7 @@ Xena moves agentic coding into a disposable, encrypted VM behind a network wall 
 | `xena vm snapshot NAME` | Take a disk snapshot while the VM is off (one touch). `make vm-snapshot` names it by date. |
 | `xena vm restore NAME` | Revert the disk to a snapshot while the VM is off, then rotate the VM's tokens. Two touches: one for the disk, one for the restarted `xena-tokend`. `make vm-restore NAME=...` |
 | `xena guard [--case NAME]` | Run the guardrail attack suite and write `~/.local/state/xena/guard/last.json`. Exits non-zero when any case fails. `--case` runs only print their results and leave the report alone. |
+| `xena display` | Open the VM's virtual screen in a VNC viewer on the desktop, to try GUI apps built in the VM without running them here. Forwards the VM's display socket over SSH (one touch); nothing listens on the network, and the clipboard is not shared. Needs `tigervnc-viewer`. |
 | `xena memory sync [--force]` | Pull Claude memory and claude-mem history out of the VM, redact every secret gitleaks finds, and keep the copy in `~/.local/state/xena/memory/current`. Runs hourly and before `xena vm stop`; skips when the VM is down. Scans with the pinned gitleaks that `make install` puts at `/usr/local/lib/xena/gitleaks`; `XENA_GITLEAKS` overrides the path. `--force` accepts an empty export. |
 | `xena memory diff` | Show what changed in memory since the last review, ending with a `digest:` line. |
 | `xena memory reviewed DIGEST` | Mark the copy shown by `xena memory diff` as reviewed; refuses if memory changed since. |

@@ -107,6 +107,26 @@ write_files:
     permissions: "0755"
     encoding: b64
     content: {{ b64 (render "motd-rebuild") }}
+  - path: /etc/systemd/user/xena-display.service
+    owner: root:root
+    permissions: "0644"
+    encoding: b64
+    content: {{ b64 (render "xena-display.service") }}
+  - path: /etc/systemd/user/xena-wm.service
+    owner: root:root
+    permissions: "0644"
+    encoding: b64
+    content: {{ b64 (render "xena-wm.service") }}
+  - path: /etc/tmpfiles.d/xena-display.conf
+    owner: root:root
+    permissions: "0644"
+    encoding: b64
+    content: {{ b64 (render "xena-display.tmpfiles") }}
+  - path: /etc/xena/vm
+    owner: root:root
+    permissions: "0644"
+    encoding: b64
+    content: ""
   - path: /usr/local/lib/xena/firstboot.sh
     owner: root:root
     permissions: "0755"

@@ -4,3 +4,4 @@ http_proxy=http://{{.BridgeAddress}}:{{.ProxyPort}}
 https_proxy=http://{{.BridgeAddress}}:{{.ProxyPort}}
 NO_PROXY=localhost,127.0.0.1
 NPM_CONFIG_GLOBALCONFIG=/etc/npmrc
+DISPLAY=:1
