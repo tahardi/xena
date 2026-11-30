@@ -111,6 +111,25 @@ func TestPromptProfile(t *testing.T) {
 			},
 		},
 		{
+			name: "happy path - reads nvidia app profiles",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				require.Contains(t, lines, "/etc/nvidia/nvidia-application-profiles* r,")
+				require.Contains(t, lines, "/usr/share/nvidia/nvidia-application-profiles* r,")
+				require.Contains(t, lines, "owner @{HOME}/.nv/nvidia-application-profiles* r,")
+				require.NotContains(t, lines, "include <abstractions/nvidia>")
+			},
+		},
+		{
+			name: "happy path - reads its own name and command line",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				require.Contains(t, lines, "owner @{PROC}/@{pid}/{comm,cmdline} r,")
+			},
+		},
+		{
 			name: "happy path - reads snap desktop icons",
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
