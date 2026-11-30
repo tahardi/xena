@@ -55,6 +55,21 @@ check_idle() {
 	[[ ! -e "$(socket_dir)" ]] || refuse "$(socket_dir) exists: leave the other try shell or run make try-down"
 }
 
+confirm_branch() {
+	local branch
+	branch=$(git -C "$repo_dir" rev-parse --abbrev-ref HEAD)
+
+	echo "try runs this branch's token service unconfined, and it unlocks the real GitHub App key."
+	echo "Commits on $branch since origin/main:"
+	git -C "$repo_dir" log --format='  %h %an: %s' origin/main..HEAD
+	echo "Files changed:"
+	git -C "$repo_dir" diff --stat origin/main...HEAD
+
+	local answer=""
+	read -r -p "Type the branch name to confirm you reviewed these changes: " answer || true
+	[[ "$answer" == "$branch" ]] || refuse "not confirmed: type $branch to run try on it"
+}
+
 build() {
 	(
 		cd "$repo_dir"
@@ -174,6 +189,7 @@ open_shell() {
 run() {
 	check_sources
 	check_idle
+	confirm_branch
 
 	trap teardown EXIT
 	build

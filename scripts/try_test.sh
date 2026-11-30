@@ -47,6 +47,10 @@ setup() {
 	runtime="$work/run"
 	try_dir="$repo/.xena-try"
 	export FAKE_LOG="$work/fake.log"
+	export GIT_CONFIG_GLOBAL=/dev/null
+	export GIT_CONFIG_NOSYSTEM=1
+	export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com
+	export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
 	: >"$FAKE_LOG"
 
 	write_fakes
@@ -63,6 +67,15 @@ setup() {
 	mkdir -p "$home/.config/xena" "$home/.local/share/xena/secrets"
 	echo "identity" >"$home/.config/xena/age.txt"
 	echo "encrypted" >"$home/.local/share/xena/secrets/github-app.age"
+
+	git -C "$repo" init -q -b main
+	git -C "$repo" add .
+	git -C "$repo" commit -q -m initial
+	git -C "$repo" update-ref refs/remotes/origin/main HEAD
+	git -C "$repo" checkout -q -b try-branch
+	echo "package main" >"$repo/token.go"
+	git -C "$repo" add token.go
+	git -C "$repo" commit -q -m "Change the token service"
 }
 
 teardown() {
@@ -74,7 +87,7 @@ run_try() {
 		XDG_RUNTIME_DIR="$runtime" \
 		SHELL="${TRY_SHELL:-/bin/true}" \
 		PATH="$work/fakebin:$PATH" \
-		"$repo/scripts/try.sh" "$@"
+		"$repo/scripts/try.sh" "$@" <<<"${TRY_CONFIRM-try-branch}"
 }
 
 fail() {
@@ -174,6 +187,30 @@ test_try_refuses_existing_socket_dir() {
 	assert_nothing_stopped
 
 	[[ -d "$runtime/xena-try" ]] || fail "existing socket directory removed"
+}
+
+test_try_refuses_wrong_branch_name() {
+	TRY_CONFIRM=main
+
+	assert_refused "try-branch"
+
+	assert_nothing_stopped
+	assert_absent "$try_dir"
+}
+
+test_try_refuses_without_confirmation() {
+	TRY_CONFIRM=""
+
+	assert_refused "try-branch"
+}
+
+test_try_lists_branch_commits_and_files() {
+	local out
+	out=$(run_try 2>/dev/null)
+
+	[[ "$out" == *"Change the token service"* ]] || fail "output does not list the branch commit"
+	[[ "$out" == *"token.go"* ]] || fail "output does not list the changed file"
+	[[ "$out" != *"initial"* ]] || fail "output lists a commit already on main"
 }
 
 test_try_refuses_unknown_subcommand() {
@@ -301,6 +338,9 @@ tests=(
 	test_try_refuses_existing_tree
 	test_try_refuses_running_unit
 	test_try_refuses_existing_socket_dir
+	test_try_refuses_wrong_branch_name
+	test_try_refuses_without_confirmation
+	test_try_lists_branch_commits_and_files
 	test_try_refuses_unknown_subcommand
 	test_try_starts_three_units_proxy_first
 	test_try_shell_gets_the_try_environment
