@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -16,6 +17,7 @@ func TestActiveSession(t *testing.T) {
 		name      string
 		file      string
 		writeFile bool
+		folder    bool
 		want      string
 		wantErr   error
 	}{
@@ -26,12 +28,15 @@ func TestActiveSession(t *testing.T) {
 			want:      "11111111-2222-3333-4444-555555555555",
 		},
 		{name: "happy path - trailing spaces", file: "  abc_ID-1  \n", writeFile: true, want: "abc_ID-1"},
+		{name: "happy path - longest id", file: strings.Repeat("a", 64), writeFile: true, want: strings.Repeat("a", 64)},
 		{name: "error - no file", wantErr: errNoSession},
 		{name: "error - empty file", file: "\n", writeFile: true, wantErr: errNoSession},
 		{name: "error - slash", file: "a/b", writeFile: true, wantErr: errSessionID},
 		{name: "error - dot dot", file: "..", writeFile: true, wantErr: errSessionID},
 		{name: "error - too long", file: strings.Repeat("a", 65), writeFile: true, wantErr: errSessionID},
 		{name: "error - not utf8", file: "\xff", writeFile: true, wantErr: errSessionID},
+		{name: "error - inner space", file: "a b", writeFile: true, wantErr: errSessionID},
+		{name: "error - session is a folder", folder: true, wantErr: syscall.EISDIR},
 	}
 
 	for _, tt := range tests {
@@ -40,6 +45,10 @@ func TestActiveSession(t *testing.T) {
 			dir := t.TempDir()
 			if tt.writeFile {
 				require.NoError(t, os.WriteFile(filepath.Join(dir, "session"), []byte(tt.file), 0o600))
+			}
+
+			if tt.folder {
+				require.NoError(t, os.Mkdir(filepath.Join(dir, "session"), 0o700))
 			}
 
 			// when
@@ -69,6 +78,8 @@ func TestServer_snapshot(t *testing.T) {
 		session   string
 		content   string
 		writeNote bool
+		noteDir   bool
+		blockDir  bool
 		existing  *string
 		want      *string
 		wantErr   error
@@ -99,7 +110,25 @@ func TestServer_snapshot(t *testing.T) {
 			existing:  text("old"),
 			want:      text("old"),
 		},
+		{
+			name:      "happy path - note at the cap",
+			rel:       "Projects/A.md",
+			session:   session,
+			content:   big[1:],
+			writeNote: true,
+			want:      text(big[1:]),
+		},
 		{name: "happy path - note over the cap", rel: "Projects/A.md", session: session, content: big, writeNote: true},
+		{name: "error - note is a folder", rel: "Projects/A.md", session: session, noteDir: true, wantErr: syscall.EISDIR},
+		{
+			name:      "error - snapshot folder blocked",
+			rel:       "Projects/A.md",
+			session:   session,
+			content:   "a",
+			writeNote: true,
+			blockDir:  true,
+			wantErr:   syscall.ENOTDIR,
+		},
 		{name: "error - no session file", rel: "Projects/A.md", content: "a", writeNote: true, wantErr: errNoSession},
 		{
 			name:      "error - session id with a slash",
@@ -128,6 +157,16 @@ func TestServer_snapshot(t *testing.T) {
 				require.NoError(t, os.WriteFile(note, []byte(tt.content), 0o600))
 			}
 
+			if tt.noteDir {
+				require.NoError(t, os.MkdirAll(filepath.Join(root, filepath.FromSlash(tt.rel)), 0o700))
+			}
+
+			blocker := filepath.Join(snaps, session, "Projects")
+			if tt.blockDir {
+				require.NoError(t, os.MkdirAll(filepath.Dir(blocker), 0o700))
+				require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+			}
+
 			dst := filepath.Join(snaps, session, filepath.FromSlash(tt.rel))
 			if tt.existing != nil {
 				require.NoError(t, os.MkdirAll(filepath.Dir(dst), 0o700))
@@ -140,7 +179,11 @@ func TestServer_snapshot(t *testing.T) {
 			// then
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
-				require.Empty(t, snapshotFiles(t, snaps))
+				require.NoFileExists(t, dst)
+				if !tt.blockDir {
+					require.Empty(t, snapshotFiles(t, snaps))
+				}
+
 				require.NoDirExists(t, filepath.Join(filepath.Dir(snaps), "evil"))
 				return
 			}

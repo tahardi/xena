@@ -73,9 +73,9 @@ components:
     trusted_with: Proving each wall holds
     limited_by: Judging from desktop proxy logs, drop counters, and the bridge's IPv6 address and neighbor tables read with ip, never from the VM's answer; the libguestfs persistence check is not built, so persistence cases still trust the VM
   - id: vault-gateway
-    what: The xena-vault desktop user service, which serves VM vault calls over MCP on a forwarded socket, calls anchorhold, and marks every note it writes source xena-vm
-    trusted_with: VM reads and writes in Projects, Ideas.md, and Learning/Security, except the Xena reports
-    limited_by: The path policy refusing dot-dot, symlinks, and absolute paths, a socket only Taylor can open, size and rate caps, and a log of every call
+    what: The xena-vault desktop user service, which serves VM vault calls over MCP on a forwarded socket, calls anchorhold, marks every note it writes source xena-vm, and copies a note's prior bytes into Maple's snapshot folder before a session's first write to it
+    trusted_with: VM reads and writes in Projects, Ideas.md, and Learning/Security, except the Xena reports; reading the active session id from the session file Maple writes, and writing note snapshots under Maple's snapshot folder for Maple's Vault tab to show
+    limited_by: The path policy refusing dot-dot, symlinks, and absolute paths, a socket only Taylor can open, size and rate caps, and a log of every call; a snapshot happens only after the path policy passes the write, its session id must be 1 to 64 letters, digits, dashes or underscores so it is one folder name, copies are 0600 files in 0700 folders, a note over 2 MiB is not copied, and the copied bytes are never parsed
   - id: anchorhold
     what: The anchorhold CLI the vault gateway runs as Taylor to search, read, write, and reindex vault notes, including the local embedding model
     trusted_with: Note paths the gateway's path policy already passed, and VM-written note text and search queries to parse, store, and embed

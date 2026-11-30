@@ -2,6 +2,7 @@ package vault_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -124,6 +125,7 @@ type toolReply struct {
 type harness struct {
 	root      string
 	snapshots string
+	logged    *bytes.Buffer
 	notes     *fakeNotes
 	log       *fakeLog
 	client    net.Conn
@@ -150,7 +152,7 @@ func newHarness(t *testing.T) *harness {
 	now := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 
-	h := &harness{root: root, snapshots: t.TempDir(), notes: &fakeNotes{}, log: &fakeLog{}}
+	h := &harness{root: root, snapshots: t.TempDir(), logged: &bytes.Buffer{}, notes: &fakeNotes{}, log: &fakeLog{}}
 	server := &vault.Server{
 		Policy:    vault.NewPolicy(root),
 		Notes:     h.notes,
@@ -158,7 +160,7 @@ func newHarness(t *testing.T) *harness {
 		Limit:     vault.NewBucket(10, 10, clock),
 		Now:       clock,
 		Version:   "v-test",
-		Logger:    slog.New(slog.DiscardHandler),
+		Logger:    slog.New(slog.NewTextHandler(h.logged, nil)),
 		Snapshots: h.snapshots,
 	}
 
@@ -572,6 +574,44 @@ func TestServer_Handle(t *testing.T) {
 		entries, err := os.ReadDir(h.snapshots)
 		require.NoError(t, err)
 		require.Empty(t, entries)
+	})
+
+	t.Run("happy path - write with a bad session warns without content", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		require.NoError(t, os.WriteFile(filepath.Join(h.snapshots, "session"), []byte("a/b\n"), 0o600))
+
+		// when
+		result := h.tool(t, "write_note", map[string]any{"path": "Projects/A.md", "content": "fresh", "mode": "overwrite"})
+
+		// then
+		require.False(t, result.IsError)
+		require.Len(t, h.notes.writes, 1)
+
+		logged := h.logged.String()
+		require.Contains(t, logged, "level=WARN")
+		require.Contains(t, logged, `msg="snapshotting note"`)
+		require.Contains(t, logged, "path=Projects/A.md")
+		require.NotContains(t, logged, "old")
+		require.NotContains(t, logged, "fresh")
+	})
+
+	t.Run("error - refused write makes no snapshot", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		session := "11111111-2222-3333-4444-555555555555"
+		require.NoError(t, os.WriteFile(filepath.Join(h.snapshots, "session"), []byte(session+"\n"), 0o600))
+
+		// when
+		result := h.tool(t, "write_note", map[string]any{"path": "Journal/x.md", "content": "b", "mode": "overwrite"})
+
+		// then
+		require.True(t, result.IsError)
+
+		entries, err := os.ReadDir(h.snapshots)
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+		require.Equal(t, "session", entries[0].Name())
 	})
 
 	t.Run("error - write reports", func(t *testing.T) {
