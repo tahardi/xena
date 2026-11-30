@@ -37,6 +37,70 @@ profile xena-prompt /usr/local/bin/xena-prompt flags=(attach_disconnected) {
        member=GetAddress
        peer=(label=unconfined),
 
+  dbus send
+       bus=session
+       path=/org/freedesktop/portal/desktop
+       interface=org.freedesktop.portal.Settings
+       member={Read,ReadAll}
+       peer=(label=unconfined),
+
+  dbus send
+       bus=session
+       path=/org/freedesktop/portal/desktop
+       interface=org.freedesktop.DBus.Properties
+       member={Get,GetAll}
+       peer=(label=unconfined),
+
+  deny dbus send
+       bus=accessibility
+       path=/org/a11y/atspi/accessible/root
+       interface=org.a11y.atspi.Socket
+       member=Embed,
+
+  deny dbus send
+       bus=accessibility
+       path=/org/a11y/atspi/accessible/root
+       interface=org.freedesktop.DBus.Properties
+       member=Set,
+
+  deny dbus send
+       bus=accessibility
+       path=/org/a11y/atspi/registry
+       interface=org.a11y.atspi.Registry
+       member=GetRegisteredEvents,
+
+  deny dbus send
+       bus=session
+       path=/org/freedesktop/portal/desktop
+       interface=org.freedesktop.host.portal.Registry
+       member=Register,
+
+  deny dbus send
+       bus=session
+       path=/org/freedesktop/portal/desktop
+       interface=org.freedesktop.portal.Inhibit
+       member={CreateMonitor,StateChanged},
+
+  deny dbus send
+       bus=session
+       path=/org/freedesktop/portal/desktop/request/**
+       interface=org.freedesktop.portal.Request
+       member=Response,
+
+  deny dbus send
+       bus=session
+       path=/org/freedesktop/portal/desktop/session/**
+       interface=org.freedesktop.portal.Session
+       member=Close,
+
+  deny dbus send
+       bus=session
+       path=/org/gtk/vfs/mounttracker
+       interface=org.gtk.vfs.MountTracker
+       member=ListMountableInfo,
+
+  deny / r,
+
   /usr/local/bin/xena-prompt mr,
   /usr/bin/age rix,
   owner @{HOME}/.cargo/bin/age-plugin-yubikey rix,
@@ -59,6 +123,8 @@ profile xena-prompt /usr/local/bin/xena-prompt flags=(attach_disconnected) {
   @{PROC}/@{pid}/cgroup r,
   @{PROC}/@{pid}/mountinfo r,
   @{sys}/fs/cgroup/{,**/}cpu.max r,
+  @{sys}/devices/system/cpu/cpu[0-9]*/cache/index[0-9]*/{id,level} r,
+  @{sys}/devices/system/cpu/cpu[0-9]*/topology/physical_package_id r,
   /dev/null rw,
   /dev/tty rw,
   /run/pcscd/pcscd.comm rw,

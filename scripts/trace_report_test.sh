@@ -29,6 +29,11 @@ user_lines() {
 {"MESSAGE":"{\"time\":\"2026-11-30T10:00:05Z\",\"level\":\"WARN\",\"msg\":\"polling alerts\",\"error\":\"open /var/lib/xena-watch/alerts-2026-11-30.jsonl: permission denied\"}","_SYSTEMD_USER_UNIT":"xena-prompt.service","PRIORITY":"6"}
 {"MESSAGE":"{\"time\":\"2026-11-30T10:00:00Z\",\"level\":\"INFO\",\"msg\":\"serving vault gateway\"}","_SYSTEMD_USER_UNIT":"xena-vault.service","PRIORITY":"6"}
 {"MESSAGE":[71,116,107,45,87,65,82,78,73,78,71,58,32,110,111,32,100,105,115,112,108,97,121],"_SYSTEMD_USER_UNIT":"xena-prompt.service","PRIORITY":"6"}
+{"MESSAGE":"{\"time\":\"2026-11-30T10:00:00Z\",\"level\":\"ERROR\",\"msg\":\"refreshing token\",\"error\":\"pushing token: running token-put in vm: exit status 255\"}","_SYSTEMD_USER_UNIT":"xena-tokend.service","PRIORITY":"6"}
+{"MESSAGE":"{\"time\":\"2026-11-30T10:00:00Z\",\"level\":\"ERROR\",\"msg\":\"running xena\",\"error\":\"audit found drift\"}","_SYSTEMD_USER_UNIT":"xena-audit.service","PRIORITY":"6"}
+{"MESSAGE":"xena-audit.service: Failed with result 'exit-code'.","USER_UNIT":"xena-audit.service","_SYSTEMD_USER_UNIT":"init.scope","PRIORITY":"4"}
+{"MESSAGE":"xena-audit.service: Main process exited, code=exited, status=1/FAILURE","USER_UNIT":"xena-audit.service","_SYSTEMD_USER_UNIT":"init.scope","PRIORITY":"4"}
+{"MESSAGE":"{\"time\":\"2026-11-30T10:00:00Z\",\"level\":\"ERROR\",\"msg\":\"running xena\",\"error\":\"reading audit config: permission denied\"}","_SYSTEMD_USER_UNIT":"xena-audit.service","PRIORITY":"6"}
 {"MESSAGE":"Started xena-vault.service - Xena vault gateway.","USER_UNIT":"xena-vault.service","_SYSTEMD_USER_UNIT":"init.scope","PRIORITY":"6"}
 EOF
 }
@@ -38,6 +43,7 @@ system_lines() {
 {"MESSAGE":"xena-proxy.service: Failed with result 'exit-code'.","UNIT":"xena-proxy.service","_SYSTEMD_UNIT":"init.scope","PRIORITY":"4"}
 {"MESSAGE":"open /var/lib/xena/cut: read-only file system","_SYSTEMD_UNIT":"xena-cut.service","PRIORITY":"3"}
 {"MESSAGE":"/etc/systemd/system/xena-cut.service.d/xena-trace.conf:3: System call fstatat is not known, ignoring.","UNIT":"xena-cut.service","_SYSTEMD_UNIT":"init.scope","PRIORITY":"4"}
+{"MESSAGE":"Failed to start xena-audit.service - Xena desktop audit.","UNIT":"xena-audit.service","_SYSTEMD_UNIT":"init.scope","PRIORITY":"3"}
 {"MESSAGE":"cupsd failed","_SYSTEMD_UNIT":"cups.service","PRIORITY":"3"}
 {"MESSAGE":"apparmor=\"DENIED\" operation=\"dbus_method_call\"  bus=\"system\" path=\"/org/freedesktop/login1\" interface=\"org.freedesktop.login1.Manager\" member=\"Inhibit\" mask=\"send\" name=\"org.freedesktop.login1\" pid=6 label=\"xena-tokend\" peer_pid=1 peer_label=\"unconfined\"","_SYSTEMD_UNIT":"dbus.service","PRIORITY":"5"}
 EOF
@@ -87,6 +93,7 @@ test_report_lists_items_grouped_by_service() {
 
 	want=$(
 		cat <<'EOF'
+error xena-audit running xena: reading audit config: permission denied
 error xena-cut open /var/lib/xena/cut: read-only file system
 apparmor xena-prompt dbus accessibility /org/a11y/atspi/accessible/root org.a11y.atspi.Socket Embed unconfined
 apparmor xena-prompt dbus session /org/freedesktop/portal/desktop org.freedesktop.portal.Settings Read unconfined

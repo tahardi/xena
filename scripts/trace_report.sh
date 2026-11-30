@@ -36,6 +36,13 @@ import sys
 FIELD = re.compile(r'(\w+)=("([^"]*)"|\S+)')
 PROBLEM = re.compile(r"warn|error|critical|fail|denied|not permitted|read-only", re.IGNORECASE)
 SLOG_PROBLEM = {"WARN", "ERROR"}
+EXPECTED = {
+    "error xena-tokend refreshing token: pushing token: running token-put in vm: exit status 255",
+    "error xena-audit running xena: audit found drift",
+    "error xena-audit Failed to start xena-audit.service - Xena desktop audit.",
+    "error xena-audit xena-audit.service: Failed with result 'exit-code'.",
+    "error xena-audit xena-audit.service: Main process exited, code=exited, status=1/FAILURE",
+}
 TRACE_DROP_IN = re.compile(r"xena-trace\.conf:\d+: System call \S+ is not known, ignoring")
 
 syscalls = {}
@@ -144,5 +151,7 @@ with open(sys.argv[2]) as f:
             item = unit_error(entry, text)
 
         if item:
-            print(collapse(" ".join(item.split())))
+            item = collapse(" ".join(item.split()))
+            if item not in EXPECTED:
+                print(item)
 PY

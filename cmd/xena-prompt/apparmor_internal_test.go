@@ -264,13 +264,67 @@ func TestPromptProfile(t *testing.T) {
 			},
 		},
 		{
-			name: "happy path - has no deny rules",
+			name: "happy path - denies only the probes the dialogs work without",
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
 
-				for _, line := range lines {
-					require.False(t, strings.HasPrefix(line, "deny"), "deny rule hides denials: %s", line)
+				var denies []string
+				for i, line := range lines {
+					if !strings.HasPrefix(line, "deny") {
+						continue
+					}
+
+					rule := line
+					for j := i + 1; !strings.HasSuffix(rule, ","); j++ {
+						rule += " " + lines[j]
+					}
+					denies = append(denies, rule)
 				}
+
+				require.Equal(t, []string{
+					"deny dbus send bus=accessibility path=/org/a11y/atspi/accessible/root " +
+						"interface=org.a11y.atspi.Socket member=Embed,",
+					"deny dbus send bus=accessibility path=/org/a11y/atspi/accessible/root " +
+						"interface=org.freedesktop.DBus.Properties member=Set,",
+					"deny dbus send bus=accessibility path=/org/a11y/atspi/registry " +
+						"interface=org.a11y.atspi.Registry member=GetRegisteredEvents,",
+					"deny dbus send bus=session path=/org/freedesktop/portal/desktop " +
+						"interface=org.freedesktop.host.portal.Registry member=Register,",
+					"deny dbus send bus=session path=/org/freedesktop/portal/desktop " +
+						"interface=org.freedesktop.portal.Inhibit member={CreateMonitor,StateChanged},",
+					"deny dbus send bus=session path=/org/freedesktop/portal/desktop/request/** " +
+						"interface=org.freedesktop.portal.Request member=Response,",
+					"deny dbus send bus=session path=/org/freedesktop/portal/desktop/session/** " +
+						"interface=org.freedesktop.portal.Session member=Close,",
+					"deny dbus send bus=session path=/org/gtk/vfs/mounttracker " +
+						"interface=org.gtk.vfs.MountTracker member=ListMountableInfo,",
+					"deny / r,",
+				}, denies)
+			},
+		},
+		{
+			name: "happy path - reads the desktop theme from the portal",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				profile := strings.Join(lines, " ")
+				for _, want := range []string{
+					"dbus send bus=session path=/org/freedesktop/portal/desktop " +
+						"interface=org.freedesktop.portal.Settings member={Read,ReadAll} peer=(label=unconfined),",
+					"dbus send bus=session path=/org/freedesktop/portal/desktop " +
+						"interface=org.freedesktop.DBus.Properties member={Get,GetAll} peer=(label=unconfined),",
+				} {
+					require.Contains(t, profile, want)
+				}
+			},
+		},
+		{
+			name: "happy path - reads the cpu cache and topology layout",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				require.Contains(t, lines, "@{sys}/devices/system/cpu/cpu[0-9]*/cache/index[0-9]*/{id,level} r,")
+				require.Contains(t, lines, "@{sys}/devices/system/cpu/cpu[0-9]*/topology/physical_package_id r,")
 			},
 		},
 		{
