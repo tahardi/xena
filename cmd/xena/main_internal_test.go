@@ -20,6 +20,7 @@ func TestRun(t *testing.T) {
 		{name: "error - no command", args: nil, wantErr: errNoCommand},
 		{name: "error - unknown command", args: []string{"nope"}, wantErr: errUnknownCommand},
 		{name: "error - secrets without age", args: []string{"secrets", "list"}, noAge: true, wantErr: exec.ErrNotFound},
+		{name: "error - backup without age", args: []string{"backup"}, noAge: true, wantErr: exec.ErrNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
