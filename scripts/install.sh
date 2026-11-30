@@ -10,6 +10,10 @@ signers=${XENA_ALLOWED_SIGNERS:-$HOME/.config/xena/allowed_signers}
 vault_cache=${XENA_VAULT_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/xena/vault}
 vault_model=fastembed_cache/models--qdrant--all-MiniLM-L6-v2-onnx
 user=$(id -un)
+vm_name=${XENA_VM_NAME:-xena-dev}
+trace_marker=/var/lib/xena/trace-mode
+trace_mode=
+apparmor_flags=()
 
 # shellcheck source-path=SCRIPTDIR
 source "$script_dir/vm_config.sh"
@@ -121,9 +125,9 @@ verify_tag() {
 }
 
 build() {
-	local tag=$1
+	local ref=$1 version=$2
 
-	git -C "$repo_dir" archive "refs/tags/$tag" | tar -x -C "$build_dir"
+	git -C "$repo_dir" archive "$ref" | tar -x -C "$build_dir"
 	(
 		cd "$build_dir"
 		export GOWORK=off GOFLAGS="" GOENV=off GOTOOLCHAIN=local
@@ -135,7 +139,7 @@ build() {
 			./cmd/xena-agent
 		CGO_ENABLED=0 go build \
 			-trimpath \
-			-ldflags "-X main.version=$tag" \
+			-ldflags "-X main.version=$version" \
 			-o "$build_dir/bin/" \
 			./cmd/...
 		CGO_ENABLED=0 go build \
@@ -276,7 +280,7 @@ install_apparmor() {
 
 		profile=/etc/apparmor.d/$(basename "$file")
 		install_file 0644 "$file" "$profile"
-		as_root apparmor_parser -r "$destdir$profile"
+		as_root apparmor_parser -r "${apparmor_flags[@]}" "$destdir$profile"
 	done
 }
 
@@ -319,6 +323,82 @@ seed_vault_model() {
 	fi
 
 	return 0
+}
+
+expand_syscalls() {
+	local item line
+
+	for item in "$@"; do
+		if [[ "$item" != @* ]]; then
+			echo "$item"
+			continue
+		fi
+
+		while read -r line; do
+			if [[ -n "$line" && "$line" != "#"* && "$line" != "$item" ]]; then
+				expand_syscalls "$line"
+			fi
+		done < <(systemd-analyze syscall-filter --no-pager "$item")
+	done
+}
+
+allowed_syscalls() {
+	local unit=$1 value
+	local -A allowed=()
+
+	while IFS= read -r value; do
+		local -a items=()
+		local name
+
+		if [[ "$value" == "~"* ]]; then
+			read -ra items <<<"${value#\~}"
+			while read -r name; do
+				unset "allowed[$name]"
+			done < <(expand_syscalls "${items[@]}")
+		else
+			read -ra items <<<"$value"
+			while read -r name; do
+				allowed[$name]=1
+			done < <(expand_syscalls "${items[@]}")
+		fi
+	done < <(sed -n 's/^SystemCallFilter=//p' "$unit")
+
+	printf '%s\n' "${!allowed[@]}" | sort | tr '\n' ' ' | sed 's/ $//'
+}
+
+install_trace_files() {
+	local file name dir syscalls
+
+	for file in "$destdir"/etc/systemd/{system,user}/xena*.d/xena-trace.conf; do
+		as_root rm -f "$file"
+	done
+
+	if [[ -z "$trace_mode" ]]; then
+		return
+	fi
+
+	printf '%s %s\n' "$trace_commit" "$trace_mode" >"$build_dir/trace-mode"
+	install_file 0644 "$build_dir/trace-mode" "$trace_marker"
+
+	if [[ "$trace_mode" != complain ]]; then
+		return
+	fi
+
+	for file in "$build_dir"/deploy/systemd/*; do
+		if ! grep -q '^SystemCallFilter=' "$file"; then
+			continue
+		fi
+
+		name=$(basename "$file")
+		dir=user
+		if is_system_unit "$name"; then
+			dir=system
+		fi
+
+		syscalls=$(allowed_syscalls "$file")
+		printf '[Service]\nSystemCallFilter=\nSystemCallLog=~%s\n' "$syscalls" >"$build_dir/$name.trace"
+		install_file 0644 "$build_dir/$name.trace" "/etc/systemd/$dir/$name.d/xena-trace.conf"
+	done
 }
 
 enable_units() {
@@ -379,21 +459,81 @@ install_tag() {
 	trap 'rm -rf "$build_dir"' EXIT
 
 	echo "building xena $tag"
-	build "$tag"
+	build "refs/tags/$tag" "$tag"
 	render_vm_config
 
 	echo "installing xena $tag system files (sudo may ask for your password)"
+	install_build
+
+	echo "installed xena $tag"
+}
+
+install_build() {
 	install_files
 	install_apparmor
 	create_users
 	create_dirs
+	install_trace_files
 	seed_vault_model
 	check_not_cut
 	enable_units
 	remove_dropped_network
 	define_network
+}
 
-	echo "installed xena $tag"
+check_vm_stopped() {
+	local state
+
+	echo "the trace lifts confinement, so it needs the Xena VM stopped (sudo may ask for your password)"
+
+	state=$(virsh -r -c qemu:///system domstate "$vm_name" 2>/dev/null) || return 0
+	if [[ "$state" != "shut off" ]]; then
+		refuse "refusing trace: vm $vm_name is $state, stop it first"
+	fi
+}
+
+trace() {
+	local mode=${1:-complain}
+
+	if [[ "$mode" != complain && "$mode" != enforce ]]; then
+		refuse "refusing trace mode $mode: want enforce or nothing"
+	fi
+
+	check_not_root
+	check_not_cut
+	check_vm_stopped
+
+	if [[ -n "$(git -C "$repo_dir" status --porcelain)" ]]; then
+		refuse "refusing trace: worktree has uncommitted changes"
+	fi
+
+	trace_commit=$(git -C "$repo_dir" rev-parse HEAD)
+	trace_mode=$mode
+	if [[ "$mode" == complain ]]; then
+		apparmor_flags=(-C)
+	fi
+
+	build_dir=$(mktemp -d)
+	trap 'rm -rf "$build_dir"' EXIT
+
+	echo "tracing $trace_commit in $mode mode from $(date '+%Y-%m-%d %H:%M:%S %Z')"
+	build "$trace_commit" "trace-$(git -C "$repo_dir" rev-parse --short HEAD)"
+	render_vm_config
+	install_build
+
+	echo "installed trace build $trace_commit"
+}
+
+trace_end() {
+	local file
+
+	check_not_root
+
+	for file in "$destdir"/etc/systemd/{system,user}/xena*.d/xena-trace.conf "$destdir$trace_marker"; do
+		as_root rm -f "$file"
+	done
+
+	install_tag
 }
 
 case "${1:-}" in
@@ -401,11 +541,18 @@ install)
 	shift
 	install_tag "$@"
 	;;
+trace)
+	shift
+	trace "$@"
+	;;
+trace-end)
+	trace_end
+	;;
 uninstall)
 	exec "$script_dir/uninstall.sh"
 	;;
 *)
-	echo "usage: install.sh install [VERSION] | uninstall" >&2
+	echo "usage: install.sh install [VERSION] | trace [enforce] | trace-end | uninstall" >&2
 	exit 2
 	;;
 esac

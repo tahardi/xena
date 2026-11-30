@@ -124,6 +124,13 @@ func TestCutMarker(t *testing.T) {
 	})
 }
 
+func TestTraceMarker(t *testing.T) {
+	runPathCases(t, "XENA_TRACE_MARKER", TraceMarker, []pathCase{
+		{name: "happy path - env set", env: "/tmp/x", home: "/home/test", want: "/tmp/x"},
+		{name: "happy path - default", home: "/home/test", want: "/var/lib/xena/trace-mode"},
+	})
+}
+
 func TestGitleaksPath(t *testing.T) {
 	runPathCases(t, "XENA_GITLEAKS", GitleaksPath, []pathCase{
 		{name: "happy path - env set", env: "/tmp/gitleaks", home: "/home/test", want: "/tmp/gitleaks"},

@@ -63,6 +63,7 @@ func Checks(run Command, vm vmexec.Runner, vmName string, now func() time.Time) 
 		{Name: "tokens", Run: func(context.Context) (string, error) { return checkTokens(now()) }},
 		{Name: "vm", Run: func(ctx context.Context) (string, error) { return checkVM(ctx, run, vm, vmName) }},
 		{Name: "vm-image", Run: func(context.Context) (string, error) { return checkImage(now()) }},
+		{Name: "trace-mode", Run: func(context.Context) (string, error) { return checkTraceMode() }},
 	}
 }
 
@@ -186,6 +187,18 @@ func checkVaultModel() (string, error) {
 	}
 
 	return "ready", nil
+}
+
+func checkTraceMode() (string, error) {
+	data, err := os.ReadFile(config.TraceMarker())
+	if errors.Is(err, fs.ErrNotExist) {
+		return "off", nil
+	}
+	if err != nil {
+		return "unreadable marker", ErrNotOK
+	}
+
+	return "trace install of " + strings.TrimSpace(string(data)) + ", run make trace-end", ErrNotOK
 }
 
 func checkNetwork(ctx context.Context, run Command) (string, error) {

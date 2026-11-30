@@ -29,6 +29,17 @@ write_fakes() {
 		write_fake "$name" </dev/null
 	done
 
+	write_fake systemd-analyze <<'EOF'
+case "${*: -1}" in
+@system-service) printf '%s\n' @system-service '    # General' '    @basic-io' '    read' '    reboot' ;;
+@basic-io) printf '%s\n' @basic-io '    # Basic' '    write' ;;
+@privileged) printf '%s\n' @privileged '    # Privileged' '    reboot' ;;
+@resources) printf '%s\n' @resources '    # Resources' '    setrlimit' ;;
+@chown) printf '%s\n' @chown '    # Chown' '    chown' ;;
+*) exit 1 ;;
+esac
+EOF
+
 	write_fake xena </dev/null
 
 	write_fake anchorhold <<'EOF'
@@ -182,6 +193,37 @@ run_install() {
 		PATH="$work/fakebin:$PATH" \
 		TMPDIR="$work/tmp" \
 		"$install_sh" install "$@"
+}
+
+run_trace() {
+	XENA_REPO_DIR="$clone" \
+		DESTDIR="$root" \
+		SUDO="" \
+		XENA_ALLOWED_SIGNERS="$signers" \
+		XENA_VAULT_CACHE="$work/vault-cache" \
+		PATH="$work/fakebin:$PATH" \
+		TMPDIR="$work/tmp" \
+		"$install_sh" "$@"
+}
+
+commit_filtered_proxy() {
+	commit_file deploy/systemd/xena-proxy.service \
+		$'[Service]\nExecStart=/bin/true\nSystemCallFilter=@system-service\nSystemCallFilter=~@privileged @resources\nSystemCallFilter=@chown\n\n[Install]\nWantedBy=multi-user.target'
+	git -C "$clone" commit -q -m filter
+}
+
+assert_trace_refused() {
+	local want=$1 err
+	shift
+
+	if err=$(run_trace trace "$@" 2>&1 >/dev/null); then
+		fail "trace succeeded, want refusal"
+	fi
+	[[ "$err" == *"$want"* ]] || fail "stderr '$err' does not contain '$want'"
+
+	assert_absent "$root/usr"
+	assert_absent "$root/etc"
+	assert_no_log_match '^(go|systemctl|apparmor_parser)'
 }
 
 run_uninstall() {
@@ -729,6 +771,120 @@ test_install_clears_go_environment() {
 	GOFLAGS=-toolexec=/bin/false GOWORK=/tmp/go.work run_install v0.1.0 >/dev/null
 
 	assert_log "go-env GOWORK=off GOFLAGS= GOENV=off GOTOOLCHAIN=local"
+}
+
+test_trace_refuses_running_vm() {
+	FAKE_VM_STATE=running assert_trace_refused "refusing trace: vm xena-dev is running, stop it first"
+}
+
+test_trace_refuses_dirty_worktree() {
+	touch "$clone/scratch"
+
+	assert_trace_refused "refusing trace: worktree has uncommitted changes"
+}
+
+test_trace_says_why_before_sudo() {
+	local out
+
+	out=$(FAKE_VM_STATE=running run_trace trace 2>&1 || true)
+
+	[[ "$out" == *"the trace lifts confinement, so it needs the Xena VM stopped"* ]] ||
+		fail "output '$out' does not explain the vm check"
+}
+
+test_trace_builds_head() {
+	local short
+
+	short=$(git -C "$clone" rev-parse --short HEAD)
+
+	run_trace trace >/dev/null
+
+	assert_log_match "^go build .*-X main\\.version=trace-$short "
+	assert_file "$root/usr/local/bin/xena-proxy"
+}
+
+test_trace_loads_profiles_in_complain_mode() {
+	run_trace trace >/dev/null
+
+	assert_log "apparmor_parser -r -C $root/etc/apparmor.d/usr.local.bin.xena-tokend"
+	assert_log "apparmor_parser -r -C $root/etc/apparmor.d/usr.local.bin.xena-vault"
+}
+
+test_trace_enforce_loads_profiles_like_install() {
+	commit_filtered_proxy
+
+	run_trace trace enforce >/dev/null
+
+	assert_log "apparmor_parser -r $root/etc/apparmor.d/usr.local.bin.xena-tokend"
+	assert_no_log_match '^apparmor_parser .*-C'
+	assert_absent "$root/etc/systemd/system/xena-proxy.service.d/xena-trace.conf"
+}
+
+test_trace_writes_syscall_log_drop_in() {
+	local want
+
+	commit_filtered_proxy
+	want=$'[Service]\nSystemCallFilter=\nSystemCallLog=~chown read write'
+
+	run_trace trace >/dev/null
+
+	assert_mode 644 "$root/etc/systemd/system/xena-proxy.service.d/xena-trace.conf"
+	[[ "$(cat "$root/etc/systemd/system/xena-proxy.service.d/xena-trace.conf")" == "$want" ]] ||
+		fail "drop-in is '$(cat "$root/etc/systemd/system/xena-proxy.service.d/xena-trace.conf")', want '$want'"
+	assert_absent "$root/etc/systemd/system/xena-cut.service.d/xena-trace.conf"
+	assert_log "systemctl daemon-reload"
+}
+
+test_trace_enforce_removes_old_drop_ins() {
+	commit_filtered_proxy
+	run_trace trace >/dev/null
+
+	run_trace trace enforce >/dev/null
+
+	assert_absent "$root/etc/systemd/system/xena-proxy.service.d/xena-trace.conf"
+}
+
+test_trace_writes_marker() {
+	local commit
+
+	commit=$(git -C "$clone" rev-parse HEAD)
+
+	run_trace trace enforce >/dev/null
+
+	[[ "$(cat "$root/var/lib/xena/trace-mode")" == "$commit enforce" ]] ||
+		fail "marker is '$(cat "$root/var/lib/xena/trace-mode")'"
+}
+
+test_trace_prints_start_time() {
+	local out
+
+	out=$(run_trace trace)
+
+	[[ "$out" =~ tracing\ [0-9a-f]{40}\ in\ complain\ mode\ from\ [0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9:]{8} ]] ||
+		fail "output '$out' has no local start time"
+}
+
+test_trace_end_removes_drop_ins_before_reinstalling() {
+	commit_filtered_proxy
+	run_trace trace >/dev/null
+	: >"$FAKE_LOG"
+
+	FAKE_GO_FAIL=1 run_trace trace-end >/dev/null 2>&1 || true
+
+	assert_absent "$root/etc/systemd/system/xena-proxy.service.d/xena-trace.conf"
+	assert_absent "$root/var/lib/xena/trace-mode"
+	assert_log_match '^go mod verify'
+}
+
+test_trace_end_installs_latest_tag() {
+	run_trace trace >/dev/null
+	: >"$FAKE_LOG"
+
+	run_trace trace-end >/dev/null
+
+	assert_log_match '^go build .*-X main\.version=v0\.1\.0 '
+	assert_log "apparmor_parser -r $root/etc/apparmor.d/usr.local.bin.xena-tokend"
+	assert_absent "$root/var/lib/xena/trace-mode"
 }
 
 test_install_usage() {
@@ -1288,6 +1444,18 @@ tests=(
 	test_install_refuses_unknown_placeholder
 	test_install_builds_agent_first
 	test_install_clears_go_environment
+	test_trace_refuses_running_vm
+	test_trace_refuses_dirty_worktree
+	test_trace_says_why_before_sudo
+	test_trace_builds_head
+	test_trace_loads_profiles_in_complain_mode
+	test_trace_enforce_loads_profiles_like_install
+	test_trace_writes_syscall_log_drop_in
+	test_trace_enforce_removes_old_drop_ins
+	test_trace_writes_marker
+	test_trace_prints_start_time
+	test_trace_end_removes_drop_ins_before_reinstalling
+	test_trace_end_installs_latest_tag
 	test_install_usage
 	test_rollback_needs_version
 	test_nftables_unit_skips_without_table

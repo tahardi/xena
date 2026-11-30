@@ -126,6 +126,7 @@ func TestRun(t *testing.T) {
 		noBuilt     bool
 		noModel     bool
 		modelFile   bool
+		traceMarker string
 		extra       []health.Check
 		want        map[string]health.Result
 		wantAllOK   bool
@@ -305,6 +306,13 @@ func TestRun(t *testing.T) {
 			want:      map[string]health.Result{"vault-model": {Name: "vault-model", Detail: "missing"}},
 		},
 		{
+			name:        "error - trace install left in place",
+			traceMarker: "0123abc complain\n",
+			want: map[string]health.Result{
+				"trace-mode": {Name: "trace-mode", Detail: "trace install of 0123abc complain, run make trace-end"},
+			},
+		},
+		{
 			name:    "error - vm never built",
 			noBuilt: true,
 			want:    map[string]health.Result{"vm-image": {Name: "vm-image", Detail: "never built"}},
@@ -320,6 +328,11 @@ func TestRun(t *testing.T) {
 			t.Setenv("XENA_STATE_DIR", stateDir)
 			cacheDir := t.TempDir()
 			t.Setenv("XDG_CACHE_HOME", cacheDir)
+			traceMarker := filepath.Join(stateDir, "trace-mode")
+			t.Setenv("XENA_TRACE_MARKER", traceMarker)
+			if tt.traceMarker != "" {
+				require.NoError(t, os.WriteFile(traceMarker, []byte(tt.traceMarker), 0o600))
+			}
 
 			model := filepath.Join(cacheDir, "xena", "vault", "fastembed_cache", "models--qdrant--all-MiniLM-L6-v2-onnx")
 			switch {
@@ -409,6 +422,7 @@ func TestChecks(t *testing.T) {
 		"tokens",
 		"vm",
 		"vm-image",
+		"trace-mode",
 	}
 
 	// when
