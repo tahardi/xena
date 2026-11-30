@@ -290,7 +290,7 @@ func addEntry(tw *tar.Writer, src Source, p string, d fs.DirEntry, manifest io.W
 		return fmt.Errorf("reading %s: %w", p, err)
 	}
 
-	_, err = fmt.Fprintf(manifest, "%x  %s\n", hash.Sum(nil), h.Name)
+	_, err = fmt.Fprintf(manifest, "%x  %q\n", hash.Sum(nil), h.Name)
 	return err
 }
 

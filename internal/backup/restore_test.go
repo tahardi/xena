@@ -131,15 +131,17 @@ func TestVerify(t *testing.T) {
 	tests := []struct {
 		name        string
 		files       []tarFile
+		extraName   string
 		wantErr     error
 		wantContain string
 	}{
 		{name: "happy path - good archive"},
+		{name: "happy path - name with newline and escape", extraName: "note\n\x1b]0;x\a.md"},
 		{
 			name: "error - hash mismatch",
 			files: []tarFile{
 				{name: "config/inventory.yaml", body: inventory},
-				{name: "MANIFEST.sha256", body: sum("other") + "  config/inventory.yaml\n"},
+				{name: "MANIFEST.sha256", body: sum("other") + "  \"config/inventory.yaml\"\n"},
 			},
 			wantErr:     backup.ErrHashMismatch,
 			wantContain: "config/inventory.yaml",
@@ -150,7 +152,7 @@ func TestVerify(t *testing.T) {
 				{name: "config/inventory.yaml", body: inventory},
 				{
 					name: "MANIFEST.sha256",
-					body: sum(inventory) + "  config/inventory.yaml\n" + sum("x") + "  config/missing.yaml\n",
+					body: sum(inventory) + "  \"config/inventory.yaml\"\n" + sum("x") + "  \"config/missing.yaml\"\n",
 				},
 			},
 			wantErr:     backup.ErrMissingFile,
@@ -160,11 +162,11 @@ func TestVerify(t *testing.T) {
 			name: "error - file not in manifest",
 			files: []tarFile{
 				{name: "config/inventory.yaml", body: inventory},
-				{name: "config/extra.yaml", body: "x"},
-				{name: "MANIFEST.sha256", body: sum(inventory) + "  config/inventory.yaml\n"},
+				{name: "config/extra\x1b[2J.yaml", body: "x"},
+				{name: "MANIFEST.sha256", body: sum(inventory) + "  \"config/inventory.yaml\"\n"},
 			},
 			wantErr:     backup.ErrUnlisted,
-			wantContain: "config/extra.yaml",
+			wantContain: `"config/extra\x1b[2J.yaml"`,
 		},
 		{
 			name:        "error - no manifest",
@@ -178,6 +180,9 @@ func TestVerify(t *testing.T) {
 			// given
 			keys := newKeys(t)
 			b := newBackup(t, keys)
+			if tt.extraName != "" {
+				writeFile(t, filepath.Join(b.Sources[2].Dir, tt.extraName), "x")
+			}
 
 			archive, err := b.Run(t.Context())
 			require.NoError(t, err)

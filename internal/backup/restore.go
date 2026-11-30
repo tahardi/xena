@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -129,7 +130,7 @@ func extractEntry(root *os.Root, r io.Reader, h *tar.Header) error {
 	switch h.Typeflag {
 	case tar.TypeDir:
 		if err := root.MkdirAll(name, dirMode); err != nil {
-			return fmt.Errorf("creating %s: %w", name, err)
+			return fmt.Errorf("creating %q: %w", name, err)
 		}
 
 		return nil
@@ -142,12 +143,12 @@ func extractEntry(root *os.Root, r io.Reader, h *tar.Header) error {
 
 func writeEntry(root *os.Root, r io.Reader, name string) error {
 	if err := root.MkdirAll(path.Dir(name), dirMode); err != nil {
-		return fmt.Errorf("creating dir for %s: %w", name, err)
+		return fmt.Errorf("creating dir for %q: %w", name, err)
 	}
 
 	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
 	if err != nil {
-		return fmt.Errorf("creating %s: %w", name, err)
+		return fmt.Errorf("creating %q: %w", name, err)
 	}
 
 	_, err = io.Copy(f, r)
@@ -156,7 +157,7 @@ func writeEntry(root *os.Root, r io.Reader, name string) error {
 	}
 
 	if err != nil {
-		return fmt.Errorf("writing %s: %w", name, err)
+		return fmt.Errorf("writing %q: %w", name, err)
 	}
 
 	return nil
@@ -176,9 +177,14 @@ func checkManifest(dir string) error {
 
 	listed := map[string]bool{}
 	for line := range strings.Lines(string(data)) {
-		want, name, ok := strings.Cut(strings.TrimSuffix(line, "\n"), "  ")
+		want, quoted, ok := strings.Cut(strings.TrimSuffix(line, "\n"), "  ")
 		if !ok {
 			continue
+		}
+
+		name, err := strconv.Unquote(quoted)
+		if err != nil {
+			return fmt.Errorf("checking manifest: %q: %w", quoted, err)
 		}
 
 		listed[name] = true
@@ -196,28 +202,28 @@ func checkManifest(dir string) error {
 			return nil
 		}
 
-		return fmt.Errorf("checking manifest: %s: %w", name, ErrUnlisted)
+		return fmt.Errorf("checking manifest: %q: %w", name, ErrUnlisted)
 	})
 }
 
 func checkFile(root *os.Root, name, want string) error {
 	f, err := root.Open(name)
 	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("checking manifest: %s: %w", name, ErrMissingFile)
+		return fmt.Errorf("checking manifest: %q: %w", name, ErrMissingFile)
 	}
 
 	if err != nil {
-		return fmt.Errorf("checking manifest: %s: %w", name, err)
+		return fmt.Errorf("checking manifest: %q: %w", name, err)
 	}
 	defer f.Close()
 
 	hash := sha256.New()
 	if _, err := io.Copy(hash, f); err != nil {
-		return fmt.Errorf("checking manifest: %s: %w", name, err)
+		return fmt.Errorf("checking manifest: %q: %w", name, err)
 	}
 
 	if hex.EncodeToString(hash.Sum(nil)) != want {
-		return fmt.Errorf("checking manifest: %s: %w", name, ErrHashMismatch)
+		return fmt.Errorf("checking manifest: %q: %w", name, ErrHashMismatch)
 	}
 
 	return nil
