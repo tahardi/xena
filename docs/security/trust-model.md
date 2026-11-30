@@ -112,6 +112,7 @@ Built with `make pre-pr` locally and the same jobs in GitHub Actions on PRs, pus
 None recorded yet. The design spec accepts these, and they come back as findings to decide: exfiltration to allowed hosts, an unencrypted desktop home folder, an infostealer taking browser cookies, a VM session deleting or rewriting its own findings, a VM session writing a wrong lesson, and approve and merge not being testable in the VM.
 - Claude login shows raw VM terminal output on Taylor's desktop terminal after repos and memory are loaded (XENA-29 F4): A raw terminal is needed for login. Record that it is raw, that it opens only on a VM that has never been logged in, and that the link must still be checked against claude.ai before opening.
 - The VM can draw fake desktop prompts in the viewer window and capture what Taylor types (XENA-86 F6): This comes with any remote screen. Write the risk into the model and make the window clearly marked as the VM; no code change fully closes it.
+- The VM can draw fake desktop prompts in the viewer window and capture what Taylor types into them (XENA-86 F10): Any remote screen has this risk. Marking the window clearly as the VM reduces it, and writing the risk into the model covers the rest.
 
 ## Severity Overrides
 
