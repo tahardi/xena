@@ -35,11 +35,12 @@ func TestVaultProfile(t *testing.T) {
 					"owner @{HOME}/.local/share/uv/python/cpython-3.12.*-linux-x86_64-gnu/bin/python3.12 rix,",
 					"owner @{HOME}/.local/share/uv/tools/anchorhold/** mr,",
 					"owner @{HOME}/.local/share/uv/python/cpython-3.12.*-linux-x86_64-gnu/** mr,",
+					"owner @{HOME}/Documents/code/python/anchorhold/src/ r,",
 					"owner @{HOME}/Documents/code/python/anchorhold/src/** r,",
 					"owner @{HOME}/.config/anchorhold/config.toml r,",
 					"owner @{HOME}/.local/state/anchorhold/index.db{,-wal,-shm} rwk,",
 					"owner @{HOME}/.cache/xena/vault/ rw,",
-					"owner @{HOME}/.cache/xena/vault/** rwk,",
+					"owner @{HOME}/.cache/xena/vault/** rwkl,",
 					"owner @{HOME}/Documents/obsidian-vault/ r,",
 					"owner @{HOME}/Documents/obsidian-vault/** r,",
 					"owner @{HOME}/Documents/obsidian-vault/Projects/** w,",
@@ -61,6 +62,44 @@ func TestVaultProfile(t *testing.T) {
 					"@{sys}/devices/pci[0-9]*/**/{device,vendor} r,",
 					"/dev/null rw,",
 				}, apparmortest.FileRules(lines))
+			},
+		},
+		{
+			name: "happy path - can list every folder whose files Python imports",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				require.Contains(t, apparmortest.FileRules(lines), "owner @{HOME}/Documents/code/python/anchorhold/src/ r,")
+			},
+		},
+		{
+			name: "happy path - can make links in its temp folder",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				var perms string
+				for _, rule := range apparmortest.FileRules(lines) {
+					if strings.Contains(rule, "/.cache/xena/vault/**") {
+						perms = apparmortest.RulePerms(rule)
+					}
+				}
+
+				require.Contains(t, perms, "l")
+			},
+		},
+		{
+			name: "happy path - makes links only in its temp folder",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				var links []string
+				for _, rule := range apparmortest.FileRules(lines) {
+					if strings.Contains(apparmortest.RulePerms(rule), "l") {
+						links = append(links, rule)
+					}
+				}
+
+				require.Equal(t, []string{"owner @{HOME}/.cache/xena/vault/** rwkl,"}, links)
 			},
 		},
 		{
