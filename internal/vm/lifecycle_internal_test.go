@@ -1026,6 +1026,7 @@ func TestMachine_Build(t *testing.T) {
 				requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
 				require.Equal(t, tt.wantCalls, fake.lines())
 				require.Empty(t, store.puts)
+				require.NoFileExists(t, filepath.Join(stateDir, "vm-fresh"))
 				return
 			}
 
@@ -1077,6 +1078,12 @@ func TestMachine_Build(t *testing.T) {
 			parsed, parseErr := time.Parse(time.RFC3339, strings.TrimSpace(string(builtAt)))
 			require.NoError(t, parseErr)
 			require.True(t, parsed.Equal(now))
+
+			freshAt, freshErr := os.ReadFile(filepath.Join(stateDir, "vm-fresh"))
+			require.NoError(t, freshErr)
+			freshParsed, freshParseErr := time.Parse(time.RFC3339, strings.TrimSpace(string(freshAt)))
+			require.NoError(t, freshParseErr)
+			require.True(t, freshParsed.Equal(now))
 
 			require.NoDirExists(t, seedSources)
 			require.NoFileExists(t, m.SeedPath())
