@@ -125,6 +125,7 @@ func TestRun(t *testing.T) {
 		builtAge    time.Duration
 		noBuilt     bool
 		noModel     bool
+		modelFile   bool
 		extra       []health.Check
 		want        map[string]health.Result
 		wantAllOK   bool
@@ -299,6 +300,11 @@ func TestRun(t *testing.T) {
 			want:    map[string]health.Result{"vault-model": {Name: "vault-model", Detail: "missing"}},
 		},
 		{
+			name:      "error - vault model path is a file",
+			modelFile: true,
+			want:      map[string]health.Result{"vault-model": {Name: "vault-model", Detail: "missing"}},
+		},
+		{
 			name:    "error - vm never built",
 			noBuilt: true,
 			want:    map[string]health.Result{"vm-image": {Name: "vm-image", Detail: "never built"}},
@@ -315,8 +321,12 @@ func TestRun(t *testing.T) {
 			cacheDir := t.TempDir()
 			t.Setenv("XDG_CACHE_HOME", cacheDir)
 
-			if !tt.noModel {
-				model := filepath.Join(cacheDir, "xena", "vault", "fastembed_cache", "models--qdrant--all-MiniLM-L6-v2-onnx")
+			model := filepath.Join(cacheDir, "xena", "vault", "fastembed_cache", "models--qdrant--all-MiniLM-L6-v2-onnx")
+			switch {
+			case tt.modelFile:
+				require.NoError(t, os.MkdirAll(filepath.Dir(model), 0o700))
+				require.NoError(t, os.WriteFile(model, nil, 0o600))
+			case !tt.noModel:
 				require.NoError(t, os.MkdirAll(model, 0o700))
 			}
 

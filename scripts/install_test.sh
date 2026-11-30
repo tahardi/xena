@@ -33,6 +33,9 @@ write_fakes() {
 
 	write_fake anchorhold <<'EOF'
 echo "anchorhold-env TMPDIR=${TMPDIR-} HF_HUB_OFFLINE=${HF_HUB_OFFLINE-}" >>"$FAKE_LOG"
+if [[ -n "${FAKE_ANCHORHOLD_NO_MODEL:-}" ]]; then
+	exit 0
+fi
 mkdir -p "$TMPDIR/fastembed_cache/models--qdrant--all-MiniLM-L6-v2-onnx"
 EOF
 
@@ -380,11 +383,16 @@ test_install_loads_apparmor() {
 }
 
 test_install_seeds_vault_model() {
+	local seed_line enable_line
+
 	HF_HUB_OFFLINE=1 run_install v0.1.0 >/dev/null
 
 	assert_dir "$work/vault-cache/fastembed_cache/models--qdrant--all-MiniLM-L6-v2-onnx"
 	assert_mode 700 "$work/vault-cache"
 	assert_log "anchorhold-env TMPDIR=$work/vault-cache HF_HUB_OFFLINE="
+	seed_line=$(grep -n '^anchorhold-env ' "$FAKE_LOG" | head -1 | cut -d: -f1)
+	enable_line=$(grep -nE '^systemctl --user (enable|restart) ' "$FAKE_LOG" | head -1 | cut -d: -f1)
+	[[ $seed_line -lt $enable_line ]] || fail "vault model seeded after the user services restarted"
 }
 
 test_install_keeps_seeded_vault_model() {
@@ -400,6 +408,15 @@ test_install_warns_when_vault_model_seed_fails() {
 
 	FAKE_FAIL=anchorhold run_install v0.1.0 >/dev/null 2>"$err" || fail "install failed"
 
+	grep -qF "vault search model missing" "$err" || fail "missing vault model warning"
+}
+
+test_install_warns_when_vault_model_still_missing() {
+	local err="$work/err"
+
+	FAKE_ANCHORHOLD_NO_MODEL=1 run_install v0.1.0 >/dev/null 2>"$err" || fail "install failed"
+
+	assert_log_match '^anchorhold-env '
 	grep -qF "vault search model missing" "$err" || fail "missing vault model warning"
 }
 
@@ -1239,6 +1256,7 @@ tests=(
 	test_install_seeds_vault_model
 	test_install_keeps_seeded_vault_model
 	test_install_warns_when_vault_model_seed_fails
+	test_install_warns_when_vault_model_still_missing
 	test_install_defines_network
 	test_install_starts_network_once
 	test_install_skips_missing_network
