@@ -75,11 +75,11 @@ components:
   - id: vault-gateway
     what: The xena-vault desktop user service, which serves VM vault calls over MCP on a forwarded socket, calls anchorhold, and marks every note it writes source xena-vm
     trusted_with: VM reads and writes in Projects, Ideas.md, and Learning/Security, except the Xena reports
-    limited_by: The path policy refusing dot-dot, symlinks, and absolute paths, a socket only Taylor can open, size and rate caps, and a log of every call
+    limited_by: The path policy refusing dot-dot, symlinks, and absolute paths, a socket only Taylor can open, size and rate caps, a log of every call, and an AppArmor profile allowing Unix sockets only, no capabilities, and vault note writes only under Projects, Learning/Security, and Ideas.md
   - id: anchorhold
     what: The anchorhold CLI the vault gateway runs as Taylor to search, read, write, and reindex vault notes, including the local embedding model
     trusted_with: Note paths the gateway's path policy already passed, and VM-written note text and search queries to parse, store, and embed
-    limited_by: The gateway's path policy and its own refusal of dot-dot, hidden, and symlinked paths, safe YAML loading, no network through the gateway unit's AF_UNIX-only rule and HF_HUB_OFFLINE, and a 60-second timeout per call; it runs as Taylor with no file confinement
+    limited_by: The gateway's path policy and its own refusal of dot-dot, hidden, and symlinked paths, safe YAML loading, no network through the gateway unit's AF_UNIX-only rule and HF_HUB_OFFLINE, a 60-second timeout per call, and the gateway's AppArmor profile, which it runs under and which allows vault note writes only under Projects, Learning/Security, and Ideas.md, Unix sockets only, and no children outside the profile
   - id: watch
     what: Planned, not built; only alert reading exists. The service that follows logs and cuts the network on high alerts
     trusted_with: Spotting misbehavior in the logs and cutting the network on high alerts
