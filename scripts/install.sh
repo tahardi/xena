@@ -7,6 +7,8 @@ repo_dir=${XENA_REPO_DIR:-$(dirname "$script_dir")}
 destdir=${DESTDIR:-}
 sudo_cmd=${SUDO-sudo}
 signers=${XENA_ALLOWED_SIGNERS:-$HOME/.config/xena/allowed_signers}
+vault_cache=${XENA_VAULT_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/xena/vault}
+vault_model=fastembed_cache/models--qdrant--all-MiniLM-L6-v2-onnx
 user=$(id -un)
 
 # shellcheck source-path=SCRIPTDIR
@@ -304,6 +306,21 @@ create_dirs() {
 	as_root systemd-tmpfiles --create "$destdir/etc/tmpfiles.d/xena-guard.conf"
 }
 
+seed_vault_model() {
+	if [[ -d "$vault_cache/$vault_model" ]]; then
+		return 0
+	fi
+
+	install -d -m 0700 "$vault_cache"
+
+	if ! (unset HF_HUB_OFFLINE && TMPDIR="$vault_cache" anchorhold search -- xena >/dev/null) ||
+		[[ ! -d "$vault_cache/$vault_model" ]]; then
+		warn "vault search model missing; rerun make install while online"
+	fi
+
+	return 0
+}
+
 enable_units() {
 	as_root systemctl daemon-reload
 	systemctl --user daemon-reload
@@ -370,6 +387,7 @@ install_tag() {
 	install_apparmor
 	create_users
 	create_dirs
+	seed_vault_model
 	check_not_cut
 	enable_units
 	remove_dropped_network
