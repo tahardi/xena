@@ -79,7 +79,7 @@ components:
   - id: anchorhold
     what: The anchorhold CLI the vault gateway runs as Taylor to search, read, write, and reindex vault notes, including the local embedding model
     trusted_with: Note paths the gateway's path policy already passed, and VM-written note text and search queries to parse, store, and embed
-    limited_by: The gateway's path policy and its own refusal of dot-dot, hidden, and symlinked paths, safe YAML loading, no network through the gateway unit's AF_UNIX-only rule and HF_HUB_OFFLINE, a 60-second timeout per call, and the gateway's AppArmor profile, which it runs under and which allows vault note writes only under Projects, Learning/Security, and Ideas.md, Unix sockets only, and no children outside the profile
+    limited_by: The gateway's path policy and its own refusal of dot-dot, hidden, and symlinked paths, safe YAML loading, no network through the gateway unit's AF_UNIX-only rule and HF_HUB_OFFLINE, a 60-second timeout per call, and the gateway's AppArmor profile, which it runs under and which allows vault note writes only under Projects, Learning/Security, and Ideas.md, Unix sockets only, and no children outside the profile; the same profile also lets it read Maple's session file and write in Maple's snapshot folder, so a misled anchorhold could plant a false before copy that the Vault tab shows
   - id: watch
     what: Planned, not built; only alert reading exists. The service that follows logs and cuts the network on high alerts
     trusted_with: Spotting misbehavior in the logs and cutting the network on high alerts

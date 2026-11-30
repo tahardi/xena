@@ -576,10 +576,13 @@ func TestServer_Handle(t *testing.T) {
 		require.Empty(t, entries)
 	})
 
-	t.Run("happy path - write with a bad session warns without content", func(t *testing.T) {
+	t.Run("happy path - failed snapshot warns without content", func(t *testing.T) {
 		// given
 		h := newHarness(t)
-		require.NoError(t, os.WriteFile(filepath.Join(h.snapshots, "session"), []byte("a/b\n"), 0o600))
+		session := "11111111-2222-3333-4444-555555555555"
+		require.NoError(t, os.WriteFile(filepath.Join(h.snapshots, "session"), []byte(session+"\n"), 0o600))
+		require.NoError(t, os.MkdirAll(filepath.Join(h.snapshots, session), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(h.snapshots, session, "Projects"), nil, 0o600))
 
 		// when
 		result := h.tool(t, "write_note", map[string]any{"path": "Projects/A.md", "content": "fresh", "mode": "overwrite"})
@@ -592,7 +595,8 @@ func TestServer_Handle(t *testing.T) {
 		require.Contains(t, logged, "level=WARN")
 		require.Contains(t, logged, `msg="snapshotting note"`)
 		require.Contains(t, logged, "path=Projects/A.md")
-		require.NotContains(t, logged, "old")
+		require.Contains(t, logged, "creating snapshot folder")
+		require.NotContains(t, logged, "title: a")
 		require.NotContains(t, logged, "fresh")
 	})
 
