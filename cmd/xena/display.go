@@ -167,8 +167,8 @@ func startDisplayCommand(ctx context.Context, name string, args ...string) (func
 func runDisplayCommand(ctx context.Context, name string, args ...string) error {
 	// #nosec G204 -- name is a fixed program and args come from the display package.
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout = escapeWriter{w: os.Stdout}
+	cmd.Stderr = escapeWriter{w: os.Stderr}
 
 	return cmd.Run()
 }
