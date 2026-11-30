@@ -61,6 +61,11 @@ for sub in ${FAKE_VIRSH_FAIL:-}; do
 	fi
 done
 case " $* " in
+*" list "*)
+	if [[ -n "${FAKE_VM_STATE:-}" ]]; then
+		echo xena-dev
+	fi
+	;;
 *" domstate "*)
 	if [[ -z "${FAKE_VM_STATE:-}" ]]; then
 		exit 1
@@ -777,6 +782,10 @@ test_trace_refuses_running_vm() {
 	FAKE_VM_STATE=running assert_trace_refused "refusing trace: vm xena-dev is running, stop it first"
 }
 
+test_trace_refuses_unreadable_vm_state() {
+	FAKE_VIRSH_FAIL=list assert_trace_refused "refusing trace: cannot read vm state from libvirt"
+}
+
 test_trace_refuses_dirty_worktree() {
 	touch "$clone/scratch"
 
@@ -1485,6 +1494,7 @@ tests=(
 	test_install_builds_agent_first
 	test_install_clears_go_environment
 	test_trace_refuses_running_vm
+	test_trace_refuses_unreadable_vm_state
 	test_trace_refuses_dirty_worktree
 	test_trace_says_why_before_sudo
 	test_trace_builds_head

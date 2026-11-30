@@ -248,6 +248,7 @@ func newTestMachine(t *testing.T, fake *fakeExec, store SecretStore, rotator Tok
 	t.Helper()
 
 	t.Setenv("XENA_CUT_MARKER", filepath.Join(t.TempDir(), "cut"))
+	t.Setenv("XENA_TRACE_MARKER", filepath.Join(t.TempDir(), "trace-mode"))
 
 	m := NewMachine(
 		testConfig(),
@@ -464,6 +465,7 @@ func TestMachine_Start(t *testing.T) {
 	tests := []struct {
 		name          string
 		cut           bool
+		traced        bool
 		cancel        bool
 		getErr        error
 		responses     []response
@@ -560,6 +562,11 @@ func TestMachine_Start(t *testing.T) {
 			cut:     true,
 			wantErr: ErrCut,
 		},
+		{
+			name:    "error - trace install in place",
+			traced:  true,
+			wantErr: ErrTraced,
+		},
 	}
 
 	for _, tt := range tests {
@@ -585,6 +592,12 @@ func TestMachine_Start(t *testing.T) {
 				marker := filepath.Join(t.TempDir(), "cut")
 				require.NoError(t, os.WriteFile(marker, nil, 0o600))
 				t.Setenv("XENA_CUT_MARKER", marker)
+			}
+
+			if tt.traced {
+				marker := filepath.Join(t.TempDir(), "trace-mode")
+				require.NoError(t, os.WriteFile(marker, []byte("abc complain\n"), 0o600))
+				t.Setenv("XENA_TRACE_MARKER", marker)
 			}
 
 			// when

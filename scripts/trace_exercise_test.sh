@@ -32,6 +32,11 @@ fi
 EOF
 
 	write_fake virsh <<'EOF'
+if [[ " $* " == *" list "* ]]; then
+	[[ -z "${FAKE_LIST_FAIL:-}" ]] || exit 1
+	[[ -z "${FAKE_VM_STATE:-}" ]] || echo xena-dev
+	exit 0
+fi
 if [[ -z "${FAKE_VM_STATE:-}" ]]; then
 	exit 1
 fi
@@ -183,6 +188,10 @@ test_exercise_refuses_without_trace_install() {
 
 test_exercise_refuses_running_vm() {
 	FAKE_VM_STATE=running assert_refused "refusing exercise: vm xena-dev is running, stop it first"
+}
+
+test_exercise_refuses_unreadable_vm_state() {
+	FAKE_LIST_FAIL=1 assert_refused "refusing exercise: cannot read vm state from libvirt"
 }
 
 test_exercise_refuses_existing_trace_note() {
@@ -378,6 +387,7 @@ run_test() {
 tests=(
 	test_exercise_refuses_without_trace_install
 	test_exercise_refuses_running_vm
+	test_exercise_refuses_unreadable_vm_state
 	test_exercise_refuses_existing_trace_note
 	test_exercise_restarts_every_unit
 	test_exercise_announces_before_each_touch_and_dialog

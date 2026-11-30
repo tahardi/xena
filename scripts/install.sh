@@ -488,11 +488,22 @@ install_build() {
 }
 
 check_vm_stopped() {
-	local state
+	local names state
 
 	echo "the trace lifts confinement, so it needs the Xena VM stopped (sudo may ask for your password)"
 
-	state=$(virsh -r -c qemu:///system domstate "$vm_name" 2>/dev/null) || return 0
+	if ! names=$(virsh -r -c qemu:///system list --all --name 2>/dev/null); then
+		refuse "refusing trace: cannot read vm state from libvirt"
+	fi
+
+	if ! grep -qxF "$vm_name" <<<"$names"; then
+		return 0
+	fi
+
+	if ! state=$(virsh -r -c qemu:///system domstate "$vm_name" 2>/dev/null); then
+		refuse "refusing trace: cannot read vm state from libvirt"
+	fi
+
 	if [[ "$state" != "shut off" ]]; then
 		refuse "refusing trace: vm $vm_name is $state, stop it first"
 	fi

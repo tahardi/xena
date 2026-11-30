@@ -80,7 +80,7 @@ cleanup() {
 }
 
 check_ready() {
-	local state
+	local names state
 
 	if [[ ! -f "$trace_marker" ]]; then
 		refuse "refusing exercise: no trace install, run make trace first"
@@ -90,7 +90,18 @@ check_ready() {
 		refuse "refusing exercise: $vault_root/$trace_note already exists"
 	fi
 
-	state=$(virsh -r -c qemu:///system domstate "$vm_name" 2>/dev/null) || return 0
+	if ! names=$(virsh -r -c qemu:///system list --all --name 2>/dev/null); then
+		refuse "refusing exercise: cannot read vm state from libvirt"
+	fi
+
+	if ! grep -qxF "$vm_name" <<<"$names"; then
+		return 0
+	fi
+
+	if ! state=$(virsh -r -c qemu:///system domstate "$vm_name" 2>/dev/null); then
+		refuse "refusing exercise: cannot read vm state from libvirt"
+	fi
+
 	if [[ "$state" != "shut off" ]]; then
 		refuse "refusing exercise: vm $vm_name is $state, stop it first"
 	fi
