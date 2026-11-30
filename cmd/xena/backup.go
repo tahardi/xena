@@ -72,6 +72,14 @@ func defaultBackupDeps(logger *slog.Logger) (backupDeps, error) {
 }
 
 func runBackupWith(ctx context.Context, args []string, deps backupDeps) error {
+	if err := dispatchBackup(ctx, args, deps); err != nil {
+		return escapedError{err: err}
+	}
+
+	return nil
+}
+
+func dispatchBackup(ctx context.Context, args []string, deps backupDeps) error {
 	if len(args) == 0 {
 		return backupRun(ctx, deps)
 	}

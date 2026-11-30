@@ -25,6 +25,7 @@ func TestRunBackupWith(t *testing.T) {
 		existing []string
 		wantOut  string
 		wantErr  error
+		wantText string
 	}{
 		{
 			name:     "happy path - backs up and prunes",
@@ -68,6 +69,12 @@ func TestRunBackupWith(t *testing.T) {
 			args:    func(backupPaths) []string { return []string{"nope"} },
 			wantErr: errUnknownCommand,
 		},
+		{
+			name:     "error - control codes in an error are escaped",
+			args:     func(backupPaths) []string { return []string{"\x1b]0;x\a"} },
+			wantErr:  errUnknownCommand,
+			wantText: `unknown command: backup \x1b]0;x\a`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -101,6 +108,10 @@ func TestRunBackupWith(t *testing.T) {
 
 			// then
 			require.ErrorIs(t, err, tt.wantErr)
+			if tt.wantText != "" {
+				assert.Equal(t, tt.wantText, err.Error())
+			}
+
 			if tt.wantErr != nil {
 				return
 			}
