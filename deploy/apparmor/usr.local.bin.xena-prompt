@@ -34,6 +34,7 @@ profile xena-prompt /usr/local/bin/xena-prompt flags=(attach_disconnected) {
   /usr/local/share/xena/config/vm.yaml r,
   /var/lib/xena-watch/ r,
   /var/lib/xena-watch/alerts-*.jsonl r,
+  /usr/share/xkeyboard-config-2/** r,
   @{PROC}/@{pid}/cgroup r,
   @{PROC}/@{pid}/mountinfo r,
   @{sys}/fs/cgroup/{,**/}cpu.max r,

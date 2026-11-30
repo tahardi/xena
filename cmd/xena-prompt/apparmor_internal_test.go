@@ -93,6 +93,14 @@ func TestPromptProfile(t *testing.T) {
 			},
 		},
 		{
+			name: "happy path - reads keyboard layouts for the dialog",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				require.Contains(t, lines, "/usr/share/xkeyboard-config-2/** r,")
+			},
+		},
+		{
 			name: "happy path - reads cgroup limits for the go runtime",
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
