@@ -13,6 +13,7 @@ profile xena-prompt /usr/local/bin/xena-prompt flags=(attach_disconnected) {
   include <abstractions/dconf>
   include <abstractions/dbus-accessibility-strict>
   include <abstractions/mesa>
+  include <abstractions/vulkan>
 
   network unix stream,
 
@@ -21,6 +22,20 @@ profile xena-prompt /usr/local/bin/xena-prompt flags=(attach_disconnected) {
        path=/org/freedesktop/Notifications
        interface=org.freedesktop.Notifications
        member={GetCapabilities,GetServerInformation,Notify}
+       peer=(label=unconfined),
+
+  dbus send
+       bus=session
+       path=/org/freedesktop/DBus
+       interface=org.freedesktop.DBus
+       member=ListActivatableNames
+       peer=(label=unconfined),
+
+  dbus send
+       bus=session
+       path=/org/a11y/bus
+       interface=org.a11y.Bus
+       member=GetAddress
        peer=(label=unconfined),
 
   /usr/local/bin/xena-prompt mr,
@@ -35,6 +50,7 @@ profile xena-prompt /usr/local/bin/xena-prompt flags=(attach_disconnected) {
   /var/lib/xena-watch/ r,
   /var/lib/xena-watch/alerts-*.jsonl r,
   /usr/share/xkeyboard-config-2/** r,
+  /var/lib/snapd/desktop/icons/{,**} r,
   @{PROC}/@{pid}/cgroup r,
   @{PROC}/@{pid}/mountinfo r,
   @{sys}/fs/cgroup/{,**/}cpu.max r,

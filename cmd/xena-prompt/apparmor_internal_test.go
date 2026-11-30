@@ -101,6 +101,37 @@ func TestPromptProfile(t *testing.T) {
 			},
 		},
 		{
+			name: "happy path - reads the vulkan driver lists",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				require.Contains(t, lines, "include <abstractions/vulkan>")
+			},
+		},
+		{
+			name: "happy path - reads snap desktop icons",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				require.Contains(t, lines, "/var/lib/snapd/desktop/icons/{,**} r,")
+			},
+		},
+		{
+			name: "happy path - asks the bus for activatable names and the accessibility bus",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				for _, want := range []string{
+					"member=ListActivatableNames",
+					"interface=org.a11y.Bus",
+					"member=GetAddress",
+					"path=/org/a11y/bus",
+				} {
+					require.Contains(t, lines, want)
+				}
+			},
+		},
+		{
 			name: "happy path - reads cgroup limits for the go runtime",
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
