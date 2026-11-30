@@ -1,0 +1,162 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/tahardi/xena/internal/apparmortest"
+)
+
+const profilePath = "../../deploy/apparmor/usr.local.bin.xena-vault"
+
+func TestVaultProfile(t *testing.T) {
+	tests := []struct {
+		name  string
+		check func(t *testing.T, lines []string)
+	}{
+		{
+			name: "happy path - attaches to the binary",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				require.Contains(t, lines, "profile xena-vault /usr/local/bin/xena-vault {")
+			},
+		},
+		{
+			name: "happy path - touches only what the gateway and anchorhold need",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				require.Equal(t, []string{
+					"/usr/local/bin/xena-vault mr,",
+					"owner @{HOME}/.local/share/uv/tools/anchorhold/bin/anchorhold rix,",
+					"owner @{HOME}/.local/share/uv/python/cpython-3.12.*-linux-x86_64-gnu/bin/python3.12 rix,",
+					"owner @{HOME}/.local/share/uv/tools/anchorhold/** mr,",
+					"owner @{HOME}/.local/share/uv/python/cpython-3.12.*-linux-x86_64-gnu/** mr,",
+					"owner @{HOME}/Documents/code/python/anchorhold/src/** r,",
+					"owner @{HOME}/.config/anchorhold/config.toml r,",
+					"owner @{HOME}/.local/state/anchorhold/index.db{,-wal,-shm} rwk,",
+					"owner @{HOME}/.cache/xena/vault/ rw,",
+					"owner @{HOME}/.cache/xena/vault/** rwk,",
+					"owner @{HOME}/Documents/obsidian-vault/ r,",
+					"owner @{HOME}/Documents/obsidian-vault/** r,",
+					"owner @{HOME}/Documents/obsidian-vault/Projects/** w,",
+					"owner @{HOME}/Documents/obsidian-vault/Learning/Security/*.md w,",
+					"owner @{HOME}/Documents/obsidian-vault/Ideas.md w,",
+					"owner @{HOME}/.local/state/xena/ w,",
+					"owner @{HOME}/.local/state/xena/vault.sock rw,",
+					"/var/lib/xena-desktop/ r,",
+					"owner /var/lib/xena-desktop/vault-*.jsonl w,",
+					"/etc/ssl/openssl.cnf r,",
+					"/usr/lib/os-release r,",
+					"@{PROC}/@{pid}/cgroup r,",
+					"@{PROC}/@{pid}/mountinfo r,",
+					"@{PROC}/sys/kernel/random/boot_id r,",
+					"@{PROC}/sys/net/core/somaxconn r,",
+					"@{sys}/fs/cgroup/{,**/}cpu.max r,",
+					"@{sys}/devices/system/cpu/{present,kernel_max} r,",
+					"@{sys}/class/drm/ r,",
+					"@{sys}/devices/pci[0-9]*/**/{device,vendor} r,",
+					"/dev/null rw,",
+				}, apparmortest.FileRules(lines))
+			},
+		},
+		{
+			name: "happy path - writes vault notes only under Projects, Learning lessons, and Ideas",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				var writes []string
+				for _, rule := range apparmortest.FileRules(lines) {
+					if strings.Contains(apparmortest.RulePerms(rule), "w") && strings.Contains(rule, "obsidian-vault") {
+						writes = append(writes, rule)
+					}
+				}
+
+				require.Equal(t, []string{
+					"owner @{HOME}/Documents/obsidian-vault/Projects/** w,",
+					"owner @{HOME}/Documents/obsidian-vault/Learning/Security/*.md w,",
+					"owner @{HOME}/Documents/obsidian-vault/Ideas.md w,",
+				}, writes)
+			},
+		},
+		{
+			name: "happy path - runs no child outside the profile",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				for _, rule := range apparmortest.FileRules(lines) {
+					require.NotRegexp(t, `[uUpPcC]i?x`, apparmortest.RulePerms(rule), "child escapes the profile: %s", rule)
+				}
+			},
+		},
+		{
+			name: "happy path - uses only unix sockets",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				var networks []string
+				for _, line := range lines {
+					if strings.HasPrefix(line, "network") {
+						networks = append(networks, line)
+					}
+				}
+
+				require.Equal(t, []string{"network unix stream,"}, networks)
+			},
+		},
+		{
+			name: "happy path - has no dbus rules",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				for _, line := range lines {
+					require.False(t, strings.HasPrefix(line, "dbus"), "dbus rule: %s", line)
+				}
+			},
+		},
+		{
+			name: "happy path - grants no capabilities",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				for _, line := range lines {
+					require.False(t, strings.HasPrefix(line, "capability"), "capability rule: %s", line)
+				}
+			},
+		},
+		{
+			name: "happy path - has no deny rules",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				for _, line := range lines {
+					require.False(t, strings.HasPrefix(line, "deny"), "deny rule hides denials: %s", line)
+				}
+			},
+		},
+		{
+			name: "happy path - compiles",
+			check: func(t *testing.T, _ []string) {
+				t.Helper()
+
+				apparmortest.RequireCompiles(t, profilePath)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			lines := apparmortest.ReadLines(t, profilePath)
+
+			// when
+			check := tt.check
+
+			// then
+			check(t, lines)
+		})
+	}
+}
