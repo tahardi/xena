@@ -123,27 +123,31 @@ func startWriter(t *testing.T, db string) func() {
 	}
 }
 
-func requireSnapshot(t *testing.T, body []byte) {
+func requireDump(t *testing.T, body []byte) {
 	t.Helper()
 
-	path := filepath.Join(t.TempDir(), "snapshot.db")
-	require.NoError(t, os.WriteFile(path, body, 0o600))
+	text := string(body)
+	require.True(t, strings.HasPrefix(text, "PRAGMA foreign_keys=OFF;"), text)
+	require.Contains(t, text, "CREATE TABLE")
 
-	require.Equal(t, "ok", runSqlite(t, path, "-readonly", "PRAGMA integrity_check"))
+	for i := range seededRows {
+		require.Contains(t, text, fmt.Sprintf("INSERT INTO notes VALUES(%d,'note %d');", i, i))
+	}
 
-	got := runSqlite(t, path, "-readonly", "SELECT count(*) FROM notes WHERE id < "+strconv.Itoa(seededRows))
-	require.Equal(t, strconv.Itoa(seededRows), got)
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	require.Equal(t, "COMMIT;", lines[len(lines)-1])
 }
 
 func TestAgent_exportMemory(t *testing.T) {
 	tests := []struct {
-		name         string
-		setup        func(t *testing.T, home string)
-		writer       bool
-		wantMembers  []string
-		notMembers   []string
-		wantSnapshot bool
-		wantErr      bool
+		name        string
+		setup       func(t *testing.T, home string)
+		writer      bool
+		wantMembers []string
+		notMembers  []string
+		wantDump    bool
+		wantBody    string
+		wantErr     bool
 	}{
 		{
 			name: "happy path - skips the vector index and settings",
@@ -162,15 +166,15 @@ func TestAgent_exportMemory(t *testing.T) {
 			},
 		},
 		{
-			name: "happy path - database snapshot",
+			name: "happy path - database dump",
 			setup: func(t *testing.T, home string) {
 				t.Helper()
 				writeFile(t, filepath.Join(home, ".claude", "projects", "p1", "memory", "m.md"), "memory")
 				seedDatabase(t, home)
 			},
-			wantMembers:  []string{".claude/projects/p1/memory/m.md", snapshotName},
-			notMembers:   []string{snapshotName + "-wal", snapshotName + "-shm"},
-			wantSnapshot: true,
+			wantMembers: []string{".claude/projects/p1/memory/m.md", dumpName},
+			notMembers:  []string{dbName, dbName + "-wal", dbName + "-shm"},
+			wantDump:    true,
 		},
 		{
 			name: "happy path - skips symlinked database",
@@ -179,20 +183,31 @@ func TestAgent_exportMemory(t *testing.T) {
 				other := filepath.Join(home, "other")
 				seedDatabase(t, other)
 				require.NoError(t, os.MkdirAll(filepath.Join(home, ".claude-mem"), 0o700))
-				require.NoError(t, os.Symlink(filepath.Join(other, snapshotName), filepath.Join(home, snapshotName)))
+				require.NoError(t, os.Symlink(filepath.Join(other, dbName), filepath.Join(home, dbName)))
 			},
-			notMembers: []string{snapshotName},
+			notMembers: []string{dbName, dumpName},
 		},
 		{
-			name: "happy path - snapshot while a writer commits",
+			name: "happy path - dump while a writer commits",
 			setup: func(t *testing.T, home string) {
 				t.Helper()
 				seedDatabase(t, home)
 			},
-			writer:       true,
-			wantMembers:  []string{snapshotName},
-			notMembers:   []string{snapshotName + "-wal", snapshotName + "-shm"},
-			wantSnapshot: true,
+			writer:      true,
+			wantMembers: []string{dumpName},
+			notMembers:  []string{dbName, dbName + "-wal", dbName + "-shm"},
+			wantDump:    true,
+		},
+		{
+			name: "happy path - empty database dumps with no tables",
+			setup: func(t *testing.T, home string) {
+				t.Helper()
+				db := filepath.Join(home, dbName)
+				require.NoError(t, os.MkdirAll(filepath.Dir(db), 0o700))
+				runSqlite(t, db, "PRAGMA journal_mode=WAL")
+			},
+			wantMembers: []string{dumpName},
+			wantBody:    "PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\nCOMMIT;\n",
 		},
 		{
 			name: "error - database is not a database",
@@ -200,7 +215,7 @@ func TestAgent_exportMemory(t *testing.T) {
 				t.Helper()
 				junk := make([]byte, 4096)
 				_, _ = rand.Read(junk)
-				writeFile(t, filepath.Join(home, snapshotName), string(junk))
+				writeFile(t, filepath.Join(home, dbName), string(junk))
 			},
 			wantErr: true,
 		},
@@ -251,7 +266,7 @@ func TestAgent_exportMemory(t *testing.T) {
 
 			stopWriter := func() {}
 			if tt.writer {
-				stopWriter = startWriter(t, filepath.Join(h.agent.home, snapshotName))
+				stopWriter = startWriter(t, filepath.Join(h.agent.home, dbName))
 			}
 
 			// when
@@ -281,8 +296,12 @@ func TestAgent_exportMemory(t *testing.T) {
 				require.NotContains(t, members, name)
 			}
 
-			if tt.wantSnapshot {
-				requireSnapshot(t, bodies[snapshotName])
+			if tt.wantDump {
+				requireDump(t, bodies[dumpName])
+			}
+
+			if tt.wantBody != "" {
+				require.Equal(t, tt.wantBody, string(bodies[dumpName]))
 			}
 
 			if tt.wantMembers == nil && tt.notMembers == nil {

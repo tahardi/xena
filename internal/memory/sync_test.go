@@ -11,8 +11,9 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"strconv"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -57,26 +58,6 @@ func (r *fakeRunner) Run(_ context.Context, verb string, args []string, stdin io
 	return r.out[verb], r.err[verb]
 }
 
-func fakeSqlite(t *testing.T, fail, torn, empty bool) string {
-	t.Helper()
-
-	body := `[ "$#" -eq 4 ] || exit 9
-[ "$1 $2 $4" = "-readonly -safe .dump" ] || exit 9
-[ -f "$3" ] || exit 8
-[ "` + strconv.FormatBool(fail) + `" = false ] || exit 1
-[ "` + strconv.FormatBool(empty) + `" = false ] || exit 0
-echo 'BEGIN TRANSACTION;'
-printf 'INSERT INTO notes VALUES(%s);\n' "'token ` + syncSecret + `'"
-if [ "` + strconv.FormatBool(torn) + `" = true ]; then
-  echo 'ROLLBACK; -- due to errors'
-else
-  echo 'COMMIT;'
-fi
-`
-
-	return writeScript(t, t.TempDir(), "sqlite3", body)
-}
-
 func fakeSyncGitleaks(t *testing.T, mode string) string {
 	t.Helper()
 
@@ -86,7 +67,8 @@ func fakeSyncGitleaks(t *testing.T, mode string) string {
 
 	body := `count=` + count + `
 mode=` + mode + `
-calls=$(cat "$count" 2>/dev/null || echo 0)
+calls=0
+[ ! -f "$count" ] || calls=$(<"$count")
 echo $((calls + 1)) > "$count"
 file="$9/claude-mem/claude-mem.sql"
 [ "$mode" != fail ] || exit 1
@@ -109,11 +91,45 @@ func exportTar(t *testing.T, entries ...tarEntry) []byte {
 	return buildTar(t, entries).Bytes()
 }
 
-const wholeDump = "BEGIN TRANSACTION;\nINSERT INTO notes VALUES('token [REDACTED:github-pat]');\nCOMMIT;\n"
+const (
+	wholeDump = "PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\nCREATE TABLE notes(body TEXT);\n" +
+		"INSERT INTO notes VALUES('token " + syncSecret + "');\nCOMMIT;\n"
+	tornDump = "PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\nCREATE TABLE notes(body TEXT);\n" +
+		"INSERT INTO notes VALUES('token " + syncSecret + "');\nROLLBACK; -- due to errors\n"
+	tablelessDump = "PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\nCOMMIT;\n"
+	headWindow    = 4096
+)
 
-var fullExport = []tarEntry{
-	{name: memoryPath, body: "remember this"},
-	{name: ".claude-mem/claude-mem.db", body: "binary db"},
+var (
+	redactedDump = strings.ReplaceAll(wholeDump, syncSecret, "[REDACTED:github-pat]")
+	notesOnly    = []tarEntry{{name: memoryPath, body: "remember this"}}
+	fullExport   = withDump(wholeDump)
+	lateSchema   = "PRAGMA foreign_keys=OFF;\n-- " + strings.Repeat("x", headWindow) + "\n" +
+		"CREATE TABLE notes(body TEXT);\nCOMMIT;\n"
+)
+
+func withDump(body string) []tarEntry {
+	return append(slices.Clone(notesOnly), tarEntry{name: ".claude-mem/claude-mem.sql", body: body})
+}
+
+func seedCurrentDump(t *testing.T, dir string) {
+	t.Helper()
+
+	path := filepath.Join(dir, "current", "claude-mem", "claude-mem.sql")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte(redactedDump), 0o600))
+}
+
+func bashOnlyPath(t *testing.T) string {
+	t.Helper()
+
+	bash, err := exec.LookPath("bash")
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	require.NoError(t, os.Symlink(bash, filepath.Join(dir, "bash")))
+
+	return dir
 }
 
 func seedCurrent(t *testing.T, dir string) {
@@ -170,10 +186,9 @@ func TestSync_Pull(t *testing.T) {
 		exportErr     error
 		existing      bool
 		force         bool
+		existingDump  bool
+		noSqlite      bool
 		gitleaksMode  string
-		sqliteFails   bool
-		sqliteTorn    bool
-		sqliteEmpty   bool
 		want          memory.Result
 		wantFiles     map[string]string
 		wantErr       error
@@ -185,7 +200,7 @@ func TestSync_Pull(t *testing.T) {
 			want:   memory.Result{Time: now, Files: 2, Redactions: 1},
 			wantFiles: map[string]string{
 				"projects/p/memory/MEMORY.md": "remember this",
-				"claude-mem/claude-mem.sql":   wholeDump,
+				"claude-mem/claude-mem.sql":   redactedDump,
 			},
 		},
 		{
@@ -195,7 +210,7 @@ func TestSync_Pull(t *testing.T) {
 			want:     memory.Result{Time: now, Files: 2, Redactions: 1},
 			wantFiles: map[string]string{
 				"projects/p/memory/MEMORY.md": "remember this",
-				"claude-mem/claude-mem.sql":   wholeDump,
+				"claude-mem/claude-mem.sql":   redactedDump,
 			},
 		},
 		{
@@ -218,27 +233,74 @@ func TestSync_Pull(t *testing.T) {
 			wantErr:      memory.ErrSecretsRemain,
 		},
 		{
-			name:          "error - dump fails",
-			export:        fullExport,
-			existing:      true,
-			sqliteFails:   true,
-			wantErrPrefix: "dumping claude-mem",
-		},
-		{
 			name:          "error - torn claude-mem dump",
-			export:        fullExport,
+			export:        withDump(tornDump),
 			existing:      true,
-			sqliteTorn:    true,
 			wantErr:       memory.ErrTornDatabase,
-			wantErrPrefix: "dumping claude-mem: incomplete claude-mem dump",
+			wantErrPrefix: "checking claude-mem dump: incomplete claude-mem dump",
 		},
 		{
 			name:          "error - empty claude-mem dump",
-			export:        fullExport,
+			export:        withDump(""),
 			existing:      true,
-			sqliteEmpty:   true,
 			wantErr:       memory.ErrTornDatabase,
-			wantErrPrefix: "dumping claude-mem: incomplete claude-mem dump",
+			wantErrPrefix: "checking claude-mem dump: incomplete claude-mem dump",
+		},
+		{
+			name:          "error - dump with no tables",
+			export:        withDump(tablelessDump),
+			existing:      true,
+			wantErr:       memory.ErrTornDatabase,
+			wantErrPrefix: "checking claude-mem dump: incomplete claude-mem dump",
+		},
+		{
+			name:          "error - dump missing with a copy in place",
+			export:        notesOnly,
+			existing:      true,
+			existingDump:  true,
+			wantErr:       memory.ErrMissingDump,
+			wantErrPrefix: "checking claude-mem dump: missing claude-mem dump",
+		},
+		{
+			name:          "error - schema only past the head window",
+			export:        withDump(lateSchema),
+			existing:      true,
+			wantErr:       memory.ErrTornDatabase,
+			wantErrPrefix: "checking claude-mem dump: incomplete claude-mem dump",
+		},
+		{
+			name:     "happy path - dump missing with notes but no dump in place",
+			export:   notesOnly,
+			existing: true,
+			want:     memory.Result{Time: now, Files: 1},
+			wantFiles: map[string]string{
+				"projects/p/memory/MEMORY.md": "remember this",
+			},
+		},
+		{
+			name:      "happy path - dump missing with no copy yet",
+			export:    notesOnly,
+			want:      memory.Result{Time: now, Files: 1},
+			wantFiles: map[string]string{"projects/p/memory/MEMORY.md": "remember this"},
+		},
+		{
+			name:         "happy path - dump missing but forced",
+			export:       notesOnly,
+			existing:     true,
+			existingDump: true,
+			force:        true,
+			want:         memory.Result{Time: now, Files: 1},
+			wantFiles:    map[string]string{"projects/p/memory/MEMORY.md": "remember this"},
+		},
+		{
+			name:     "happy path - no sqlite3 on the path",
+			export:   fullExport,
+			noSqlite: true,
+			want:     memory.Result{Time: now, Files: 2, Redactions: 1},
+			wantFiles: map[string]string{
+				"projects/p/memory/MEMORY.md": "remember this",
+				"claude-mem/claude-mem.sql":   redactedDump,
+			},
 		},
 		{
 			name:          "error - scan fails",
@@ -256,7 +318,7 @@ func TestSync_Pull(t *testing.T) {
 		},
 		{
 			name:      "happy path - memory files only",
-			export:    []tarEntry{{name: memoryPath, body: "remember this"}},
+			export:    notesOnly,
 			want:      memory.Result{Time: now, Files: 1},
 			wantFiles: map[string]string{"projects/p/memory/MEMORY.md": "remember this"},
 		},
@@ -289,6 +351,10 @@ func TestSync_Pull(t *testing.T) {
 				seedCurrent(t, dir)
 			}
 
+			if tt.existingDump {
+				seedCurrentDump(t, dir)
+			}
+
 			runner := &fakeRunner{
 				out: map[string][]byte{"memory-export": exportTar(t, tt.export...)},
 				err: map[string]error{"memory-export": tt.exportErr},
@@ -297,10 +363,13 @@ func TestSync_Pull(t *testing.T) {
 				runner,
 				dir,
 				fakeSyncGitleaks(t, cmp.Or(tt.gitleaksMode, "once")),
-				fakeSqlite(t, tt.sqliteFails, tt.sqliteTorn, tt.sqliteEmpty),
 				func() time.Time { return now },
 				slog.New(slog.DiscardHandler),
 			)
+
+			if tt.noSqlite {
+				t.Setenv("PATH", bashOnlyPath(t))
+			}
 
 			// when
 			got, err := sync.Pull(context.Background(), tt.force)
@@ -317,6 +386,10 @@ func TestSync_Pull(t *testing.T) {
 				require.True(t, strings.HasPrefix(err.Error(), tt.wantErrPrefix), err.Error())
 				require.NotContains(t, err.Error(), syncSecret)
 				want := map[string]string{"projects/old/memory/OLD.md": "old"}
+				if tt.existingDump {
+					want["claude-mem/claude-mem.sql"] = redactedDump
+				}
+
 				require.Equal(t, want, readTree(t, filepath.Join(dir, "current")))
 				return
 			}
@@ -377,7 +450,7 @@ func TestSync_Restore(t *testing.T) {
 			}
 
 			runner := &fakeRunner{err: map[string]error{"memory-import": tt.importErr}}
-			sync := memory.NewSync(runner, dir, "gitleaks", "sqlite3", time.Now, slog.New(slog.DiscardHandler))
+			sync := memory.NewSync(runner, dir, "gitleaks", time.Now, slog.New(slog.DiscardHandler))
 
 			// when
 			err := sync.Restore(context.Background(), tt.reviewed)
