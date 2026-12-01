@@ -113,6 +113,7 @@ var (
 	ErrExists     = errors.New("vm exists")
 	ErrTimeout    = errors.New("timed out")
 	ErrCut        = errors.New("vm network is cut")
+	ErrTraced     = errors.New("trace install in place, run make trace-end")
 	ErrUndefined  = errors.New("vm is not defined")
 	ErrCloudInit  = errors.New("cloud-init failed")
 
@@ -491,18 +492,24 @@ func (m *Machine) logCloudInitOutput(ctx context.Context) {
 	}
 }
 
-func checkCut() error {
+func checkStartable() error {
 	if _, err := os.Stat(config.CutMarker()); err == nil {
 		return fmt.Errorf("starting vm: %w", ErrCut)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("checking cut marker: %w", err)
 	}
 
+	if _, err := os.Stat(config.TraceMarker()); err == nil {
+		return fmt.Errorf("starting vm: %w", ErrTraced)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("checking trace marker: %w", err)
+	}
+
 	return nil
 }
 
 func (m *Machine) start(ctx context.Context) error {
-	if err := checkCut(); err != nil {
+	if err := checkStartable(); err != nil {
 		return err
 	}
 

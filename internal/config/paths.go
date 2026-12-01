@@ -61,6 +61,10 @@ func CutMarker() string {
 	return fromEnv("XENA_CUT_MARKER", "/var/lib/xena/cut")
 }
 
+func TraceMarker() string {
+	return fromEnv("XENA_TRACE_MARKER", "/var/lib/xena/trace-mode")
+}
+
 func GitleaksPath() string {
 	return fromEnv("XENA_GITLEAKS", "/usr/local/lib/xena/gitleaks")
 }

@@ -88,7 +88,7 @@ func (m *Machine) bootPreparedImage(ctx context.Context, base, tmp string, seed 
 		return err
 	}
 
-	if err = checkCut(); err != nil {
+	if err = checkStartable(); err != nil {
 		return err
 	}
 

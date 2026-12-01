@@ -11,6 +11,7 @@ vuln_modfile=modfiles/govulncheck/go.mod
 gitleaks_modfile=modfiles/gitleaks/go.mod
 
 VERSION ?=
+ENFORCE ?=
 
 .PHONY: pre-pr
 pre-pr: \
@@ -112,6 +113,8 @@ test-shell:
 test-scripts:
 	@./scripts/install_test.sh
 	@./scripts/try_test.sh
+	@./scripts/trace_exercise_test.sh
+	@./scripts/trace_report_test.sh
 
 .PHONY: try
 try: agent
@@ -124,6 +127,19 @@ try-down:
 .PHONY: install
 install:
 	./scripts/install.sh install $(VERSION)
+
+.PHONY: trace
+trace:
+	@since=$$(date '+%Y-%m-%d %H:%M:%S'); \
+	./scripts/install.sh trace $(if $(ENFORCE),enforce,); \
+	./scripts/trace_exercise.sh || echo "exercise stopped early, the report covers what ran"; \
+	echo "trace report since $$since:"; \
+	./scripts/trace_report.sh "$$since"; \
+	echo "run make trace-end to reinstall the latest signed release"
+
+.PHONY: trace-end
+trace-end:
+	./scripts/install.sh trace-end
 
 .PHONY: release-major
 release-major:
