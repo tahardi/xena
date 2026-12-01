@@ -30,6 +30,7 @@ profile xena-vault /usr/local/bin/xena-vault {
   owner @{HOME}/.config/maple/snapshots/*/** w,
   owner @{HOME}/.local/state/xena/ w,
   owner @{HOME}/.local/state/xena/vault.sock rw,
+  owner @{HOME}/.local/state/xena/vault-budget.json rw,
   /var/lib/xena-desktop/ r,
   owner /var/lib/xena-desktop/vault-*.jsonl w,
   /etc/ssl/openssl.cnf r,

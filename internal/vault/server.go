@@ -22,6 +22,7 @@ import (
 
 const (
 	MaxMessage = 64 * 1024
+	MaxNote    = 1024 * 1024
 
 	initialBuffer = 4096
 
@@ -59,6 +60,7 @@ type Server struct {
 	Version   string
 	Logger    *slog.Logger
 	Snapshots string
+	Budget    Budget
 
 	writeMu sync.Mutex
 }
@@ -277,14 +279,8 @@ func (s *Server) writeNote(ctx context.Context, raw json.RawMessage) toolResult 
 		return s.refuse(logs.ToolWriteNote, rel, decision(err))
 	}
 
-	s.log(logs.ToolWriteNote, rel, logs.DecisionAllow)
-
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-
-	if err := s.snapshot(rel); err != nil {
-		s.Logger.Warn("snapshotting note", "path", rel, "error", err)
-	}
 
 	content := *args.Content
 	if mode == modeAppend {
@@ -293,6 +289,7 @@ func (s *Server) writeNote(ctx context.Context, raw json.RawMessage) toolResult 
 		case errors.Is(err, os.ErrNotExist):
 			mode = modeCreate
 		case err != nil:
+			s.log(logs.ToolWriteNote, rel, logs.DecisionAllow)
 			s.Logger.Warn("reading note for append", "error", err)
 			return textResult("anchorhold failed", true)
 		default:
@@ -301,7 +298,23 @@ func (s *Server) writeNote(ctx context.Context, raw json.RawMessage) toolResult 
 		}
 	}
 
-	if err := s.Notes.Write(ctx, rel, WithSource(content, rel), mode); err != nil {
+	stamped := WithSource(content, rel)
+	if len(stamped) > MaxNote {
+		return s.refuse(logs.ToolWriteNote, rel, logs.DecisionRefuseNoteSize)
+	}
+
+	if err := s.Budget.Charge(len(stamped), s.Now()); err != nil {
+		s.Logger.Warn("charging the write budget", "path", rel, "error", err)
+		return s.refuse(logs.ToolWriteNote, rel, logs.DecisionRefuseBudget)
+	}
+
+	s.log(logs.ToolWriteNote, rel, logs.DecisionAllow)
+
+	if err := s.snapshot(rel); err != nil {
+		s.Logger.Warn("snapshotting note", "path", rel, "error", err)
+	}
+
+	if err := s.Notes.Write(ctx, rel, stamped, mode); err != nil {
 		s.Logger.Warn("writing note", "error", err)
 		return textResult("anchorhold failed", true)
 	}
