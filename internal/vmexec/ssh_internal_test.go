@@ -7,8 +7,14 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
+)
+
+const (
+	testReplyLimit   = 1024
+	testReplyTimeout = 10 * time.Second
 )
 
 var errExitStatus = errors.New("exit status 2")
@@ -18,12 +24,14 @@ type fakeExec struct {
 	name   string
 	args   []string
 	stdin  string
+	limit  int64
 	out    []byte
 	err    error
 }
 
-func (f *fakeExec) run(_ context.Context, stdin io.Reader, name string, args ...string) ([]byte, error) {
+func (f *fakeExec) run(_ context.Context, stdin io.Reader, limit int64, name string, args ...string) ([]byte, error) {
 	f.called = true
+	f.limit = limit
 	f.name = name
 	f.args = args
 
@@ -142,6 +150,7 @@ func TestSSH_Run(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got)
 			require.Equal(t, "ssh", fake.name)
+			require.Equal(t, int64(maxReplyBytes), fake.limit)
 			require.Equal(t, tt.wantStdin, fake.stdin)
 
 			if tt.wantArgs != nil {
@@ -161,7 +170,7 @@ func TestRunCommand(t *testing.T) {
 		stdin := strings.NewReader("tok-fake-1")
 
 		// when
-		out, err := runCommand(context.Background(), stdin, "sh", "-c", "cat")
+		out, err := runCommand(context.Background(), stdin, maxReplyBytes, "sh", "-c", "cat")
 
 		// then
 		require.NoError(t, err)
@@ -173,12 +182,38 @@ func TestRunCommand(t *testing.T) {
 		script := "echo leaked-detail >&2; exit 2"
 
 		// when
-		_, err := runCommand(context.Background(), nil, "sh", "-c", script)
+		_, err := runCommand(context.Background(), nil, maxReplyBytes, "sh", "-c", script)
 
 		// then
 		var exitErr *exec.ExitError
 		require.ErrorAs(t, err, &exitErr)
 		require.Empty(t, exitErr.Stderr)
 		require.NotContains(t, err.Error(), "leaked-detail")
+	})
+	t.Run("happy path - reply under the limit", func(t *testing.T) {
+		// given
+		script := "printf 0123456789abcdef"
+
+		// when
+		out, err := runCommand(context.Background(), nil, testReplyLimit, "sh", "-c", script)
+
+		// then
+		require.NoError(t, err)
+		require.Equal(t, "0123456789abcdef", string(out))
+	})
+
+	t.Run("error - reply over the limit", func(t *testing.T) {
+		// given
+		script := "head -c 1048576 /dev/zero"
+		ctx, cancel := context.WithTimeout(context.Background(), testReplyTimeout)
+		defer cancel()
+
+		// when
+		out, err := runCommand(ctx, nil, testReplyLimit, "sh", "-c", script)
+
+		// then
+		require.ErrorIs(t, err, ErrReplyTooLarge)
+		require.Nil(t, out)
+		require.NoError(t, ctx.Err())
 	})
 }

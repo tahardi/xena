@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tahardi/xena/internal/memory"
+	"github.com/tahardi/xena/internal/vmexec"
 )
 
 const (
@@ -276,6 +277,13 @@ func TestSync_Pull(t *testing.T) {
 			exportErr:     errFakeRunner,
 			existing:      true,
 			wantErrPrefix: "exporting memory",
+		},
+		{
+			name:          "error - export over the reply cap",
+			exportErr:     vmexec.ErrReplyTooLarge,
+			existing:      true,
+			wantErr:       vmexec.ErrReplyTooLarge,
+			wantErrPrefix: "exporting memory: vm reply too large",
 		},
 	}
 
