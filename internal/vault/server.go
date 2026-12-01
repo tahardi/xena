@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -26,6 +26,7 @@ const (
 	initialBuffer = 4096
 
 	maxQueryBytes   = 512
+	maxBodyBytes    = 32 * 1024
 	maxLogPathBytes = 256
 	maxLogToolBytes = 64
 	defaultLimit    = 10
@@ -225,6 +226,7 @@ func (s *Server) search(ctx context.Context, raw json.RawMessage) toolResult {
 func (s *Server) getNote(ctx context.Context, raw json.RawMessage) toolResult {
 	var args struct {
 		Path *string `json:"path"`
+		Raw  bool    `json:"raw"`
 	}
 	if json.Unmarshal(raw, &args) != nil || args.Path == nil {
 		return s.refuse(logs.ToolGetNote, "", logs.DecisionRefuseScope)
@@ -233,6 +235,11 @@ func (s *Server) getNote(ctx context.Context, raw json.RawMessage) toolResult {
 	rel := *args.Path
 	if err := s.Policy.CheckRead(rel); err != nil {
 		return s.refuse(logs.ToolGetNote, rel, decision(err))
+	}
+
+	if args.Raw {
+		s.log(logs.ToolGetNote, rel, logs.DecisionAllow)
+		return s.noteBody(rel)
 	}
 
 	note, err := s.Notes.Get(ctx, rel)
@@ -251,6 +258,29 @@ func (s *Server) getNote(ctx context.Context, raw json.RawMessage) toolResult {
 	default:
 		return jsonResult(note)
 	}
+}
+
+func (s *Server) noteBody(rel string) toolResult {
+	file, err := openNote(s.Policy.Root(), rel)
+	if errors.Is(err, os.ErrNotExist) {
+		return textResult("note not found", true)
+	}
+
+	if err != nil {
+		s.Logger.Warn("opening note body", "error", err)
+		return textResult("reading note failed", true)
+	}
+	defer file.Close()
+
+	data, err := io.ReadAll(io.LimitReader(file, maxBodyBytes+1))
+	switch {
+	case err != nil:
+		s.Logger.Warn("reading note body", "error", err)
+		return textResult("reading note failed", true)
+	case len(data) > maxBodyBytes:
+		return textResult("note is too large", true)
+	}
+	return jsonResult(map[string]string{"path": rel, "text": stripFrontmatter(string(data))})
 }
 
 func (s *Server) writeNote(ctx context.Context, raw json.RawMessage) toolResult {
@@ -286,22 +316,23 @@ func (s *Server) writeNote(ctx context.Context, raw json.RawMessage) toolResult 
 		s.Logger.Warn("snapshotting note", "path", rel, "error", err)
 	}
 
-	content := *args.Content
-	if mode == modeAppend {
-		existing, err := os.ReadFile(filepath.Join(s.Policy.Root(), filepath.FromSlash(rel)))
-		switch {
-		case errors.Is(err, os.ErrNotExist):
-			mode = modeCreate
-		case err != nil:
-			s.Logger.Warn("reading note for append", "error", err)
-			return textResult("anchorhold failed", true)
-		default:
-			content = joinAppend(string(existing), content)
-			mode = modeOverwrite
-		}
+	existing, err := readNote(s.Policy.Root(), rel)
+	missing := errors.Is(err, os.ErrNotExist)
+	if err != nil && !missing {
+		s.Logger.Warn("reading note for write", "error", err)
+		return textResult("anchorhold failed", true)
 	}
 
-	if err := s.Notes.Write(ctx, rel, WithSource(content, rel), mode); err != nil {
+	content := *args.Content
+	switch {
+	case mode == modeAppend && missing:
+		mode = modeCreate
+	case mode == modeAppend:
+		content = joinAppend(string(existing), content)
+		mode = modeOverwrite
+	}
+
+	if err := s.Notes.Write(ctx, rel, WithSource(content, string(existing), rel), mode); err != nil {
 		s.Logger.Warn("writing note", "error", err)
 		return textResult("anchorhold failed", true)
 	}
