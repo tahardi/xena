@@ -179,6 +179,12 @@ func TestRunMemoryWith(t *testing.T) {
 			wantBody:  "current",
 		},
 		{
+			name:    "error - restore refuses when there is no reviewed copy",
+			args:    func(*testing.T, string) []string { return []string{"restore"} },
+			seed:    []string{"current"},
+			wantErr: memory.ErrNoMemoryCopy,
+		},
+		{
 			name:          "error - restore rejects the old reviewed flag",
 			args:          func(*testing.T, string) []string { return []string{"restore", "--reviewed"} },
 			seed:          []string{"current", "reviewed"},
@@ -231,12 +237,16 @@ func TestRunMemoryWith(t *testing.T) {
 			// then
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
+				require.Empty(t, out.String())
+				require.Nil(t, runner.verbs)
 				return
 			}
 
 			if tt.wantErrPrefix != "" {
 				require.Error(t, err)
 				require.True(t, strings.HasPrefix(err.Error(), tt.wantErrPrefix), err.Error())
+				require.Empty(t, out.String())
+				require.Nil(t, runner.verbs)
 				return
 			}
 
