@@ -373,14 +373,6 @@ install_trace_files() {
 		as_root rm -f "$file"
 	done
 
-	if [[ -z "$trace_mode" ]]; then
-		as_root rm -f "$destdir$trace_marker"
-		return
-	fi
-
-	printf '%s %s\n' "$trace_commit" "$trace_mode" >"$build_dir/trace-mode"
-	install_file 0644 "$build_dir/trace-mode" "$trace_marker"
-
 	if [[ "$trace_mode" != complain ]]; then
 		return
 	fi
@@ -469,7 +461,15 @@ install_tag() {
 	echo "installed xena $tag"
 }
 
+write_trace_marker() {
+	if [[ -n "$trace_mode" ]]; then
+		printf '%s %s\n' "$trace_commit" "$trace_mode" >"$build_dir/trace-mode"
+		install_file 0644 "$build_dir/trace-mode" "$trace_marker"
+	fi
+}
+
 install_build() {
+	write_trace_marker
 	install_files
 	install_apparmor
 	create_users
@@ -485,6 +485,10 @@ install_build() {
 	enable_units
 	remove_dropped_network
 	define_network
+
+	if [[ -z "$trace_mode" ]]; then
+		as_root rm -f "$destdir$trace_marker"
+	fi
 }
 
 check_vm_stopped() {

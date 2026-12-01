@@ -864,6 +864,20 @@ test_trace_writes_marker() {
 		fail "marker is '$(cat "$root/var/lib/xena/trace-mode")'"
 }
 
+test_trace_writes_marker_before_lifting_confinement() {
+	FAKE_FAIL=apparmor_parser run_trace trace >/dev/null 2>&1 || true
+
+	assert_file "$root/var/lib/xena/trace-mode"
+}
+
+test_install_keeps_marker_when_units_fail() {
+	run_trace trace >/dev/null
+
+	FAKE_FAIL=systemctl run_install v0.1.0 >/dev/null 2>&1 || true
+
+	assert_file "$root/var/lib/xena/trace-mode"
+}
+
 test_trace_prints_start_time() {
 	local out
 
@@ -1503,6 +1517,8 @@ tests=(
 	test_trace_writes_syscall_log_drop_in
 	test_trace_enforce_removes_old_drop_ins
 	test_trace_writes_marker
+	test_trace_writes_marker_before_lifting_confinement
+	test_install_keeps_marker_when_units_fail
 	test_trace_prints_start_time
 	test_trace_announces_token_touch_before_restarting
 	test_trace_end_keeps_trace_state_when_reinstall_fails
