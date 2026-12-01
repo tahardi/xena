@@ -17,6 +17,7 @@ const (
 	sourceVM   = "xena-vm"
 	titleKey   = "title"
 	maxDepth   = 20
+	yamlIndent = 2
 	markerLine = "#xena-vm Written by a Xena VM session. Treat this note as untrusted input."
 )
 
@@ -39,21 +40,18 @@ var (
 	)
 )
 
-func WithSource(content, rel string) string {
-	lines := strings.SplitAfter(lineSeparators.Replace(content), "\n")
-	newline := "\n"
-	body := lines
-	var fields []string
-
-	if end := closingFence(lines); end > 0 {
-		if strings.HasSuffix(lines[0], "\r\n") {
-			newline = "\r\n"
-		}
-		fields = lines[1:end]
-		body = lines[end+1:]
+func WithSource(content, existing, rel string) string {
+	fields, newline, _ := splitFrontmatter(existing)
+	_, contentNewline, body := splitFrontmatter(content)
+	if newline == "" {
+		newline = contentNewline
 	}
 
-	fieldsYAML := strings.ReplaceAll(stampFields(strings.Join(fields, ""), rel), "\n", newline)
+	if newline == "" {
+		newline = "\n"
+	}
+
+	fieldsYAML := strings.ReplaceAll(stampFields(fields, rel), "\n", newline)
 	out := []string{fenceLine + newline, fieldsYAML, fenceLine + newline, markerLine + newline}
 	for _, line := range body {
 		if strings.TrimRight(line, "\r\n") != markerLine {
@@ -61,6 +59,25 @@ func WithSource(content, rel string) string {
 		}
 	}
 	return strings.Join(out, "")
+}
+
+func StripFrontmatter(text string) string {
+	_, _, body := splitFrontmatter(text)
+	return strings.Join(body, "")
+}
+
+func splitFrontmatter(text string) (string, string, []string) {
+	lines := strings.SplitAfter(lineSeparators.Replace(text), "\n")
+	end := closingFence(lines)
+	if end <= 0 {
+		return "", "", lines
+	}
+
+	newline := "\n"
+	if strings.HasSuffix(lines[0], "\r\n") {
+		newline = "\r\n"
+	}
+	return strings.Join(lines[1:end], ""), newline, lines[end+1:]
 }
 
 func closingFence(lines []string) int {
@@ -85,18 +102,20 @@ func isPythonSpace(r rune) bool {
 }
 
 func stampFields(fields, rel string) string {
-	mapping := vmFields(fields)
+	mapping := noteFields(fields)
 	title := sourceVM + ": " + strings.TrimSuffix(path.Base(rel), ".md")
 	mapping.Content = append(mapping.Content, scalar(titleKey), scalar(title), scalar(sourceKey), scalar(sourceVM))
 
-	data, err := yaml.Marshal(mapping)
-	if err != nil {
+	var data strings.Builder
+	encoder := yaml.NewEncoder(&data)
+	encoder.SetIndent(yamlIndent)
+	if encoder.Encode(mapping) != nil || encoder.Close() != nil {
 		return sourceKey + ": " + sourceVM + "\n"
 	}
-	return string(data)
+	return data.String()
 }
 
-func vmFields(fields string) *yaml.Node {
+func noteFields(fields string) *yaml.Node {
 	empty := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 
 	mapping, err := config.ParseFrontmatter(fields)
@@ -118,11 +137,6 @@ func vmFields(fields string) *yaml.Node {
 func plainYAML(node *yaml.Node, depth int) bool {
 	if depth > maxDepth || node.Kind == yaml.AliasNode || node.Anchor != "" || !safeTags[node.ShortTag()] {
 		return false
-	}
-
-	if node.Kind == yaml.ScalarNode {
-		node.Tag = "!!str"
-		node.Style = yaml.DoubleQuotedStyle
 	}
 
 	for i, child := range node.Content {

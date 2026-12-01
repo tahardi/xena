@@ -218,6 +218,10 @@ func stampedFor(name string) string {
 	return "---\ntitle: 'xena-vm: " + name + "'\nsource: xena-vm\n---\n" + marker + "\n"
 }
 
+func clipped(path string) string {
+	return path[:min(len(path), 256)]
+}
+
 func entry(tool, path, decision string) logs.GatewayEntry {
 	return logs.GatewayEntry{Tool: tool, Path: path, Decision: decision}
 }
@@ -364,6 +368,8 @@ func TestServer_Handle(t *testing.T) {
 		{name: "error - get traversal", path: "Projects/../Journal/x.md", decision: "refuse-traversal"},
 		{name: "error - get absolute", path: "/etc/passwd", decision: "refuse-absolute"},
 		{name: "error - get symlink", path: "Projects/link.md", decision: "refuse-symlink"},
+		{name: "error - get dot segment", path: "Projects/.hidden.md", decision: "refuse-scope"},
+		{name: "error - get oversize path", path: "Projects/" + strings.Repeat("a", 1024) + ".md", decision: "refuse-scope"},
 	}
 	for _, tt := range refusals {
 		t.Run(tt.name, func(t *testing.T) {
@@ -377,9 +383,136 @@ func TestServer_Handle(t *testing.T) {
 			require.True(t, result.IsError)
 			require.Equal(t, "refused: "+tt.decision, result.Content[0].Text)
 			require.Empty(t, h.notes.gets)
-			require.Equal(t, []logs.GatewayEntry{entry("get_note", tt.path, tt.decision)}, h.log.decisions())
+			require.Equal(t, []logs.GatewayEntry{entry("get_note", clipped(tt.path), tt.decision)}, h.log.decisions())
 		})
 	}
+
+	for _, tt := range refusals {
+		name := strings.Replace(tt.name, "error - get", "error - get raw", 1)
+		t.Run(name, func(t *testing.T) {
+			// given
+			h := newHarness(t)
+
+			// when
+			result := h.tool(t, "get_note", map[string]any{"path": tt.path, "raw": true})
+
+			// then
+			require.True(t, result.IsError)
+			require.Equal(t, "refused: "+tt.decision, result.Content[0].Text)
+			require.Empty(t, h.notes.gets)
+			require.Equal(t, []logs.GatewayEntry{entry("get_note", clipped(tt.path), tt.decision)}, h.log.decisions())
+		})
+	}
+
+	lessonBody := "# Lesson\n\n\n## Answer\n\n```go\n---\nx := 1\n```\n\n  indented  \n"
+	rawReads := []struct {
+		name     string
+		path     string
+		file     string
+		wantText string
+	}{
+		{
+			name:     "happy path - get raw strips frontmatter",
+			path:     "Learning/Security/command-injection.md",
+			file:     "---\nclass: command-injection\ncomfortable: true\n---\n" + lessonBody,
+			wantText: lessonBody,
+		},
+		{name: "happy path - get raw without frontmatter", path: "Projects/C.md", wantText: "old\n"},
+	}
+	for _, tt := range rawReads {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			h := newHarness(t)
+			if tt.file != "" {
+				full := filepath.Join(h.root, filepath.FromSlash(tt.path))
+				require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o700))
+				require.NoError(t, os.WriteFile(full, []byte(tt.file), 0o600))
+			}
+
+			// when
+			result := h.tool(t, "get_note", map[string]any{"path": tt.path, "raw": true})
+
+			// then
+			var body struct {
+				Path string `json:"path"`
+				Text string `json:"text"`
+			}
+			require.False(t, result.IsError)
+			require.NoError(t, json.Unmarshal([]byte(result.Content[0].Text), &body))
+			require.Equal(t, tt.path, body.Path)
+			require.Equal(t, tt.wantText, body.Text)
+			require.Empty(t, h.notes.gets)
+			require.Equal(t, []logs.GatewayEntry{entry("get_note", tt.path, "allow")}, h.log.decisions())
+		})
+	}
+
+	t.Run("happy path - get raw false uses the index", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		h.notes.note = vault.Note{Path: "Projects/A.md", Title: "A", Sections: []vault.Section{{Text: "old"}}}
+
+		// when
+		result := h.tool(t, "get_note", map[string]any{"path": "Projects/A.md", "raw": false})
+
+		// then
+		var note vault.Note
+		require.False(t, result.IsError)
+		require.NoError(t, json.Unmarshal([]byte(result.Content[0].Text), &note))
+		require.Equal(t, h.notes.note, note)
+		require.Equal(t, []string{"Projects/A.md"}, h.notes.gets)
+	})
+
+	t.Run("error - get raw too large", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		big := "---\ntitle: big\n---\n" + strings.Repeat("a", 32*1024+1)
+		require.NoError(t, os.WriteFile(filepath.Join(h.root, "Projects", "Big.md"), []byte(big), 0o600))
+
+		// when
+		result := h.tool(t, "get_note", map[string]any{"path": "Projects/Big.md", "raw": true})
+
+		// then
+		require.True(t, result.IsError)
+		require.Equal(t, "note is too large", result.Content[0].Text)
+		require.Equal(t, []logs.GatewayEntry{entry("get_note", "Projects/Big.md", "allow")}, h.log.decisions())
+	})
+
+	t.Run("error - get raw not found", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+
+		// when
+		result := h.tool(t, "get_note", map[string]any{"path": "Projects/Missing.md", "raw": true})
+
+		// then
+		require.True(t, result.IsError)
+		require.Equal(t, "note not found", result.Content[0].Text)
+		require.Equal(t, []logs.GatewayEntry{entry("get_note", "Projects/Missing.md", "allow")}, h.log.decisions())
+	})
+
+	t.Run("happy path - get raw then write keeps the note", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		rel := "Learning/Security/command-injection.md"
+		fields := "class: command-injection\ncomfortable: true\ngrades:\n  - score: 3\n"
+		full := filepath.Join(h.root, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o700))
+		require.NoError(t, os.WriteFile(full, []byte("---\n"+fields+"---\n"+lessonBody), 0o600))
+
+		read := h.tool(t, "get_note", map[string]any{"path": rel, "raw": true})
+		var body struct {
+			Text string `json:"text"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(read.Content[0].Text), &body))
+
+		// when
+		result := h.tool(t, "write_note", map[string]any{"path": rel, "content": body.Text, "mode": "overwrite"})
+
+		// then
+		want := "---\n" + fields + "title: 'xena-vm: command-injection'\nsource: xena-vm\n---\n" + marker + "\n" + lessonBody
+		require.False(t, result.IsError)
+		require.Equal(t, []writeCall{{rel: rel, content: want, mode: "overwrite"}}, h.notes.writes)
+	})
 
 	for _, tt := range refusals {
 		name := strings.Replace(tt.name, "error - get", "error - write", 1)
@@ -394,7 +527,7 @@ func TestServer_Handle(t *testing.T) {
 			require.True(t, result.IsError)
 			require.Equal(t, "refused: "+tt.decision, result.Content[0].Text)
 			require.Empty(t, h.notes.writes)
-			require.Equal(t, []logs.GatewayEntry{entry("write_note", tt.path, tt.decision)}, h.log.decisions())
+			require.Equal(t, []logs.GatewayEntry{entry("write_note", clipped(tt.path), tt.decision)}, h.log.decisions())
 		})
 	}
 
