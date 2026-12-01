@@ -6,7 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"strings"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -17,12 +17,14 @@ import (
 const (
 	tarHeaderSize = 512
 	oldFileCap    = 300 << 20
+	fillChunk     = 1 << 20
 )
 
 type tarEntry struct {
 	name     string
 	typeflag byte
 	body     string
+	fill     int64
 	linkname string
 }
 
@@ -40,17 +42,31 @@ func buildTar(t *testing.T, entries []tarEntry) *bytes.Buffer {
 
 		hdr := &tar.Header{Name: e.name, Typeflag: typeflag, Mode: 0o644, Linkname: e.linkname}
 		if typeflag == tar.TypeReg {
-			hdr.Size = int64(len(e.body))
+			hdr.Size = int64(len(e.body)) + e.fill
 		}
 		require.NoError(t, tw.WriteHeader(hdr))
 
 		_, err := tw.Write([]byte(e.body))
 		require.NoError(t, err)
+
+		writeFill(t, tw, e.fill)
 	}
 
 	require.NoError(t, tw.Close())
 
 	return &buf
+}
+
+func writeFill(t *testing.T, w io.Writer, n int64) {
+	t.Helper()
+
+	chunk := bytes.Repeat([]byte("-"), fillChunk)
+	for n > 0 {
+		k := min(n, int64(len(chunk)))
+		_, err := w.Write(chunk[:k])
+		require.NoError(t, err)
+		n -= k
+	}
 }
 
 func readTree(t *testing.T, dir string) map[string]string {
@@ -80,7 +96,6 @@ func readTree(t *testing.T, dir string) map[string]string {
 func TestExtract(t *testing.T) {
 	memoryFile := ".claude/projects/-home-dev-Documents-code/memory/MEMORY.md"
 	keptFile := "projects/-home-dev-Documents-code/memory/MEMORY.md"
-	bigDump := strings.Repeat("-", oldFileCap)
 
 	tests := []struct {
 		name      string
@@ -89,6 +104,7 @@ func TestExtract(t *testing.T) {
 		truncate  bool
 		wantN     int
 		wantFiles map[string]string
+		wantSizes map[string]int64
 		wantErr   error
 	}{
 		{
@@ -115,10 +131,10 @@ func TestExtract(t *testing.T) {
 		},
 		{
 			name:      "happy path - a dump at the old per-file cap",
-			entries:   []tarEntry{{name: ".claude-mem/claude-mem.sql", body: bigDump}},
+			entries:   []tarEntry{{name: ".claude-mem/claude-mem.sql", fill: oldFileCap}},
 			lim:       memory.DefaultLimits,
 			wantN:     1,
-			wantFiles: map[string]string{"claude-mem/claude-mem.sql": bigDump},
+			wantSizes: map[string]int64{"claude-mem/claude-mem.sql": oldFileCap},
 		},
 		{
 			name: "happy path - skips others",
@@ -241,6 +257,17 @@ func TestExtract(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Equal(t, tt.wantN, n)
+
+			if tt.wantSizes != nil {
+				for name, size := range tt.wantSizes {
+					info, err := os.Stat(filepath.Join(dst, name))
+					require.NoError(t, err)
+					require.Equal(t, size, info.Size())
+				}
+
+				return
+			}
+
 			require.Equal(t, tt.wantFiles, readTree(t, dst))
 		})
 	}

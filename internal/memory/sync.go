@@ -178,7 +178,10 @@ func (s *Sync) checkMissingDump(rel string, force bool) error {
 		return err
 	}
 
-	return fmt.Errorf("%w; the vm agent is older than this build, run xena vm build", ErrMissingDump)
+	return fmt.Errorf(
+		"%w; if the vm agent is older than this build run xena vm build, or xena memory sync --force to accept it",
+		ErrMissingDump,
+	)
 }
 
 func (s *Sync) checkNotEmpty(files int, force bool) error {

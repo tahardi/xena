@@ -97,12 +97,15 @@ const (
 	tornDump = "PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\nCREATE TABLE notes(body TEXT);\n" +
 		"INSERT INTO notes VALUES('token " + syncSecret + "');\nROLLBACK; -- due to errors\n"
 	tablelessDump = "PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\nCOMMIT;\n"
+	headWindow    = 4096
 )
 
 var (
 	redactedDump = strings.ReplaceAll(wholeDump, syncSecret, "[REDACTED:github-pat]")
 	notesOnly    = []tarEntry{{name: memoryPath, body: "remember this"}}
 	fullExport   = withDump(wholeDump)
+	lateSchema   = "PRAGMA foreign_keys=OFF;\n-- " + strings.Repeat("x", headWindow) + "\n" +
+		"CREATE TABLE notes(body TEXT);\nCOMMIT;\n"
 )
 
 func withDump(body string) []tarEntry {
@@ -257,6 +260,22 @@ func TestSync_Pull(t *testing.T) {
 			existingDump:  true,
 			wantErr:       memory.ErrMissingDump,
 			wantErrPrefix: "checking claude-mem dump: missing claude-mem dump",
+		},
+		{
+			name:          "error - schema only past the head window",
+			export:        withDump(lateSchema),
+			existing:      true,
+			wantErr:       memory.ErrTornDatabase,
+			wantErrPrefix: "checking claude-mem dump: incomplete claude-mem dump",
+		},
+		{
+			name:     "happy path - dump missing with notes but no dump in place",
+			export:   notesOnly,
+			existing: true,
+			want:     memory.Result{Time: now, Files: 1},
+			wantFiles: map[string]string{
+				"projects/p/memory/MEMORY.md": "remember this",
+			},
 		},
 		{
 			name:      "happy path - dump missing with no copy yet",

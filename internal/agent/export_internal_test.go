@@ -146,6 +146,7 @@ func TestAgent_exportMemory(t *testing.T) {
 		wantMembers []string
 		notMembers  []string
 		wantDump    bool
+		wantBody    string
 		wantErr     bool
 	}{
 		{
@@ -196,6 +197,17 @@ func TestAgent_exportMemory(t *testing.T) {
 			wantMembers: []string{dumpName},
 			notMembers:  []string{dbName, dbName + "-wal", dbName + "-shm"},
 			wantDump:    true,
+		},
+		{
+			name: "happy path - empty database dumps with no tables",
+			setup: func(t *testing.T, home string) {
+				t.Helper()
+				db := filepath.Join(home, dbName)
+				require.NoError(t, os.MkdirAll(filepath.Dir(db), 0o700))
+				runSqlite(t, db, "PRAGMA journal_mode=WAL")
+			},
+			wantMembers: []string{dumpName},
+			wantBody:    "PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\nCOMMIT;\n",
 		},
 		{
 			name: "error - database is not a database",
@@ -286,6 +298,10 @@ func TestAgent_exportMemory(t *testing.T) {
 
 			if tt.wantDump {
 				requireDump(t, bodies[dumpName])
+			}
+
+			if tt.wantBody != "" {
+				require.Equal(t, tt.wantBody, string(bodies[dumpName]))
 			}
 
 			if tt.wantMembers == nil && tt.notMembers == nil {
