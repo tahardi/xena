@@ -465,6 +465,7 @@ write_trace_marker() {
 	if [[ -n "$trace_mode" ]]; then
 		printf '%s %s\n' "$trace_commit" "$trace_mode" >"$build_dir/trace-mode"
 		install_file 0644 "$build_dir/trace-mode" "$trace_marker"
+		check_vm_stopped
 	fi
 }
 

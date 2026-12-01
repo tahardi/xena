@@ -60,17 +60,21 @@ for sub in ${FAKE_VIRSH_FAIL:-}; do
 		exit 1
 	fi
 done
+state=${FAKE_VM_STATE:-}
+if [[ -n "${FAKE_VM_STATE_AFTER_BUILD:-}" ]] && grep -q '^go build' "$FAKE_LOG"; then
+	state=$FAKE_VM_STATE_AFTER_BUILD
+fi
 case " $* " in
 *" list "*)
-	if [[ -n "${FAKE_VM_STATE:-}" ]]; then
+	if [[ -n "$state" ]]; then
 		echo xena-dev
 	fi
 	;;
 *" domstate "*)
-	if [[ -z "${FAKE_VM_STATE:-}" ]]; then
+	if [[ -z "$state" ]]; then
 		exit 1
 	fi
-	echo "$FAKE_VM_STATE"
+	echo "$state"
 	;;
 *" net-list "*)
 	printf '%s\n' "${FAKE_NETS:-}"
@@ -870,6 +874,18 @@ test_trace_writes_marker_before_lifting_confinement() {
 	assert_file "$root/var/lib/xena/trace-mode"
 }
 
+test_trace_refuses_vm_started_during_build() {
+	local err
+
+	if err=$(FAKE_VM_STATE_AFTER_BUILD=running run_trace trace 2>&1 >/dev/null); then
+		fail "trace succeeded, want refusal"
+	fi
+
+	[[ "$err" == *"refusing trace: vm xena-dev is running, stop it first"* ]] || fail "stderr '$err' has no refusal"
+	assert_file "$root/var/lib/xena/trace-mode"
+	assert_no_log_match '^apparmor_parser'
+}
+
 test_install_keeps_marker_when_units_fail() {
 	run_trace trace >/dev/null
 
@@ -1519,6 +1535,7 @@ tests=(
 	test_trace_writes_marker
 	test_trace_writes_marker_before_lifting_confinement
 	test_install_keeps_marker_when_units_fail
+	test_trace_refuses_vm_started_during_build
 	test_trace_prints_start_time
 	test_trace_announces_token_touch_before_restarting
 	test_trace_end_keeps_trace_state_when_reinstall_fails
