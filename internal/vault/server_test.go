@@ -139,7 +139,9 @@ func newHarness(t *testing.T) *harness {
 	files := map[string]string{
 		"Projects/A.md": "---\ntitle: a\n---\nold",
 		"Projects/C.md": "old\n",
-		"Journal/x.md":  "private",
+		"Learning/Security/xss.md": "---\nclass: xss\ncomfortable: true\ngrades:\n  - score: 3\n---\n" +
+			marker + "\nold",
+		"Journal/x.md": "private",
 	}
 	for rel, body := range files {
 		full := filepath.Join(root, filepath.FromSlash(rel))
@@ -418,6 +420,42 @@ func TestServer_Handle(t *testing.T) {
 			wantText: lessonBody,
 		},
 		{name: "happy path - get raw without frontmatter", path: "Projects/C.md", wantText: "old\n"},
+		{
+			name:     "happy path - get raw keeps odd line breaks",
+			path:     "Projects/Odd.md",
+			file:     "a\rb\u2028c\fd\n",
+			wantText: "a\rb\u2028c\fd\n",
+		},
+		{
+			name:     "happy path - get raw keeps odd line breaks after frontmatter",
+			path:     "Projects/Odd.md",
+			file:     "---\nkind: x\n---\na\rb\u2028c\r\nd",
+			wantText: "a\rb\u2028c\r\nd",
+		},
+		{
+			name:     "happy path - get raw crlf frontmatter",
+			path:     "Projects/Crlf.md",
+			file:     "---\r\nkind: x\r\n---\r\na\r\nb\r\n",
+			wantText: "a\r\nb\r\n",
+		},
+		{
+			name:     "happy path - get raw dots close frontmatter",
+			path:     "Projects/Dots.md",
+			file:     "---\nkind: x\n...\n# Plan\n---\n",
+			wantText: "# Plan\n---\n",
+		},
+		{
+			name:     "happy path - get raw unclosed frontmatter kept",
+			path:     "Projects/Open.md",
+			file:     "---\nkind: x\nbody",
+			wantText: "---\nkind: x\nbody",
+		},
+		{
+			name:     "happy path - get raw at size cap",
+			path:     "Projects/Cap.md",
+			file:     strings.Repeat("a", 32*1024),
+			wantText: strings.Repeat("a", 32*1024),
+		},
 	}
 	for _, tt := range rawReads {
 		t.Run(tt.name, func(t *testing.T) {
@@ -465,7 +503,7 @@ func TestServer_Handle(t *testing.T) {
 	t.Run("error - get raw too large", func(t *testing.T) {
 		// given
 		h := newHarness(t)
-		big := "---\ntitle: big\n---\n" + strings.Repeat("a", 32*1024+1)
+		big := strings.Repeat("a", 32*1024+1)
 		require.NoError(t, os.WriteFile(filepath.Join(h.root, "Projects", "Big.md"), []byte(big), 0o600))
 
 		// when
@@ -650,6 +688,16 @@ func TestServer_Handle(t *testing.T) {
 			name: "happy path - write append after newline",
 			args: map[string]any{"path": "Projects/C.md", "content": "new", "mode": "append"},
 			want: writeCall{rel: "Projects/C.md", content: stampedFor("C") + "old\nnew", mode: "overwrite"},
+		},
+		{
+			name: "happy path - write append lesson keeps typed frontmatter",
+			args: map[string]any{"path": "Learning/Security/xss.md", "content": "new", "mode": "append"},
+			want: writeCall{
+				rel: "Learning/Security/xss.md",
+				content: "---\nclass: xss\ncomfortable: true\ngrades:\n  - score: 3\n" +
+					"title: 'xena-vm: xss'\nsource: xena-vm\n---\n" + marker + "\nold\nnew",
+				mode: "overwrite",
+			},
 		},
 		{
 			name: "happy path - write append missing",

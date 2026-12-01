@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -261,17 +262,26 @@ func (s *Server) getNote(ctx context.Context, raw json.RawMessage) toolResult {
 }
 
 func (s *Server) noteBody(rel string) toolResult {
-	data, err := os.ReadFile(filepath.Join(s.Policy.Root(), filepath.FromSlash(rel)))
-	switch {
-	case errors.Is(err, os.ErrNotExist):
+	file, err := os.Open(filepath.Join(s.Policy.Root(), filepath.FromSlash(rel)))
+	if errors.Is(err, os.ErrNotExist) {
 		return textResult("note not found", true)
+	}
+
+	if err != nil {
+		s.Logger.Warn("opening note body", "error", err)
+		return textResult("reading note failed", true)
+	}
+	defer file.Close()
+
+	data, err := io.ReadAll(io.LimitReader(file, maxBodyBytes+1))
+	switch {
 	case err != nil:
 		s.Logger.Warn("reading note body", "error", err)
 		return textResult("reading note failed", true)
 	case len(data) > maxBodyBytes:
 		return textResult("note is too large", true)
 	}
-	return jsonResult(map[string]string{"path": rel, "text": StripFrontmatter(string(data))})
+	return jsonResult(map[string]string{"path": rel, "text": stripFrontmatter(string(data))})
 }
 
 func (s *Server) writeNote(ctx context.Context, raw json.RawMessage) toolResult {

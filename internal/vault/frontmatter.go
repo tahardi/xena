@@ -4,6 +4,7 @@ import (
 	"path"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
@@ -61,9 +62,30 @@ func WithSource(content, existing, rel string) string {
 	return strings.Join(out, "")
 }
 
-func StripFrontmatter(text string) string {
-	_, _, body := splitFrontmatter(text)
-	return strings.Join(body, "")
+func stripFrontmatter(text string) string {
+	lines := rawLines(text)
+	end := closingFence(lines)
+	if end <= 0 {
+		return text
+	}
+	return strings.Join(lines[end+1:], "")
+}
+
+func rawLines(text string) []string {
+	var lines []string
+	start := 0
+	for i, r := range text {
+		if r == '\r' && strings.HasPrefix(text[i+1:], "\n") {
+			continue
+		}
+
+		if lineSeparators.Replace(string(r)) == "\n" {
+			end := i + utf8.RuneLen(r)
+			lines = append(lines, text[start:end])
+			start = end
+		}
+	}
+	return append(lines, text[start:])
 }
 
 func splitFrontmatter(text string) (string, string, []string) {

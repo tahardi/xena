@@ -101,7 +101,12 @@ func TestWithSource(t *testing.T) {
 			in:       "b",
 			want:     "---\nkind: x\n" + stamped + "b",
 		},
-		{name: "keeps one existing source", existing: "---\nsource: a\nsource: b\n---\n", in: "b", want: "---\n" + stamped + "b"},
+		{
+			name:     "keeps one existing source",
+			existing: "---\nsource: a\nsource: b\n---\n",
+			in:       "b",
+			want:     "---\n" + stamped + "b",
+		},
 		{name: "quoted existing key", existing: "---\n\"source\": desktop\n---\n", in: "b", want: "---\n" + stamped + "b"},
 		{name: "space before colon", existing: "---\nsource : desktop\n---\n", in: "b", want: "---\n" + stamped + "b"},
 		{name: "similar key kept", existing: "---\nsources: a\n---\n", in: "b", want: "---\nsources: a\n" + stamped + "b"},
