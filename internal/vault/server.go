@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -262,7 +261,7 @@ func (s *Server) getNote(ctx context.Context, raw json.RawMessage) toolResult {
 }
 
 func (s *Server) noteBody(rel string) toolResult {
-	file, err := os.Open(filepath.Join(s.Policy.Root(), filepath.FromSlash(rel)))
+	file, err := openNote(s.Policy.Root(), rel)
 	if errors.Is(err, os.ErrNotExist) {
 		return textResult("note not found", true)
 	}
@@ -317,7 +316,7 @@ func (s *Server) writeNote(ctx context.Context, raw json.RawMessage) toolResult 
 		s.Logger.Warn("snapshotting note", "path", rel, "error", err)
 	}
 
-	existing, err := os.ReadFile(filepath.Join(s.Policy.Root(), filepath.FromSlash(rel)))
+	existing, err := readNote(s.Policy.Root(), rel)
 	missing := errors.Is(err, os.ErrNotExist)
 	if err != nil && !missing {
 		s.Logger.Warn("reading note for write", "error", err)
