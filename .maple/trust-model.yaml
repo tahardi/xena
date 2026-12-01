@@ -202,7 +202,7 @@ boundaries:
   - id: vm-to-vault
     between: [vm-session, vault-gateway]
     crosses: MCP calls over the forwarded socket
-    checks: Path policy, a mode 0600 socket with a same-user peer check, a 64 KB message cap, a 10-per-second rate limit, a log of every call, and the gateway AppArmor profile limiting vault note writes to Projects, Learning/Security, and Ideas.md
+    checks: Path policy, a mode 0600 socket with a same-user peer check, a 64 KB message cap, a 10-per-second rate limit, a 1 MB cap on the resulting note, a 50 MB daily write budget kept outside the vault, a log of every call, and the gateway AppArmor profile limiting vault note writes to Projects, Learning/Security, and Ideas.md
   - id: pr-to-ci
     between: [ci]
     crosses: PR code running in Actions

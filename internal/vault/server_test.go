@@ -477,6 +477,30 @@ func TestServer_Handle(t *testing.T) {
 		require.True(t, result.IsError)
 		require.Equal(t, "anchorhold failed", result.Content[0].Text)
 		require.Equal(t, []logs.GatewayEntry{entry("write_note", "Projects/New.md", "allow")}, h.log.decisions())
+
+		got, err := os.ReadFile(h.budget)
+		require.NoError(t, err)
+
+		want := `{"day":"2026-11-17","bytes":` + strconv.Itoa(len(h.notes.writes[0].content)) + `}`
+		require.JSONEq(t, want, string(got))
+	})
+
+	t.Run("error - append to an unreadable note", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		note := filepath.Join(h.root, "Projects", "A.md")
+		require.NoError(t, os.Chmod(note, 0o000))
+		t.Cleanup(func() { _ = os.Chmod(note, 0o600) })
+
+		// when
+		result := h.tool(t, "write_note", map[string]any{"path": "Projects/A.md", "content": "x", "mode": "append"})
+
+		// then
+		require.True(t, result.IsError)
+		require.Equal(t, "anchorhold failed", result.Content[0].Text)
+		require.Empty(t, h.notes.writes)
+		require.Equal(t, []logs.GatewayEntry{entry("write_note", "Projects/A.md", "allow")}, h.log.decisions())
+		require.NoFileExists(t, h.budget)
 	})
 
 	searchLimits := []struct {

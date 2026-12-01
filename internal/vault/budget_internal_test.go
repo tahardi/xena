@@ -141,4 +141,33 @@ func TestBudget_Charge(t *testing.T) {
 		// then
 		require.ErrorContains(t, err, "recording the daily write budget")
 	})
+
+	t.Run("error - budget folder cannot be made", func(t *testing.T) {
+		// given
+		dir := t.TempDir()
+		require.NoError(t, os.Chmod(dir, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+		budget := &Budget{Path: filepath.Join(dir, "state", "vault-budget.json"), Limit: testLimit}
+
+		// when
+		err := budget.Charge(1, now)
+
+		// then
+		require.ErrorContains(t, err, "creating the budget folder")
+	})
+
+	t.Run("error - budget file cannot be read", func(t *testing.T) {
+		// given
+		path := filepath.Join(t.TempDir(), "vault-budget.json")
+		require.NoError(t, os.Mkdir(path, 0o700))
+
+		budget := &Budget{Path: path, Limit: testLimit}
+
+		// when
+		err := budget.Charge(1, now)
+
+		// then
+		require.ErrorContains(t, err, "reading the daily write budget")
+	})
 }
