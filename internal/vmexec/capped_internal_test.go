@@ -2,6 +2,7 @@ package vmexec
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -58,16 +59,17 @@ func TestCappedWriter_Write(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
-			var buf bytes.Buffer
-			capped := &cappedWriter{w: &buf, left: tt.limit}
+			capped := &cappedWriter{left: tt.limit}
 
 			for i, size := range tt.writes {
 				// when
-				n, err := capped.Write(bytes.Repeat([]byte("x"), size))
+				p := bytes.Repeat([]byte("x"), size)
+				n, err := capped.Write(p)
+				clear(p)
 
 				// then
 				require.Equal(t, tt.wantN[i], n)
-				require.LessOrEqual(t, int64(buf.Len()), tt.limit)
+				require.LessOrEqual(t, int64(len(capped.Bytes())), tt.limit)
 
 				if i+1 == tt.wantErrAt {
 					require.ErrorIs(t, err, ErrReplyTooLarge)
@@ -77,7 +79,7 @@ func TestCappedWriter_Write(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			require.Equal(t, tt.wantStored, buf.Len())
+			require.Equal(t, strings.Repeat("x", tt.wantStored), string(capped.Bytes()))
 			require.Equal(t, tt.wantErrAt != 0, capped.exceeded)
 		})
 	}

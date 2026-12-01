@@ -1,7 +1,6 @@
 package vmexec
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -60,8 +59,7 @@ func (s *SSH) Run(ctx context.Context, verb string, args []string, stdin io.Read
 }
 
 func runCommand(ctx context.Context, stdin io.Reader, limit int64, name string, args ...string) ([]byte, error) {
-	var buf bytes.Buffer
-	capped := &cappedWriter{w: &buf, left: limit}
+	capped := &cappedWriter{left: limit}
 
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdin = stdin
@@ -77,5 +75,5 @@ func runCommand(ctx context.Context, stdin io.Reader, limit int64, name string, 
 		return nil, err
 	}
 
-	return buf.Bytes(), nil
+	return capped.Bytes(), nil
 }

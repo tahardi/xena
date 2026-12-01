@@ -190,6 +190,7 @@ func TestRunCommand(t *testing.T) {
 		require.Empty(t, exitErr.Stderr)
 		require.NotContains(t, err.Error(), "leaked-detail")
 	})
+
 	t.Run("happy path - reply under the limit", func(t *testing.T) {
 		// given
 		script := "printf 0123456789abcdef"
@@ -204,7 +205,7 @@ func TestRunCommand(t *testing.T) {
 
 	t.Run("error - reply over the limit", func(t *testing.T) {
 		// given
-		script := "head -c 1048576 /dev/zero"
+		script := "cat /dev/zero"
 		ctx, cancel := context.WithTimeout(context.Background(), testReplyTimeout)
 		defer cancel()
 

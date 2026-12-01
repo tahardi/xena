@@ -1,8 +1,8 @@
 package vmexec
 
 import (
+	"bytes"
 	"errors"
-	"io"
 )
 
 const (
@@ -14,7 +14,7 @@ const (
 var ErrReplyTooLarge = errors.New("vm reply too large")
 
 type cappedWriter struct {
-	w        io.Writer
+	chunks   [][]byte
 	left     int64
 	exceeded bool
 }
@@ -25,8 +25,12 @@ func (c *cappedWriter) Write(p []byte) (int, error) {
 		return 0, ErrReplyTooLarge
 	}
 
-	n, err := c.w.Write(p)
-	c.left -= int64(n)
+	c.chunks = append(c.chunks, bytes.Clone(p))
+	c.left -= int64(len(p))
 
-	return n, err
+	return len(p), nil
+}
+
+func (c *cappedWriter) Bytes() []byte {
+	return bytes.Join(c.chunks, nil)
 }
