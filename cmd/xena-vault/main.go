@@ -90,6 +90,7 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 		Notes:     notes,
 		Log:       &logs.Writer{Dir: config.GatewayLogDir(), Name: "vault"},
 		Limit:     vault.NewBucket(rate, burst, time.Now),
+		LogLimit:  vault.NewBucket(rate, burst, time.Now),
 		Now:       time.Now,
 		Version:   version,
 		Logger:    logger,

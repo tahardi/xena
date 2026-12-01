@@ -56,6 +56,7 @@ type Server struct {
 	Notes     Notes
 	Log       recordWriter
 	Limit     *Bucket
+	LogLimit  *Bucket
 	Now       func() time.Time
 	Version   string
 	Logger    *slog.Logger
@@ -108,7 +109,7 @@ func (s *Server) Handle(ctx context.Context, conn net.Conn) {
 	}
 
 	if errors.Is(scanner.Err(), bufio.ErrTooLong) {
-		s.log("", "", logs.DecisionRefuseSize)
+		s.logFlood("", "", logs.DecisionRefuseSize)
 		_ = s.reply(conn, errorReply(nil, codeInvalidRequest, "message too large"))
 	}
 }
@@ -129,7 +130,7 @@ func (s *Server) dispatch(ctx context.Context, line []byte) *response {
 	case req.Method == "tools/call":
 		reply = resultReply(req.ID, s.callTool(ctx, req.Params))
 	case !s.Limit.Allow():
-		s.log("", "", logs.DecisionRefuseRate)
+		s.logFlood("", "", logs.DecisionRefuseRate)
 		reply = errorReply(req.ID, codeRateLimited, "rate limited")
 	case req.Method == "initialize":
 		reply = resultReply(req.ID, s.initialize(req.Params))
@@ -175,7 +176,8 @@ func (s *Server) callTool(ctx context.Context, params json.RawMessage) toolResul
 	_ = json.Unmarshal(call.Arguments, &target)
 
 	if !s.Limit.Allow() {
-		return s.refuse(call.Name, target.Path, logs.DecisionRefuseRate)
+		s.logFlood(call.Name, target.Path, logs.DecisionRefuseRate)
+		return textResult("refused: "+logs.DecisionRefuseRate, true)
 	}
 
 	if callErr != nil {
@@ -324,6 +326,14 @@ func (s *Server) writeNote(ctx context.Context, raw json.RawMessage) toolResult 
 func (s *Server) refuse(tool, rel, decision string) toolResult {
 	s.log(tool, rel, decision)
 	return textResult("refused: "+decision, true)
+}
+
+func (s *Server) logFlood(tool, rel, decision string) {
+	if s.LogLimit != nil && !s.LogLimit.Allow() {
+		return
+	}
+
+	s.log(tool, rel, decision)
 }
 
 func (s *Server) log(tool, rel, decision string) {

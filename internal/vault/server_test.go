@@ -132,6 +132,7 @@ type harness struct {
 	logged    *bytes.Buffer
 	notes     *fakeNotes
 	log       *fakeLog
+	server    *vault.Server
 	client    net.Conn
 	reader    *bufio.Reader
 }
@@ -169,6 +170,7 @@ func newHarness(t *testing.T) *harness {
 		Notes:     h.notes,
 		Log:       h.log,
 		Limit:     vault.NewBucket(10, 10, clock),
+		LogLimit:  vault.NewBucket(10, 10, clock),
 		Now:       clock,
 		Version:   "v-test",
 		Logger:    slog.New(slog.NewTextHandler(h.logged, nil)),
@@ -179,6 +181,8 @@ func newHarness(t *testing.T) *harness {
 	serverConn, client := net.Pipe()
 	t.Cleanup(func() { client.Close() })
 	go server.Handle(t.Context(), serverConn)
+
+	h.server = server
 
 	h.client = client
 	h.reader = bufio.NewReader(client)
@@ -826,6 +830,31 @@ func TestServer_Handle(t *testing.T) {
 		require.Error(t, err)
 	})
 
+	t.Run("error - oversize flood logs only up to the cap", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		line := strings.Repeat("a", vault.MaxMessage+1) + "\n"
+
+		// when
+		for range 15 {
+			serverConn, client := net.Pipe()
+			go h.server.Handle(t.Context(), serverConn)
+			go func() { _, _ = client.Write([]byte(line)) }()
+
+			reply, err := bufio.NewReader(client).ReadBytes('\n')
+			require.NoError(t, err)
+			require.Contains(t, string(reply), "message too large")
+			client.Close()
+		}
+
+		// then
+		want := make([]logs.GatewayEntry, 0, 10)
+		for range 10 {
+			want = append(want, entry("", "", "refuse-size"))
+		}
+		require.Equal(t, want, h.log.decisions())
+	})
+
 	t.Run("happy path - message at size cap", func(t *testing.T) {
 		// given
 		h := newHarness(t)
@@ -879,6 +908,31 @@ func TestServer_Handle(t *testing.T) {
 			want = append(want, entry("get_note", "Projects/A.md", "allow"))
 		}
 		want = append(want, entry("get_note", "Projects/A.md", "refuse-rate"))
+		require.Equal(t, want, h.log.decisions())
+	})
+
+	t.Run("error - rate flood logs only up to the cap", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		for range 10 {
+			require.False(t, h.tool(t, "get_note", map[string]any{"path": "Projects/A.md"}).IsError)
+		}
+
+		// when
+		for range 15 {
+			result := h.tool(t, "get_note", map[string]any{"path": "Projects/A.md"})
+			require.Equal(t, "refused: refuse-rate", result.Content[0].Text)
+			require.Equal(t, -32000, h.call(t, 2, "ping", map[string]any{}).Error.Code)
+		}
+
+		// then
+		want := make([]logs.GatewayEntry, 0, 20)
+		for range 10 {
+			want = append(want, entry("get_note", "Projects/A.md", "allow"))
+		}
+		for range 5 {
+			want = append(want, entry("get_note", "Projects/A.md", "refuse-rate"), entry("", "", "refuse-rate"))
+		}
 		require.Equal(t, want, h.log.decisions())
 	})
 
