@@ -44,6 +44,11 @@ func TestRun(t *testing.T) {
 	}{
 		{name: "happy path - help", args: []string{"-h"}, wantOut: "-snapshots"},
 		{name: "happy path - snapshots flag", args: []string{"-snapshots", t.TempDir(), "-h"}},
+		{name: "happy path - help names the budget flags", args: []string{"-h"}, wantOut: "-daily-bytes"},
+		{
+			name: "happy path - budget flags",
+			args: []string{"-budget", filepath.Join(t.TempDir(), "vault-budget.json"), "-daily-bytes", "1024", "-h"},
+		},
 		{name: "error - unknown flag", args: []string{"-bogus"}, wantErr: "parsing flags"},
 		{
 			name:    "error - anchorhold fails",

@@ -27,6 +27,7 @@ const (
 	rate         = 10
 	burst        = 10
 	slots        = 2
+	dailyBytes   = 50 * 1024 * 1024
 )
 
 var (
@@ -53,6 +54,12 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 	bin := flags.String("anchorhold", "anchorhold", "anchorhold binary to run")
 	socket := flags.String("socket", filepath.Join(config.StateDir(), "vault.sock"), "path of the gateway socket")
 	snapshots := flags.String("snapshots", config.SnapshotDir(), "folder where note snapshots are kept")
+	budget := flags.String(
+		"budget",
+		filepath.Join(config.StateDir(), "vault-budget.json"),
+		"file holding the day's VM write total",
+	)
+	limit := flags.Int64("daily-bytes", dailyBytes, "bytes the VM may write per local day, 0 for no limit")
 	err := flags.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
 		return nil
@@ -83,10 +90,12 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 		Notes:     notes,
 		Log:       &logs.Writer{Dir: config.GatewayLogDir(), Name: "vault"},
 		Limit:     vault.NewBucket(rate, burst, time.Now),
+		LogLimit:  vault.NewBucket(rate, burst, time.Now),
 		Now:       time.Now,
 		Version:   version,
 		Logger:    logger,
 		Snapshots: *snapshots,
+		Budget:    vault.Budget{Path: *budget, Limit: *limit},
 	}
 
 	logger.Info("serving vault gateway", "socket", *socket)

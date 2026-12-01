@@ -23,6 +23,8 @@ const (
 	DecisionRefuseAbsolute  = "refuse-absolute"
 	DecisionRefuseSize      = "refuse-size"
 	DecisionRefuseRate      = "refuse-rate"
+	DecisionRefuseNoteSize  = "refuse-note-size"
+	DecisionRefuseBudget    = "refuse-budget"
 )
 
 const (
