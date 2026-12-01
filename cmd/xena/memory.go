@@ -93,7 +93,7 @@ func runMemoryWith(ctx context.Context, args []string, deps memoryDeps) error {
 func memorySync(ctx context.Context, args []string, deps memoryDeps) error {
 	flags := flag.NewFlagSet("memory sync", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	force := flags.Bool("force", false, "replace the desktop copy even when the export is empty")
+	force := flags.Bool("force", false, "replace the desktop copy even when the export is empty or has no claude-mem dump")
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("parsing memory sync flags: %w", err)
 	}
