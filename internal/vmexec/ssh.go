@@ -15,7 +15,7 @@ var validWord = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 var _ Runner = (*SSH)(nil)
 
-type execFunc func(ctx context.Context, stdin io.Reader, name string, args ...string) ([]byte, error)
+type execFunc func(ctx context.Context, stdin io.Reader, limit int64, name string, args ...string) ([]byte, error)
 
 type SSH struct {
 	key        string
@@ -50,7 +50,7 @@ func (s *SSH) Run(ctx context.Context, verb string, args []string, stdin io.Read
 		verb,
 	}, args...)
 
-	out, err := s.run(ctx, stdin, "ssh", argv...)
+	out, err := s.run(ctx, stdin, maxReplyBytes, "ssh", argv...)
 	if err != nil {
 		return nil, fmt.Errorf("running %s in vm: %w", verb, err)
 	}
@@ -58,10 +58,22 @@ func (s *SSH) Run(ctx context.Context, verb string, args []string, stdin io.Read
 	return out, nil
 }
 
-func runCommand(ctx context.Context, stdin io.Reader, name string, args ...string) ([]byte, error) {
+func runCommand(ctx context.Context, stdin io.Reader, limit int64, name string, args ...string) ([]byte, error) {
+	capped := &cappedWriter{left: limit}
+
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdin = stdin
+	cmd.Stdout = capped
 	cmd.Stderr = io.Discard
 
-	return cmd.Output()
+	err := cmd.Run()
+	if capped.exceeded {
+		return nil, ErrReplyTooLarge
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return capped.Bytes(), nil
 }
