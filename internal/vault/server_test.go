@@ -515,6 +515,21 @@ func TestServer_Handle(t *testing.T) {
 		require.Equal(t, []logs.GatewayEntry{entry("get_note", "Projects/Big.md", "allow")}, h.log.decisions())
 	})
 
+	t.Run("error - get raw unreadable", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		require.NoError(t, os.WriteFile(filepath.Join(h.root, "Projects", "Locked.md"), []byte("secret"), 0o000))
+
+		// when
+		result := h.tool(t, "get_note", map[string]any{"path": "Projects/Locked.md", "raw": true})
+
+		// then
+		require.True(t, result.IsError)
+		require.Equal(t, "reading note failed", result.Content[0].Text)
+		require.Empty(t, h.notes.gets)
+		require.Equal(t, []logs.GatewayEntry{entry("get_note", "Projects/Locked.md", "allow")}, h.log.decisions())
+	})
+
 	t.Run("error - get raw not found", func(t *testing.T) {
 		// given
 		h := newHarness(t)
