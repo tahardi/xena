@@ -27,11 +27,32 @@ type memoryFakeRunner struct {
 	out   map[string][]byte
 	err   map[string]error
 	verbs []string
+	stdin map[string]io.Reader
 }
 
-func (r *memoryFakeRunner) Run(_ context.Context, verb string, _ []string, _ io.Reader) ([]byte, error) {
+func (r *memoryFakeRunner) Run(_ context.Context, verb string, _ []string, stdin io.Reader) ([]byte, error) {
 	r.verbs = append(r.verbs, verb)
+	r.stdin[verb] = stdin
+
 	return r.out[verb], r.err[verb]
+}
+
+func importedBody(t *testing.T, stdin io.Reader) string {
+	t.Helper()
+
+	require.NotNil(t, stdin)
+	tr := tar.NewReader(stdin)
+
+	_, err := tr.Next()
+	require.NoError(t, err)
+
+	data, err := io.ReadAll(tr)
+	require.NoError(t, err)
+
+	_, err = tr.Next()
+	require.ErrorIs(t, err, io.EOF)
+
+	return string(data)
 }
 
 func memoryExport(t *testing.T) []byte {
@@ -73,6 +94,7 @@ func TestRunMemoryWith(t *testing.T) {
 		diffOut       string
 		wantOut       *regexp.Regexp
 		wantVerbs     []string
+		wantBody      string
 		wantErr       error
 		wantErrPrefix string
 	}{
@@ -141,11 +163,32 @@ func TestRunMemoryWith(t *testing.T) {
 			wantOut: regexp.MustCompile(`^a\\u202eb\\u200bc\ndigest: [0-9a-f]{64}\n$`),
 		},
 		{
-			name:      "happy path - restore reviewed copy",
-			args:      func(*testing.T, string) []string { return []string{"restore", "--reviewed"} },
-			seed:      []string{"reviewed"},
-			wantOut:   regexp.MustCompile(`^restored memory into the vm\n$`),
+			name:      "happy path - restore defaults to the reviewed copy",
+			args:      func(*testing.T, string) []string { return []string{"restore"} },
+			seed:      []string{"current", "reviewed"},
+			wantOut:   regexp.MustCompile(`^restored the reviewed memory copy into the vm\n$`),
 			wantVerbs: []string{"memory-import"},
+			wantBody:  "reviewed",
+		},
+		{
+			name:      "happy path - restore loads the latest copy with --latest",
+			args:      func(*testing.T, string) []string { return []string{"restore", "--latest"} },
+			seed:      []string{"current", "reviewed"},
+			wantOut:   regexp.MustCompile(`^restored the latest memory copy into the vm\n$`),
+			wantVerbs: []string{"memory-import"},
+			wantBody:  "current",
+		},
+		{
+			name:    "error - restore refuses when there is no reviewed copy",
+			args:    func(*testing.T, string) []string { return []string{"restore"} },
+			seed:    []string{"current"},
+			wantErr: memory.ErrNoMemoryCopy,
+		},
+		{
+			name:          "error - restore rejects the old reviewed flag",
+			args:          func(*testing.T, string) []string { return []string{"restore", "--reviewed"} },
+			seed:          []string{"current", "reviewed"},
+			wantErrPrefix: "parsing memory restore flags",
 		},
 		{
 			name:          "error - bad restore flag",
@@ -171,8 +214,9 @@ func TestRunMemoryWith(t *testing.T) {
 			}
 
 			runner := &memoryFakeRunner{
-				out: map[string][]byte{"memory-export": memoryExport(t)},
-				err: map[string]error{"health": tt.healthErr},
+				out:   map[string][]byte{"memory-export": memoryExport(t)},
+				err:   map[string]error{"health": tt.healthErr},
+				stdin: map[string]io.Reader{},
 			}
 			var out bytes.Buffer
 			deps := memoryDeps{
@@ -193,18 +237,26 @@ func TestRunMemoryWith(t *testing.T) {
 			// then
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
+				require.Empty(t, out.String())
+				require.Nil(t, runner.verbs)
 				return
 			}
 
 			if tt.wantErrPrefix != "" {
 				require.Error(t, err)
 				require.True(t, strings.HasPrefix(err.Error(), tt.wantErrPrefix), err.Error())
+				require.Empty(t, out.String())
+				require.Nil(t, runner.verbs)
 				return
 			}
 
 			require.NoError(t, err)
 			require.Regexp(t, tt.wantOut, out.String())
 			require.Equal(t, tt.wantVerbs, runner.verbs)
+
+			if tt.wantBody != "" {
+				require.Equal(t, tt.wantBody, importedBody(t, runner.stdin["memory-import"]))
+			}
 		})
 	}
 }

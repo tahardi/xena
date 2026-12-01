@@ -137,16 +137,21 @@ func memoryDiff(ctx context.Context, deps memoryDeps) error {
 func memoryRestore(ctx context.Context, args []string, deps memoryDeps) error {
 	flags := flag.NewFlagSet("memory restore", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	reviewed := flags.Bool("reviewed", false, "restore the copy as of the last review")
+	latest := flags.Bool("latest", false, "restore the latest synced copy instead of the copy as of the last review")
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("parsing memory restore flags: %w", err)
 	}
 
-	if err := newMemorySync(deps).Restore(ctx, *reviewed); err != nil {
+	tree := "reviewed"
+	if *latest {
+		tree = "latest"
+	}
+
+	if err := newMemorySync(deps).Restore(ctx, !*latest); err != nil {
 		return err
 	}
 
-	_, err := fmt.Fprintln(deps.Out, "restored memory into the vm")
+	_, err := fmt.Fprintf(deps.Out, "restored the %s memory copy into the vm\n", tree)
 	return err
 }
 

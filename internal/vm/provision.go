@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tahardi/xena/internal/config"
+	"github.com/tahardi/xena/internal/memory"
 	"github.com/tahardi/xena/internal/vmexec"
 )
 
@@ -275,6 +276,11 @@ func (p *Provisioner) restoreMemory(ctx context.Context) error {
 	err := p.restorer.Restore(ctx, true)
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr.ExitCode() == memoryExists {
 		p.logger.Info("memory already in the vm, skipping restore")
+		return nil
+	}
+
+	if errors.Is(err, memory.ErrNoMemoryCopy) {
+		p.logger.Info("reviewed memory copy is empty, skipping restore")
 		return nil
 	}
 

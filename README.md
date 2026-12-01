@@ -28,7 +28,7 @@ Xena moves agentic coding into a disposable, encrypted VM behind a network wall 
 | `xena memory sync [--force]` | Pull Claude memory and claude-mem history out of the VM, redact every secret gitleaks finds, and keep the copy in `~/.local/state/xena/memory/current`. Runs hourly and before `xena vm stop`; skips when the VM is down. Scans with the pinned gitleaks that `make install` puts at `/usr/local/lib/xena/gitleaks`; `XENA_GITLEAKS` overrides the path. `--force` accepts an empty export. |
 | `xena memory diff` | Show what changed in memory since the last review, ending with a `digest:` line. |
 | `xena memory reviewed DIGEST` | Mark the copy shown by `xena memory diff` as reviewed; refuses if memory changed since. |
-| `xena memory restore [--reviewed]` | Load the desktop copy (or the reviewed one, after an incident) into a fresh VM. Refuses when the VM already has memory. |
+| `xena memory restore [--latest]` | Load the copy as of the last review into a fresh VM; `--latest` loads the newest synced copy instead. Refuses when the chosen copy is empty or the VM already has memory. |
 | `xena backup [restore ARCHIVE DIR \| verify ARCHIVE]` | Write an age-encrypted archive of the secrets store, config, state, and service logs to the external backup drive, keeping 30 daily and 2 monthly archives; `restore` unpacks an archive into an empty folder and `verify` checks one against its manifest (one touch each; `--identity FILE` picks another YubiKey identity). Runs nightly at 02:00. Settings live in `~/.config/xena/backup.yaml`; copy `config/backup.example.yaml` to start. |
 
 ## Services
