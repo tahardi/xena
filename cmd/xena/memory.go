@@ -26,7 +26,6 @@ type memoryDeps struct {
 	Runner   vmexec.Runner
 	Dir      string
 	Gitleaks string
-	Sqlite   string
 	Diff     string
 	Out      io.Writer
 	Now      func() time.Time
@@ -52,7 +51,6 @@ func defaultMemoryDeps(logger *slog.Logger) (memoryDeps, error) {
 		Runner:   runner,
 		Dir:      filepath.Join(config.StateDir(), "memory"),
 		Gitleaks: config.GitleaksPath(),
-		Sqlite:   "sqlite3",
 		Diff:     "diff",
 		Out:      os.Stdout,
 		Now:      time.Now,
@@ -61,7 +59,7 @@ func defaultMemoryDeps(logger *slog.Logger) (memoryDeps, error) {
 }
 
 func newMemorySync(deps memoryDeps) *memory.Sync {
-	return memory.NewSync(deps.Runner, deps.Dir, deps.Gitleaks, deps.Sqlite, deps.Now, deps.Logger)
+	return memory.NewSync(deps.Runner, deps.Dir, deps.Gitleaks, deps.Now, deps.Logger)
 }
 
 func runMemoryWith(ctx context.Context, args []string, deps memoryDeps) error {
