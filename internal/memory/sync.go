@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -19,8 +18,11 @@ import (
 )
 
 const (
-	dumpTailBytes = 64
-	reviewHint    = "run xena memory diff and xena memory reviewed DIGEST, or xena memory restore --latest"
+	dumpTailBytes  = 64
+	dumpHeadBytes  = 4096
+	dumpSchemaMark = "CREATE "
+	dumpEndMark    = "COMMIT;"
+	reviewHint     = "run xena memory diff and xena memory reviewed DIGEST, or xena memory restore --latest"
 )
 
 var (
@@ -28,6 +30,7 @@ var (
 	ErrNoMemoryCopy  = errors.New("no memory copy to restore")
 	ErrSecretsRemain = errors.New("secrets remain after redaction")
 	ErrTornDatabase  = errors.New("incomplete claude-mem dump")
+	ErrMissingDump   = errors.New("missing claude-mem dump")
 )
 
 type Result struct {
@@ -40,7 +43,6 @@ type Sync struct {
 	runner   vmexec.Runner
 	dir      string
 	gitleaks string
-	sqlite   string
 	now      func() time.Time
 	logger   *slog.Logger
 }
@@ -49,11 +51,10 @@ func NewSync(
 	runner vmexec.Runner,
 	dir string,
 	gitleaks string,
-	sqlite string,
 	now func() time.Time,
 	logger *slog.Logger,
 ) *Sync {
-	return &Sync{runner: runner, dir: dir, gitleaks: gitleaks, sqlite: sqlite, now: now, logger: logger}
+	return &Sync{runner: runner, dir: dir, gitleaks: gitleaks, now: now, logger: logger}
 }
 
 func (s *Sync) Pull(ctx context.Context, force bool) (Result, error) {
@@ -78,8 +79,8 @@ func (s *Sync) Pull(ctx context.Context, force bool) (Result, error) {
 		return Result{}, fmt.Errorf("extracting memory: %w", err)
 	}
 
-	if err := s.dumpDB(ctx, staging); err != nil {
-		return Result{}, fmt.Errorf("dumping claude-mem: %w", err)
+	if err := s.checkDump(staging, force); err != nil {
+		return Result{}, fmt.Errorf("checking claude-mem dump: %w", err)
 	}
 
 	files, err := listFiles(staging)
@@ -150,41 +151,50 @@ func (s *Sync) Restore(ctx context.Context, reviewed bool) error {
 	return nil
 }
 
-func (s *Sync) dumpDB(ctx context.Context, staging string) error {
-	dbDir := filepath.Join(staging, "db")
-	defer os.RemoveAll(dbDir)
+func (s *Sync) checkDump(staging string, force bool) error {
+	rel := filepath.Join("claude-mem", dumpMember)
 
-	db := filepath.Join(dbDir, "claude-mem.db")
-	if _, err := os.Lstat(db); errors.Is(err, fs.ErrNotExist) {
-		return nil
+	dump := filepath.Join(staging, rel)
+	if _, err := os.Lstat(dump); errors.Is(err, fs.ErrNotExist) {
+		return s.checkMissingDump(rel, force)
 	}
 
-	outDir := filepath.Join(staging, "claude-mem")
-	if err := os.MkdirAll(outDir, dirMode); err != nil {
-		return err
-	}
-
-	sqlPath := filepath.Join(outDir, "claude-mem.sql")
-
-	out, err := os.OpenFile(sqlPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
+	f, err := os.Open(dump)
 	if err != nil {
 		return err
 	}
-	defer out.Close()
+	defer f.Close()
 
-	// #nosec G204 -- sqlite is a fixed binary name from the caller and the only argument is our staging path.
-	cmd := exec.CommandContext(ctx, s.sqlite, "-readonly", "-safe", db, ".dump")
-	cmd.Stdout = out
-
-	if err := cmd.Run(); err != nil {
+	info, err := f.Stat()
+	if err != nil {
 		return err
 	}
 
-	if err := out.Close(); err != nil {
+	if err := checkDumpHead(f, info.Size()); err != nil {
 		return err
 	}
 
-	return checkWholeDump(sqlPath)
+	return checkDumpTail(f, info.Size())
+}
+
+func (s *Sync) checkMissingDump(rel string, force bool) error {
+	if force {
+		return nil
+	}
+
+	_, err := os.Lstat(filepath.Join(s.dir, "current", rel))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	return fmt.Errorf(
+		"%w; if the vm agent is older than this build run xena vm build, or xena memory sync --force to accept it",
+		ErrMissingDump,
+	)
 }
 
 func (s *Sync) checkNotEmpty(files int, force bool) error {
@@ -265,24 +275,26 @@ func noCopyError(reviewed bool) error {
 	return fmt.Errorf("restoring memory: %w; run xena memory sync first", ErrNoMemoryCopy)
 }
 
-func checkWholeDump(path string) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	info, err := f.Stat()
-	if err != nil {
+func checkDumpHead(f *os.File, size int64) error {
+	head := make([]byte, min(size, dumpHeadBytes))
+	if _, err := f.ReadAt(head, 0); err != nil {
 		return err
 	}
 
-	tail := make([]byte, min(info.Size(), dumpTailBytes))
-	if _, err := f.ReadAt(tail, info.Size()-int64(len(tail))); err != nil {
+	if !strings.Contains(string(head), dumpSchemaMark) {
+		return ErrTornDatabase
+	}
+
+	return nil
+}
+
+func checkDumpTail(f *os.File, size int64) error {
+	tail := make([]byte, min(size, dumpTailBytes))
+	if _, err := f.ReadAt(tail, size-int64(len(tail))); err != nil {
 		return err
 	}
 
-	if !strings.HasSuffix(strings.TrimSpace(string(tail)), "COMMIT;") {
+	if !strings.HasSuffix(strings.TrimSpace(string(tail)), dumpEndMark) {
 		return ErrTornDatabase
 	}
 

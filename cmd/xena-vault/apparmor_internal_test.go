@@ -53,6 +53,7 @@ func TestVaultProfile(t *testing.T) {
 					"owner @{HOME}/.config/maple/snapshots/*/** w,",
 					"owner @{HOME}/.local/state/xena/ w,",
 					"owner @{HOME}/.local/state/xena/vault.sock rw,",
+					"owner @{HOME}/.local/state/xena/vault-budget.json rw,",
 					"/var/lib/xena-desktop/ r,",
 					"owner /var/lib/xena-desktop/vault-*.jsonl w,",
 					"/etc/ssl/openssl.cnf r,",
@@ -152,6 +153,25 @@ func TestVaultProfile(t *testing.T) {
 					"owner @{HOME}/.config/maple/snapshots/*/ w,",
 					"owner @{HOME}/.config/maple/snapshots/*/** w,",
 				}, snapshots)
+			},
+		},
+		{
+			name: "happy path - keeps its write budget in its own state folder",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				var state []string
+				for _, rule := range apparmortest.FileRules(lines) {
+					if strings.Contains(rule, "state/xena") {
+						state = append(state, rule)
+					}
+				}
+
+				require.Equal(t, []string{
+					"owner @{HOME}/.local/state/xena/ w,",
+					"owner @{HOME}/.local/state/xena/vault.sock rw,",
+					"owner @{HOME}/.local/state/xena/vault-budget.json rw,",
+				}, state)
 			},
 		},
 		{

@@ -223,7 +223,6 @@ func TestRunMemoryWith(t *testing.T) {
 				Runner:   runner,
 				Dir:      dir,
 				Gitleaks: gitleaks,
-				Sqlite:   filepath.Join(binDir, "sqlite3"),
 				Diff:     diffBin,
 				Out:      &out,
 				Now:      time.Now,

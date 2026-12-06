@@ -28,14 +28,14 @@ type Limits struct {
 }
 
 const (
-	maxFileBytes  = 256 << 20
 	maxTotalBytes = 1 << 30
+	maxFileBytes  = maxTotalBytes
 	maxFiles      = 10000
 )
 
 var DefaultLimits = Limits{MaxFile: maxFileBytes, MaxTotal: maxTotalBytes, MaxFiles: maxFiles}
 
-var dbFiles = []string{"claude-mem.db", "claude-mem.db-wal", "claude-mem.db-shm"}
+const dumpMember = "claude-mem.sql"
 
 func Extract(r io.Reader, dst string, lim Limits) (int, error) {
 	root, err := os.OpenRoot(dst)
@@ -92,8 +92,8 @@ func keptName(name string) (string, bool) {
 		return path.Join(parts[1:]...), true
 	}
 
-	if len(parts) == 2 && parts[0] == ".claude-mem" && slices.Contains(dbFiles, parts[1]) {
-		return path.Join("db", parts[1]), true
+	if len(parts) == 2 && parts[0] == ".claude-mem" && parts[1] == dumpMember {
+		return path.Join("claude-mem", dumpMember), true
 	}
 
 	return "", false

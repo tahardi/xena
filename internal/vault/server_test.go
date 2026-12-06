@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +21,8 @@ import (
 	"github.com/tahardi/xena/internal/logs"
 	"github.com/tahardi/xena/internal/vault"
 )
+
+const budgetLimit = 1 << 20
 
 var (
 	errUnexpectedRecord = errors.New("unexpected record")
@@ -125,9 +128,11 @@ type toolReply struct {
 type harness struct {
 	root      string
 	snapshots string
+	budget    string
 	logged    *bytes.Buffer
 	notes     *fakeNotes
 	log       *fakeLog
+	server    *vault.Server
 	client    net.Conn
 	reader    *bufio.Reader
 }
@@ -154,21 +159,32 @@ func newHarness(t *testing.T) *harness {
 	now := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 
-	h := &harness{root: root, snapshots: t.TempDir(), logged: &bytes.Buffer{}, notes: &fakeNotes{}, log: &fakeLog{}}
+	h := &harness{
+		root:      root,
+		snapshots: t.TempDir(),
+		budget:    filepath.Join(t.TempDir(), "vault-budget.json"),
+		logged:    &bytes.Buffer{},
+		notes:     &fakeNotes{},
+		log:       &fakeLog{},
+	}
 	server := &vault.Server{
 		Policy:    vault.NewPolicy(root),
 		Notes:     h.notes,
 		Log:       h.log,
 		Limit:     vault.NewBucket(10, 10, clock),
+		LogLimit:  vault.NewBucket(10, 10, clock),
 		Now:       clock,
 		Version:   "v-test",
 		Logger:    slog.New(slog.NewTextHandler(h.logged, nil)),
 		Snapshots: h.snapshots,
+		Budget:    vault.Budget{Path: h.budget, Limit: budgetLimit},
 	}
 
 	serverConn, client := net.Pipe()
 	t.Cleanup(func() { client.Close() })
 	go server.Handle(t.Context(), serverConn)
+
+	h.server = server
 
 	h.client = client
 	h.reader = bufio.NewReader(client)
@@ -651,6 +667,30 @@ func TestServer_Handle(t *testing.T) {
 		require.True(t, result.IsError)
 		require.Equal(t, "anchorhold failed", result.Content[0].Text)
 		require.Equal(t, []logs.GatewayEntry{entry("write_note", "Projects/New.md", "allow")}, h.log.decisions())
+
+		got, err := os.ReadFile(h.budget)
+		require.NoError(t, err)
+
+		want := `{"day":"2026-11-17","bytes":` + strconv.Itoa(len(h.notes.writes[0].content)) + `}`
+		require.JSONEq(t, want, string(got))
+	})
+
+	t.Run("error - append to an unreadable note", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		note := filepath.Join(h.root, "Projects", "A.md")
+		require.NoError(t, os.Chmod(note, 0o000))
+		t.Cleanup(func() { _ = os.Chmod(note, 0o600) })
+
+		// when
+		result := h.tool(t, "write_note", map[string]any{"path": "Projects/A.md", "content": "x", "mode": "append"})
+
+		// then
+		require.True(t, result.IsError)
+		require.Equal(t, "anchorhold failed", result.Content[0].Text)
+		require.Empty(t, h.notes.writes)
+		require.Equal(t, []logs.GatewayEntry{entry("write_note", "Projects/A.md", "allow")}, h.log.decisions())
+		require.NoFileExists(t, h.budget)
 	})
 
 	searchLimits := []struct {
@@ -814,6 +854,132 @@ func TestServer_Handle(t *testing.T) {
 		require.Equal(t, "session", entries[0].Name())
 	})
 
+	t.Run("happy path - write at the note cap", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		n := vault.MaxNote - len(vault.WithSource("", "", "Projects/Big.md")) - len("\nx")
+		big := filepath.Join(h.root, "Projects", "Big.md")
+		require.NoError(t, os.WriteFile(big, []byte(strings.Repeat("a", n)), 0o600))
+
+		// when
+		result := h.tool(t, "write_note", map[string]any{"path": "Projects/Big.md", "content": "x", "mode": "append"})
+
+		// then
+		require.False(t, result.IsError)
+		require.Equal(t, "written", result.Content[0].Text)
+		require.Len(t, h.notes.writes, 1)
+		require.Len(t, h.notes.writes[0].content, vault.MaxNote)
+		require.Equal(t, []logs.GatewayEntry{entry("write_note", "Projects/Big.md", "allow")}, h.log.decisions())
+	})
+
+	t.Run("error - write over the note cap", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		session := "11111111-2222-3333-4444-555555555555"
+		require.NoError(t, os.WriteFile(filepath.Join(h.snapshots, "session"), []byte(session+"\n"), 0o600))
+
+		n := vault.MaxNote - len(vault.WithSource("", "", "Projects/Big.md")) - len("\nx") + 1
+		big := filepath.Join(h.root, "Projects", "Big.md")
+		require.NoError(t, os.WriteFile(big, []byte(strings.Repeat("a", n)), 0o600))
+
+		// when
+		result := h.tool(t, "write_note", map[string]any{"path": "Projects/Big.md", "content": "x", "mode": "append"})
+
+		// then
+		require.True(t, result.IsError)
+		require.Equal(t, "refused: refuse-note-size", result.Content[0].Text)
+		require.Empty(t, h.notes.writes)
+		require.Equal(
+			t,
+			[]logs.GatewayEntry{entry("write_note", "Projects/Big.md", "refuse-note-size")},
+			h.log.decisions(),
+		)
+
+		entries, err := os.ReadDir(h.snapshots)
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+		require.NoFileExists(t, h.budget)
+	})
+
+	t.Run("error - write over the daily budget", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		session := "11111111-2222-3333-4444-555555555555"
+		require.NoError(t, os.WriteFile(filepath.Join(h.snapshots, "session"), []byte(session+"\n"), 0o600))
+
+		state := []byte(`{"day":"2026-11-17","bytes":` + strconv.Itoa(budgetLimit-1) + `}`)
+		require.NoError(t, os.WriteFile(h.budget, state, 0o600))
+
+		// when
+		result := h.tool(t, "write_note", map[string]any{"path": "Projects/A.md", "content": "b", "mode": "overwrite"})
+
+		// then
+		require.True(t, result.IsError)
+		require.Equal(t, "refused: refuse-budget", result.Content[0].Text)
+		require.Empty(t, h.notes.writes)
+		require.Equal(t, []logs.GatewayEntry{entry("write_note", "Projects/A.md", "refuse-budget")}, h.log.decisions())
+
+		entries, err := os.ReadDir(h.snapshots)
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+
+		got, err := os.ReadFile(h.budget)
+		require.NoError(t, err)
+		require.Equal(t, state, got)
+	})
+
+	t.Run("happy path - the budget counts the stamped note", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+
+		// when
+		result := h.tool(t, "write_note", map[string]any{"path": "Projects/New.md", "content": "body"})
+
+		// then
+		require.False(t, result.IsError)
+		require.Len(t, h.notes.writes, 1)
+
+		got, err := os.ReadFile(h.budget)
+		require.NoError(t, err)
+
+		want := `{"day":"2026-11-17","bytes":` + strconv.Itoa(len(h.notes.writes[0].content)) + `}`
+		require.JSONEq(t, want, string(got))
+	})
+
+	t.Run("happy path - a refused write charges nothing", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+
+		// when
+		result := h.tool(t, "write_note", map[string]any{"path": "Journal/x.md", "content": "b", "mode": "overwrite"})
+
+		// then
+		require.True(t, result.IsError)
+		require.NoFileExists(t, h.budget)
+	})
+
+	t.Run("error - write with an unusable budget file", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		require.NoError(t, os.Mkdir(h.budget, 0o700))
+
+		// when
+		result := h.tool(t, "write_note", map[string]any{"path": "Projects/A.md", "content": "secret", "mode": "overwrite"})
+
+		// then
+		require.True(t, result.IsError)
+		require.Equal(t, "refused: refuse-budget", result.Content[0].Text)
+		require.Empty(t, h.notes.writes)
+		require.Equal(t, []logs.GatewayEntry{entry("write_note", "Projects/A.md", "refuse-budget")}, h.log.decisions())
+
+		logged := h.logged.String()
+		require.Contains(t, logged, "level=WARN")
+		require.Contains(t, logged, `msg="charging the write budget"`)
+		require.Contains(t, logged, "path=Projects/A.md")
+		require.NotContains(t, logged, "secret")
+		require.NotContains(t, logged, "bytes")
+	})
+
 	t.Run("error - write reports", func(t *testing.T) {
 		// given
 		h := newHarness(t)
@@ -858,6 +1024,31 @@ func TestServer_Handle(t *testing.T) {
 
 		_, err := h.reader.ReadBytes('\n')
 		require.Error(t, err)
+	})
+
+	t.Run("error - oversize flood logs only up to the cap", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		line := strings.Repeat("a", vault.MaxMessage+1) + "\n"
+
+		// when
+		for range 15 {
+			serverConn, client := net.Pipe()
+			go h.server.Handle(t.Context(), serverConn)
+			go func() { _, _ = client.Write([]byte(line)) }()
+
+			reply, err := bufio.NewReader(client).ReadBytes('\n')
+			require.NoError(t, err)
+			require.Contains(t, string(reply), "message too large")
+			client.Close()
+		}
+
+		// then
+		want := make([]logs.GatewayEntry, 0, 10)
+		for range 10 {
+			want = append(want, entry("", "", "refuse-size"))
+		}
+		require.Equal(t, want, h.log.decisions())
 	})
 
 	t.Run("happy path - message at size cap", func(t *testing.T) {
@@ -913,6 +1104,31 @@ func TestServer_Handle(t *testing.T) {
 			want = append(want, entry("get_note", "Projects/A.md", "allow"))
 		}
 		want = append(want, entry("get_note", "Projects/A.md", "refuse-rate"))
+		require.Equal(t, want, h.log.decisions())
+	})
+
+	t.Run("error - rate flood logs only up to the cap", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		for range 10 {
+			require.False(t, h.tool(t, "get_note", map[string]any{"path": "Projects/A.md"}).IsError)
+		}
+
+		// when
+		for range 15 {
+			result := h.tool(t, "get_note", map[string]any{"path": "Projects/A.md"})
+			require.Equal(t, "refused: refuse-rate", result.Content[0].Text)
+			require.Equal(t, -32000, h.call(t, 2, "ping", map[string]any{}).Error.Code)
+		}
+
+		// then
+		want := make([]logs.GatewayEntry, 0, 20)
+		for range 10 {
+			want = append(want, entry("get_note", "Projects/A.md", "allow"))
+		}
+		for range 5 {
+			want = append(want, entry("get_note", "Projects/A.md", "refuse-rate"), entry("", "", "refuse-rate"))
+		}
 		require.Equal(t, want, h.log.decisions())
 	})
 
