@@ -46,7 +46,8 @@ var toolList = []map[string]any{
 		"description": "Write one note by its exact vault-relative path. Allowed: Projects/**/*.md except Projects/Xena/Reports/, " +
 			"Learning/Security/<name>.md, and Ideas.md. Any other path is refused and logged as a security alert. " +
 			"Every written note gets source: xena-vm and the title xena-vm: <file name> in its frontmatter, " +
-			"and a #xena-vm line at the top of its body. Frontmatter in content is dropped; an existing note keeps its own.",
+			"and a #xena-vm line at the top of its body. Frontmatter in content is dropped; an existing note keeps its own. " +
+			"A write is refused when the resulting note is over 1 MB or when the day's write budget is spent.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
