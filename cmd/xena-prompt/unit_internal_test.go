@@ -28,6 +28,7 @@ func TestPromptUnit(t *testing.T) {
 		"UMask=0077",
 		"ConditionPathExists=/usr/local/share/xena/config/vm.yaml",
 		"MemoryDenyWriteExecute=yes",
+		"Environment=GSK_RENDERER=cairo",
 		"RestrictNamespaces=yes",
 		"KeyringMode=private",
 		"SystemCallFilter=@system-service",

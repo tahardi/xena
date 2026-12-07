@@ -1,6 +1,7 @@
 version: 1
 hosts:
   - host: api.anthropic.com
+  - host: platform.claude.com
   - host: github.com
   - host: api.github.com
   - host: codeload.github.com

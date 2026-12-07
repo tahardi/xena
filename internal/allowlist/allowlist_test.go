@@ -604,6 +604,7 @@ func TestRepoAllowlist(t *testing.T) {
 		want bool
 	}{
 		{host: "api.anthropic.com", port: 443, want: true},
+		{host: "platform.claude.com", port: 443, want: true},
 		{host: "github.com", port: 443, want: true},
 		{host: "proxy.golang.org", port: 443, want: true},
 		{host: "sum.golang.org", port: 443, want: true},
