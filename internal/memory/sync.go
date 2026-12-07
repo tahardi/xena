@@ -22,10 +22,12 @@ const (
 	dumpHeadBytes  = 4096
 	dumpSchemaMark = "CREATE "
 	dumpEndMark    = "COMMIT;"
+	reviewHint     = "run xena memory diff and xena memory reviewed DIGEST, or xena memory restore --latest"
 )
 
 var (
 	ErrEmptyExport   = errors.New("empty memory export")
+	ErrNoMemoryCopy  = errors.New("no memory copy to restore")
 	ErrSecretsRemain = errors.New("secrets remain after redaction")
 	ErrTornDatabase  = errors.New("incomplete claude-mem dump")
 	ErrMissingDump   = errors.New("missing claude-mem dump")
@@ -121,12 +123,23 @@ func (s *Sync) Restore(ctx context.Context, reviewed bool) error {
 	}
 	defer unlock()
 
-	src := filepath.Join(s.dir, "current")
+	tree := "current"
 	if reviewed {
-		src = filepath.Join(s.dir, "reviewed")
+		tree = "reviewed"
 	}
 
-	archive, err := tarTree(src)
+	src := filepath.Join(s.dir, tree)
+
+	files, err := listFiles(src)
+	if err != nil {
+		return fmt.Errorf("importing memory: %w", err)
+	}
+
+	if len(files) == 0 {
+		return noCopyError(reviewed)
+	}
+
+	archive, err := tarTree(src, files)
 	if err != nil {
 		return fmt.Errorf("importing memory: %w", err)
 	}
@@ -227,12 +240,7 @@ func (s *Sync) redact(ctx context.Context, staging string) (int, error) {
 	return redactions, nil
 }
 
-func tarTree(dir string) (*bytes.Buffer, error) {
-	files, err := listFiles(dir)
-	if err != nil {
-		return nil, err
-	}
-
+func tarTree(dir string, files []string) (*bytes.Buffer, error) {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
 
@@ -257,6 +265,14 @@ func tarTree(dir string) (*bytes.Buffer, error) {
 	}
 
 	return &buf, nil
+}
+
+func noCopyError(reviewed bool) error {
+	if reviewed {
+		return fmt.Errorf("restoring memory: %w; %s", ErrNoMemoryCopy, reviewHint)
+	}
+
+	return fmt.Errorf("restoring memory: %w; run xena memory sync first", ErrNoMemoryCopy)
 }
 
 func checkDumpHead(f *os.File, size int64) error {

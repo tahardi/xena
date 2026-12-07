@@ -15,6 +15,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/tahardi/xena/internal/memory"
 )
 
 const (
@@ -296,6 +298,12 @@ func TestProvisioner_Provision(t *testing.T) {
 		{
 			name:          "happy path - memory already in the vm",
 			responses:     replace(restoreCall, response{Match: restoreCall, Err: importExists}),
+			wantLines:     allLines,
+			wantFreshGone: true,
+		},
+		{
+			name:          "happy path - empty reviewed copy",
+			responses:     replace(restoreCall, response{Match: restoreCall, Err: memory.ErrNoMemoryCopy}),
 			wantLines:     allLines,
 			wantFreshGone: true,
 		},

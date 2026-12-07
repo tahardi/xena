@@ -421,19 +421,47 @@ func TestSync_Pull(t *testing.T) {
 func TestSync_Restore(t *testing.T) {
 	tests := []struct {
 		name          string
+		seed          []string
+		emptyReviewed bool
 		reviewed      bool
 		importErr     error
 		wantBody      string
+		wantErr       error
 		wantErrPrefix string
+		wantHints     []string
 	}{
 		{
-			name:     "happy path - current copy",
+			name:     "happy path - latest copy when asked",
 			wantBody: "current",
 		},
 		{
-			name:     "happy path - reviewed copy",
+			name:     "happy path - reviewed copy by default",
 			reviewed: true,
 			wantBody: "reviewed",
+		},
+		{
+			name:          "error - no reviewed copy",
+			seed:          []string{"current"},
+			reviewed:      true,
+			wantErr:       memory.ErrNoMemoryCopy,
+			wantErrPrefix: "restoring memory",
+			wantHints:     []string{"xena memory reviewed", "--latest"},
+		},
+		{
+			name:          "error - empty reviewed copy",
+			seed:          []string{"current"},
+			emptyReviewed: true,
+			reviewed:      true,
+			wantErr:       memory.ErrNoMemoryCopy,
+			wantErrPrefix: "restoring memory",
+			wantHints:     []string{"xena memory reviewed", "--latest"},
+		},
+		{
+			name:          "error - no latest copy",
+			seed:          []string{"reviewed"},
+			wantErr:       memory.ErrNoMemoryCopy,
+			wantErrPrefix: "restoring memory",
+			wantHints:     []string{"xena memory sync"},
 		},
 		{
 			name:          "error - import fails",
@@ -446,7 +474,12 @@ func TestSync_Restore(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
 			dir := t.TempDir()
-			for _, tree := range []string{"current", "reviewed"} {
+			seed := tt.seed
+			if seed == nil {
+				seed = []string{"current", "reviewed"}
+			}
+
+			for _, tree := range seed {
 				for name, body := range map[string]string{
 					"projects/p/memory/MEMORY.md": tree,
 					"claude-mem/claude-mem.sql":   tree,
@@ -457,6 +490,10 @@ func TestSync_Restore(t *testing.T) {
 				}
 			}
 
+			if tt.emptyReviewed {
+				require.NoError(t, os.MkdirAll(filepath.Join(dir, "reviewed"), 0o700))
+			}
+
 			runner := &fakeRunner{err: map[string]error{"memory-import": tt.importErr}}
 			sync := memory.NewSync(runner, dir, "gitleaks", time.Now, slog.New(slog.DiscardHandler))
 
@@ -464,9 +501,18 @@ func TestSync_Restore(t *testing.T) {
 			err := sync.Restore(context.Background(), tt.reviewed)
 
 			// then
-			if tt.wantErrPrefix != "" {
+			if tt.wantErr != nil || tt.wantErrPrefix != "" {
 				require.Error(t, err)
+				if tt.wantErr != nil {
+					require.ErrorIs(t, err, tt.wantErr)
+					require.Empty(t, runner.calls)
+				}
+
 				require.True(t, strings.HasPrefix(err.Error(), tt.wantErrPrefix), err.Error())
+				for _, hint := range tt.wantHints {
+					require.Contains(t, err.Error(), hint)
+				}
+
 				return
 			}
 
