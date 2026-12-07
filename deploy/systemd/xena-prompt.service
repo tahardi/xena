@@ -7,6 +7,7 @@ After=graphical-session.target
 [Service]
 ExecStart=/usr/local/bin/xena-prompt
 Environment=PATH=/usr/local/bin:/usr/bin:/bin:%h/.cargo/bin
+Environment=GSK_RENDERER=cairo
 Restart=on-failure
 RestartSec=5
 UMask=0077
