@@ -26,6 +26,7 @@ import (
 const (
 	budgetLimit = 1 << 20
 	socketRate  = 100
+	pingRequest = `{"jsonrpc":"2.0","id":1,"method":"ping","params":{}}` + "\n"
 )
 
 var (
@@ -1320,24 +1321,50 @@ func TestServer_Serve(t *testing.T) {
 		require.Contains(t, string(line), `"xena-vault"`)
 	})
 
+	t.Run("happy path - accepts a new connection after one closes", func(t *testing.T) {
+		// given
+		socket, _ := newSocketServer(t)
+		held := make([]net.Conn, 0, vault.MaxConns)
+		for range vault.MaxConns {
+			conn, _ := dialAndPing(t, socket)
+			held = append(held, conn)
+		}
+
+		// when
+		require.NoError(t, held[0].Close())
+
+		// then
+		require.Eventually(t, func() bool {
+			var dialer net.Dialer
+			conn, err := dialer.DialContext(t.Context(), "unix", socket)
+			if err != nil {
+				return false
+			}
+			defer conn.Close()
+
+			if conn.SetDeadline(time.Now().Add(time.Second)) != nil {
+				return false
+			}
+
+			if _, err := conn.Write([]byte(pingRequest)); err != nil {
+				return false
+			}
+
+			line, err := bufio.NewReader(conn).ReadBytes('\n')
+			return err == nil && strings.Contains(string(line), `"result"`)
+		}, 5*time.Second, 50*time.Millisecond)
+	})
+
 	t.Run("error - refuses a connection over the cap", func(t *testing.T) {
 		// given
 		socket, log := newSocketServer(t)
 		var dialer net.Dialer
-
-		// when
-		for range vault.MaxConns {
-			conn, err := dialer.DialContext(t.Context(), "unix", socket)
-			require.NoError(t, err)
-			defer conn.Close()
-
-			_, err = conn.Write([]byte(`{"jsonrpc":"2.0","id":1,"method":"ping","params":{}}` + "\n"))
-			require.NoError(t, err)
-			line, err := bufio.NewReader(conn).ReadBytes('\n')
-			require.NoError(t, err)
-			require.Contains(t, string(line), `"result"`)
+		first, firstReader := dialAndPing(t, socket)
+		for range vault.MaxConns - 1 {
+			dialAndPing(t, socket)
 		}
 
+		// when
 		extra, err := dialer.DialContext(t.Context(), "unix", socket)
 		require.NoError(t, err)
 		defer extra.Close()
@@ -1348,5 +1375,32 @@ func TestServer_Serve(t *testing.T) {
 		// then
 		require.ErrorIs(t, readErr, io.EOF)
 		require.Equal(t, []logs.GatewayEntry{entry("", "", "refuse-conns")}, log.decisions())
+		require.Contains(t, ping(t, first, firstReader), `"result"`)
 	})
+}
+
+func dialAndPing(t *testing.T, socket string) (net.Conn, *bufio.Reader) {
+	t.Helper()
+
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(t.Context(), "unix", socket)
+	require.NoError(t, err)
+	t.Cleanup(func() { conn.Close() })
+
+	reader := bufio.NewReader(conn)
+	require.Contains(t, ping(t, conn, reader), `"result"`)
+
+	return conn, reader
+}
+
+func ping(t *testing.T, conn net.Conn, reader *bufio.Reader) string {
+	t.Helper()
+
+	_, err := conn.Write([]byte(pingRequest))
+	require.NoError(t, err)
+
+	line, err := reader.ReadBytes('\n')
+	require.NoError(t, err)
+
+	return string(line)
 }

@@ -73,6 +73,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	defer stop()
 
 	slots := make(chan struct{}, MaxConns)
+
 	for {
 		conn, err := ln.Accept()
 		if ctx.Err() != nil {
