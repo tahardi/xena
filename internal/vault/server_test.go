@@ -1324,14 +1324,13 @@ func TestServer_Serve(t *testing.T) {
 	t.Run("happy path - accepts a new connection after one closes", func(t *testing.T) {
 		// given
 		socket, _ := newSocketServer(t)
-		held := make([]net.Conn, 0, vault.MaxConns)
-		for range vault.MaxConns {
-			conn, _ := dialAndPing(t, socket)
-			held = append(held, conn)
+		first, _ := dialAndPing(t, socket)
+		for range vault.MaxConns - 1 {
+			dialAndPing(t, socket)
 		}
 
 		// when
-		require.NoError(t, held[0].Close())
+		require.NoError(t, first.Close())
 
 		// then
 		require.Eventually(t, func() bool {
