@@ -2,6 +2,7 @@ package agent
 
 import (
 	"archive/tar"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"strings"
 )
 
 const cleanPath = "PATH=/usr/sbin:/usr/bin:/sbin:/bin"
@@ -181,16 +183,41 @@ func (a *Agent) loadDatabase(ctx context.Context, sqlPath string) error {
 	}
 	defer sql.Close()
 
-	// #nosec G204 -- a.sqlite is fixed in main and the only argument is the database path under home.
-	cmd := exec.CommandContext(ctx, a.sqlite, "-safe", filepath.Join(dbDir, "claude-mem.db"))
-	cmd.Dir = a.home
-	cmd.Env = []string{"HOME=" + a.home, cleanPath}
-	cmd.Stdin = sql
-	cmd.Stderr = a.stderr
+	dbPath := filepath.Join(dbDir, "claude-mem.db")
 
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("importing claude-mem database: %w", err)
+	var loadErrs bytes.Buffer
+
+	runErr := a.runSafeSQLite(ctx, dbPath, sql, &loadErrs)
+	if runErr == nil {
+		return nil
+	}
+
+	lines, err := schemaErrorLines(loadErrs.String())
+	if err != nil {
+		_, _ = loadErrs.WriteTo(a.stderr)
+		return fmt.Errorf("importing claude-mem database: %w", runErr)
+	}
+
+	script, err := ftsRepairScript(sqlPath, lines)
+	if err != nil {
+		_, _ = loadErrs.WriteTo(a.stderr)
+		return err
+	}
+
+	if err := a.runSafeSQLite(ctx, dbPath, strings.NewReader(script), a.stderr); err != nil {
+		return fmt.Errorf("repairing claude-mem full-text tables: %w", err)
 	}
 
 	return nil
+}
+
+func (a *Agent) runSafeSQLite(ctx context.Context, dbPath string, stdin io.Reader, stderr io.Writer) error {
+	// #nosec G204 -- a.sqlite is fixed in main and the only argument is the database path under home.
+	cmd := exec.CommandContext(ctx, a.sqlite, "-safe", dbPath)
+	cmd.Dir = a.home
+	cmd.Env = []string{"HOME=" + a.home, cleanPath}
+	cmd.Stdin = stdin
+	cmd.Stderr = stderr
+
+	return cmd.Run()
 }
