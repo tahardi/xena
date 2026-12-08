@@ -107,7 +107,7 @@ components:
   - id: vm-display
     what: The xena display command and the desktop vncviewer it starts, which show the VM's virtual screen over an SSH-forwarded Unix socket
     trusted_with: VNC screen data and the desktop name from the VM, which a hijacked session fully controls, and Taylor's keyboard and mouse input while the window has focus
-    limited_by: Taylor's touch key and pinned host key on the forward, no control master or agent or X11 forwarding, a local socket in a 0700 folder, clipboard and primary selection off on both ends, an unshared viewer, and the viewer's log output escaped before it reaches Taylor's terminal; the viewer is the distro tigervnc-viewer, unpinned and unscanned, run by its pinned path and confined by the xena-display AppArmor profile, which allows only the forwarded socket, the X display, fonts, and the GPU libraries, with no network and nothing in Taylor's home folder beyond that socket, the X auth and compose files, and the GPU shader cache, so a viewer bug stops at what that profile allows
+    limited_by: Taylor's touch key and pinned host key on the forward, no control master or agent or X11 forwarding, a local socket in a 0700 folder, clipboard and primary selection off on both ends, an unshared viewer, and the viewer's log output escaped before it reaches Taylor's terminal; the viewer is the distro tigervnc-viewer, unpinned and unscanned, running as Taylor with no sandbox, so a viewer bug reaches the desktop
   - id: xena-agent
     what: The forced command for automation-key logins in the VM
     trusted_with: Running health, token-put, secret-put and secret-clear for jira-token, aws-credentials, and gcp-token, memory-export, memory-import, and guard
@@ -186,7 +186,7 @@ boundaries:
   - id: vm-display-to-desktop
     between: [vm-session, vm-display]
     crosses: The VM's screen as VNC data and the server's desktop name, forwarded from the VM's display socket over SSH by xena display and read by vncviewer on the desktop
-    checks: The VM display listens only on a mode 0600 Unix socket in a 0700 folder owned by dev, so a hijacked session can replace the server, with no VNC or X TCP listener; xena display forwards it with Taylor's touch key, the pinned host key, no control master, and no agent or X11 forwarding, to a socket in a 0700 folder under Taylor's state directory; clipboard and primary selection are off on both the server and the viewer, and the viewer is not shared; vncviewer parses data a hijacked session controls, so it runs under the xena-display AppArmor profile, which limits a viewer bug to the forwarded socket, the X display, fonts, and the GPU libraries, with no network and nothing in Taylor's home folder beyond that socket, the X auth and compose files, and the GPU shader cache
+    checks: The VM display listens only on a mode 0600 Unix socket in a 0700 folder owned by dev, so a hijacked session can replace the server, with no VNC or X TCP listener; xena display forwards it with Taylor's touch key, the pinned host key, no control master, and no agent or X11 forwarding, to a socket in a 0700 folder under Taylor's state directory; clipboard and primary selection are off on both the server and the viewer, and the viewer is not shared; vncviewer parses data a hijacked session controls, so a viewer bug is the remaining path to the desktop
   - id: tokend-to-github
     between: [tokend, proxy]
     crosses: Installation token requests to api.github.com
