@@ -149,6 +149,21 @@ func TestAgent_importMemory(t *testing.T) {
 
 				got := querySQLite(t, h, "SELECT rowid FROM observations_fts WHERE observations_fts MATCH 'delta';")
 				require.Equal(t, "2\n", got)
+				require.Empty(t, h.stderr.String())
+			},
+		},
+		{
+			name: "error - repair of an allowed table fails",
+			members: []member{{
+				name:     "claude-mem/claude-mem.sql",
+				typeflag: tar.TypeReg,
+				body:     strings.Replace(ftsDump, "content=''observations''", "content=''missing''", 1),
+			}},
+			wantFail: true,
+			verify: func(t *testing.T, h harness) {
+				t.Helper()
+
+				require.Contains(t, h.stderr.String(), "no such table: main.missing")
 			},
 		},
 		{

@@ -187,18 +187,20 @@ func (a *Agent) loadDatabase(ctx context.Context, sqlPath string) error {
 
 	var loadErrs bytes.Buffer
 
-	runErr := a.runSafeSQLite(ctx, dbPath, sql, io.MultiWriter(a.stderr, &loadErrs))
+	runErr := a.runSafeSQLite(ctx, dbPath, sql, &loadErrs)
 	if runErr == nil {
 		return nil
 	}
 
 	lines, err := schemaErrorLines(loadErrs.String())
 	if err != nil {
+		_, _ = loadErrs.WriteTo(a.stderr)
 		return fmt.Errorf("importing claude-mem database: %w", runErr)
 	}
 
 	script, err := ftsRepairScript(sqlPath, lines)
 	if err != nil {
+		_, _ = loadErrs.WriteTo(a.stderr)
 		return err
 	}
 

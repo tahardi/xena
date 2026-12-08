@@ -175,6 +175,12 @@ func TestFtsRepairScript(t *testing.T) {
 			want:  observationsScript + summariesScript,
 		},
 		{
+			name:  "happy path - two rows given in reverse file order",
+			dump:  filler + observationsRow + filler + summariesRow,
+			lines: []int{13, 2},
+			want:  summariesScript + observationsScript,
+		},
+		{
 			name:  "happy path - no line numbers",
 			dump:  observationsRow,
 			lines: nil,
@@ -251,6 +257,12 @@ func TestFtsRepairScript(t *testing.T) {
 				"CREATE VIRTUAL TABLE x_fts USING fts5(a,"+strings.Repeat("\n  a,", 1000)+contentRowid+")",
 			),
 			lines:   []int{2},
+			wantErr: ErrUnsafeSchema,
+		},
+		{
+			name:    "error - line inside an earlier row",
+			dump:    filler + observationsRow + filler,
+			lines:   []int{2, 3},
 			wantErr: ErrUnsafeSchema,
 		},
 		{
