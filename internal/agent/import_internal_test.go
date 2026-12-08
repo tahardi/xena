@@ -4,7 +4,9 @@ import (
 	"archive/tar"
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -39,6 +41,20 @@ func buildTar(t *testing.T, members ...member) string {
 	return buf.String()
 }
 
+var dbPath = filepath.Join(".claude-mem", "claude-mem.db")
+
+func querySQLite(t *testing.T, h harness, query string) string {
+	t.Helper()
+
+	db := filepath.Join(h.agent.home, dbPath)
+
+	// #nosec G204 -- the binary is the harness's sqlite3 and the database is a temp file this test made.
+	out, err := exec.CommandContext(t.Context(), h.agent.sqlite, "-readonly", db, query).Output()
+	require.NoError(t, err)
+
+	return string(out)
+}
+
 func TestAgent_importMemory(t *testing.T) {
 	validTar := []member{
 		{name: "projects/", typeflag: tar.TypeDir},
@@ -56,6 +72,7 @@ func TestAgent_importMemory(t *testing.T) {
 		wantErr   error
 		wantFail  bool
 		absent    []string
+		verify    func(t *testing.T, h harness)
 	}{
 		{
 			name:      "happy path - memory and database",
@@ -124,6 +141,32 @@ func TestAgent_importMemory(t *testing.T) {
 			absent:  []string{".claude/projects/p1/memory/m.md"},
 		},
 		{
+			name:      "happy path - full-text table answers a search",
+			members:   []member{{name: "claude-mem/claude-mem.sql", typeflag: tar.TypeReg, body: ftsDump}},
+			wantFiles: []string{dbPath},
+			verify: func(t *testing.T, h harness) {
+				t.Helper()
+
+				got := querySQLite(t, h, "SELECT rowid FROM observations_fts WHERE observations_fts MATCH 'delta';")
+				require.Equal(t, "2\n", got)
+			},
+		},
+		{
+			name: "error - crafted virtual table is refused",
+			members: []member{{
+				name:     "claude-mem/claude-mem.sql",
+				typeflag: tar.TypeReg,
+				body:     strings.Replace(ftsDump, "USING fts5(", "USING fts4(", 1),
+			}},
+			wantErr: ErrUnsafeSchema,
+			verify: func(t *testing.T, h harness) {
+				t.Helper()
+
+				got := querySQLite(t, h, "SELECT count(*) FROM sqlite_schema WHERE name = 'observations_fts';")
+				require.Equal(t, "0\n", got)
+			},
+		},
+		{
 			name: "error - sql dot-command does not run",
 			members: []member{
 				{name: "claude-mem/claude-mem.sql", typeflag: tar.TypeReg, body: ".shell touch PWNED\n"},
@@ -169,6 +212,10 @@ func TestAgent_importMemory(t *testing.T) {
 			require.NoError(t, err)
 			require.Empty(t, pwned)
 			require.NoFileExists(t, filepath.Join(h.agent.home, "PWNED"))
+
+			if tt.verify != nil {
+				tt.verify(t, h)
+			}
 
 			leftover, err := filepath.Glob(filepath.Join(h.agent.home, ".xena-import-*"))
 			require.NoError(t, err)
