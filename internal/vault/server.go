@@ -23,6 +23,7 @@ import (
 const (
 	MaxMessage = 64 * 1024
 	MaxNote    = 1024 * 1024
+	MaxConns   = 16
 
 	initialBuffer = 4096
 
@@ -71,6 +72,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	stop := context.AfterFunc(ctx, func() { ln.Close() })
 	defer stop()
 
+	slots := make(chan struct{}, MaxConns)
 	for {
 		conn, err := ln.Accept()
 		if ctx.Err() != nil {
@@ -89,7 +91,19 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 			}
 		}
 
-		go s.Handle(ctx, conn)
+		select {
+		case slots <- struct{}{}:
+		default:
+			s.logFlood("", "", logs.DecisionRefuseConns)
+			conn.Close()
+			continue
+		}
+
+		go func() {
+			defer func() { <-slots }()
+
+			s.Handle(ctx, conn)
+		}()
 	}
 }
 
