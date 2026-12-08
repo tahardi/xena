@@ -10,6 +10,8 @@ updates:
     directory: "/modfiles/gitleaks"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-type: "all"
     groups:
