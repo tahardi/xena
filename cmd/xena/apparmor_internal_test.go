@@ -149,6 +149,14 @@ func TestDisplayProfile(t *testing.T) {
 			},
 		},
 		{
+			name: "happy path - reads the shared fontconfig settings the font config links to",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				require.Contains(t, lines, "/usr/share/fontconfig/conf.avail/{,**} r,")
+			},
+		},
+		{
 			name: "happy path - reads its window icon",
 			check: func(t *testing.T, lines []string) {
 				t.Helper()

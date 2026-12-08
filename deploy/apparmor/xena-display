@@ -19,6 +19,7 @@ profile xena-display /usr/bin/xtigervncviewer flags=(attach_disconnected) {
 
   owner @{HOME}/.local/state/xena/display/vnc.sock rw,
   /etc/fonts/** r,
+  /usr/share/fontconfig/conf.avail/{,**} r,
   /usr/share/fonts/{,**} r,
   /usr/local/share/fonts/{,**} r,
   /var/cache/fontconfig/** mr,
