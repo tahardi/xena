@@ -101,3 +101,28 @@ func TestViewerArgs(t *testing.T) {
 		})
 	}
 }
+
+func TestViewerPath(t *testing.T) {
+	tests := []struct {
+		name string
+		want string
+	}{
+		{
+			name: "happy path - pins the tigervnc binary",
+			want: "/usr/bin/xtigervncviewer",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			want := tt.want
+
+			// when
+			got := display.ViewerPath()
+
+			// then
+			require.Equal(t, want, got)
+		})
+	}
+}

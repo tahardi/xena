@@ -176,6 +176,7 @@ setup() {
 		"<network><name>xena</name><bridge name='@BRIDGE@'/><ip address='@BRIDGE_ADDRESS@' prefix='@PREFIX@'/></network>"
 	commit_file deploy/apparmor/usr.local.bin.xena-tokend "profile xena-tokend {}"
 	commit_file deploy/apparmor/usr.local.bin.xena-vault "profile xena-vault {}"
+	commit_file deploy/apparmor/xena-display "profile xena-display {}"
 	commit_file deploy/journald/xena.conf $'[Journal]\nMaxRetentionSec=90day'
 	commit_file deploy/systemd/xena-proxy.service \
 		$'[Service]\nExecStart=/bin/true\nIPAddressAllow=@VM_ADDRESS@/32 127.0.0.53/32\n\n[Install]\nWantedBy=multi-user.target'
@@ -423,7 +424,7 @@ test_install_loads_apparmor() {
 	run_install v0.1.0 >/dev/null
 
 	systemctl_line=$(grep -n '^systemctl' "$FAKE_LOG" | head -1 | cut -d: -f1)
-	for name in usr.local.bin.xena-tokend usr.local.bin.xena-vault; do
+	for name in usr.local.bin.xena-tokend usr.local.bin.xena-vault xena-display; do
 		profile="$root/etc/apparmor.d/$name"
 		assert_file "$profile"
 		assert_mode 644 "$profile"
@@ -1146,7 +1147,7 @@ test_uninstall_removes_apparmor_when_unload_fails() {
 	out=$(FAKE_FAIL=apparmor_parser run_uninstall 2>"$err") || fail "uninstall failed"
 
 	assert_absent "$profile"
-	[[ "$out" == *"uninstalled xena with 2 warnings"* ]] || fail "stdout '$out' does not count 2 warnings"
+	[[ "$out" == *"uninstalled xena with 3 warnings"* ]] || fail "stdout '$out' does not count 3 warnings"
 	grep -qF "warning: unloading apparmor profile usr.local.bin.xena-tokend failed" "$err" ||
 		fail "missing apparmor warning"
 }
@@ -1158,7 +1159,7 @@ test_uninstall_unloads_apparmor() {
 
 	run_uninstall >/dev/null
 
-	for name in usr.local.bin.xena-tokend usr.local.bin.xena-vault; do
+	for name in usr.local.bin.xena-tokend usr.local.bin.xena-vault xena-display; do
 		profile="$root/etc/apparmor.d/$name"
 		assert_absent "$profile"
 		assert_log "apparmor_parser -R $profile"

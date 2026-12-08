@@ -3,7 +3,12 @@ package display
 const (
 	remoteSocket = "/run/xena-display/vnc.sock"
 	host         = "xena-dev"
+	viewer       = "/usr/bin/xtigervncviewer"
 )
+
+func ViewerPath() string {
+	return viewer
+}
 
 func SSHArgs(sshConfig, local string) []string {
 	return []string{
