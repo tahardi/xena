@@ -75,6 +75,9 @@ jobs:
       - name: Run govulncheck
         run: make vuln
 
+      - name: Run govulncheck on the gitleaks modfile
+        run: make vuln-gitleaks
+
   secrets:
     runs-on: ubuntu-latest
     steps:

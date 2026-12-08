@@ -22,6 +22,7 @@ pre-pr: \
 	test-unit \
 	test-cloud \
 	vuln \
+	vuln-gitleaks \
 	secrets \
 	shellcheck \
 	test-shell \
@@ -89,6 +90,12 @@ test-cloud:
 .PHONY: vuln
 vuln: tidy agent
 	@go tool -modfile=$(vuln_modfile) govulncheck ./...
+
+.PHONY: vuln-gitleaks
+vuln-gitleaks:
+	@go tool -modfile=$(vuln_modfile) govulncheck \
+		-C modfiles/gitleaks \
+		github.com/zricethezav/gitleaks/v8
 
 .PHONY: secrets
 secrets:
