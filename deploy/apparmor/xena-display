@@ -13,6 +13,7 @@ profile xena-display /usr/bin/xtigervncviewer flags=(attach_disconnected) {
   deny owner @{HOME}/.vnc/{,**} rwkl,
   deny owner @{HOME}/.config/tigervnc/{,**} rwkl,
   deny owner @{HOME}/.local/{share,state}/tigervnc/{,**} rwkl,
+  deny owner @{HOME}/.cache/fontconfig/{,**} rwkl,
 
   /usr/bin/xtigervncviewer mr,
   /usr/local/cuda-[0-9]*/targets/x86_64-linux/lib/*.so* mr,

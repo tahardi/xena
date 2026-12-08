@@ -149,6 +149,14 @@ func TestDisplayProfile(t *testing.T) {
 			},
 		},
 		{
+			name: "happy path - refuses the font cache in the home folder",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				require.Contains(t, lines, "deny owner @{HOME}/.cache/fontconfig/{,**} rwkl,")
+			},
+		},
+		{
 			name: "happy path - reads the shared fontconfig settings the font config links to",
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
