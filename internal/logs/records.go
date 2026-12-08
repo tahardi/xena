@@ -25,6 +25,7 @@ const (
 	DecisionRefuseRate      = "refuse-rate"
 	DecisionRefuseNoteSize  = "refuse-note-size"
 	DecisionRefuseBudget    = "refuse-budget"
+	DecisionRefuseConns     = "refuse-conns"
 )
 
 const (
