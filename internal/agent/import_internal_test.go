@@ -179,6 +179,7 @@ func TestAgent_importMemory(t *testing.T) {
 
 				got := querySQLite(t, h, "SELECT count(*) FROM sqlite_schema WHERE name = 'observations_fts';")
 				require.Equal(t, "0\n", got)
+				require.Contains(t, h.stderr.String(), "Parse error near line")
 			},
 		},
 		{
@@ -187,6 +188,11 @@ func TestAgent_importMemory(t *testing.T) {
 				{name: "claude-mem/claude-mem.sql", typeflag: tar.TypeReg, body: ".shell touch PWNED\n"},
 			},
 			wantFail: true,
+			verify: func(t *testing.T, h harness) {
+				t.Helper()
+
+				require.Contains(t, h.stderr.String(), "cannot run .shell in safe mode")
+			},
 		},
 	}
 
