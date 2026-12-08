@@ -66,9 +66,15 @@ func TestDisplayProfile(t *testing.T) {
 				t.Helper()
 
 				for _, rule := range apparmortest.FileRules(lines) {
-					path := strings.Fields(strings.TrimPrefix(rule, "owner "))[0]
-					for _, prefix := range []string{"/home", "@{HOMEDIRS}", "/**", "/{"} {
-						require.False(t, strings.HasPrefix(path, prefix), "rule reaches the home folders: %s", rule)
+					for _, field := range strings.Fields(rule) {
+						for _, prefix := range []string{"/home", "@{HOMEDIRS}", "/**", "/{"} {
+							require.False(
+								t,
+								strings.HasPrefix(field, prefix),
+								"rule reaches every home folder or the whole disk: %s",
+								rule,
+							)
+						}
 					}
 				}
 			},
