@@ -7,15 +7,18 @@ profile xena-display /usr/bin/xtigervncviewer flags=(attach_disconnected) {
   include <abstractions/nameservice-strict>
   include <abstractions/X>
   include <abstractions/mesa>
+  include <abstractions/fonts>
 
   network unix stream,
 
   deny owner @{HOME}/.vnc/{,**} rwkl,
   deny owner @{HOME}/.config/tigervnc/{,**} rwkl,
   deny owner @{HOME}/.local/{share,state}/tigervnc/{,**} rwkl,
-  deny owner @{HOME}/.cache/fontconfig/{,**} rwkl,
-  deny owner @{HOME}/.fonts/{,**} rwkl,
-  deny owner @{HOME}/.local/share/fonts/{,**} rwkl,
+  deny owner @{HOME}/.fonts{,.conf,.conf.d,.cache-2}{,/**} mrwkl,
+  deny owner @{HOME}/.{,cache/}fontconfig/{,**} mrwkl,
+  deny owner @{HOME}/.config/fontconfig/{,**} mrwkl,
+  deny owner @{HOME}/.local/share/fonts/{,**} mrwkl,
+  deny owner @{HOME}/{.Fontmatrix,.local/share/Fontmatrix}/{,**} mrwkl,
   deny owner @{HOME}/.icons/{,**} rwkl,
   deny owner @{HOME}/.local/share/icons/{,**} rwkl,
 
@@ -23,13 +26,6 @@ profile xena-display /usr/bin/xtigervncviewer flags=(attach_disconnected) {
   /usr/local/cuda-[0-9]*/targets/x86_64-linux/lib/*.so* mr,
 
   owner @{HOME}/.local/state/xena/display/vnc.sock rw,
-  /etc/fonts/** r,
-  /usr/share/fontconfig/conf.avail/{,**} r,
-  /usr/share/fonts/{,**} r,
-  /usr/local/share/fonts/{,**} r,
-  /usr/share/poppler/cMap/{,**} r,
-  /var/cache/fontconfig/** mr,
-  /usr/share/libthai/thbrk.tri r,
   /usr/share/icons/{,**} r,
   /usr/share/pixmaps/{,**} r,
   @{sys}/devices/system/node/ r,

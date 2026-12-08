@@ -149,36 +149,27 @@ func TestDisplayProfile(t *testing.T) {
 			},
 		},
 		{
-			name: "happy path - refuses the font cache in the home folder",
+			name: "happy path - takes the stock font rules",
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
 
-				require.Contains(t, lines, "deny owner @{HOME}/.cache/fontconfig/{,**} rwkl,")
+				require.Contains(t, lines, "include <abstractions/fonts>")
 			},
 		},
 		{
-			name: "happy path - refuses font folders in the home folder",
+			name: "happy path - refuses every home font path the stock font rules grant",
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
 
-				require.Contains(t, lines, "deny owner @{HOME}/.fonts/{,**} rwkl,")
-				require.Contains(t, lines, "deny owner @{HOME}/.local/share/fonts/{,**} rwkl,")
-			},
-		},
-		{
-			name: "happy path - reads the poppler character maps the system font folder links to",
-			check: func(t *testing.T, lines []string) {
-				t.Helper()
-
-				require.Contains(t, lines, "/usr/share/poppler/cMap/{,**} r,")
-			},
-		},
-		{
-			name: "happy path - reads the shared fontconfig settings the font config links to",
-			check: func(t *testing.T, lines []string) {
-				t.Helper()
-
-				require.Contains(t, lines, "/usr/share/fontconfig/conf.avail/{,**} r,")
+				for _, deny := range []string{
+					"deny owner @{HOME}/.fonts{,.conf,.conf.d,.cache-2}{,/**} mrwkl,",
+					"deny owner @{HOME}/.{,cache/}fontconfig/{,**} mrwkl,",
+					"deny owner @{HOME}/.config/fontconfig/{,**} mrwkl,",
+					"deny owner @{HOME}/.local/share/fonts/{,**} mrwkl,",
+					"deny owner @{HOME}/{.Fontmatrix,.local/share/Fontmatrix}/{,**} mrwkl,",
+				} {
+					require.Contains(t, lines, deny)
+				}
 			},
 		},
 		{
