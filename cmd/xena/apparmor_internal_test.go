@@ -157,6 +157,23 @@ func TestDisplayProfile(t *testing.T) {
 			},
 		},
 		{
+			name: "happy path - refuses font folders in the home folder",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				require.Contains(t, lines, "deny owner @{HOME}/.fonts/{,**} rwkl,")
+				require.Contains(t, lines, "deny owner @{HOME}/.local/share/fonts/{,**} rwkl,")
+			},
+		},
+		{
+			name: "happy path - reads the poppler character maps the system font folder links to",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				require.Contains(t, lines, "/usr/share/poppler/cMap/{,**} r,")
+			},
+		},
+		{
 			name: "happy path - reads the shared fontconfig settings the font config links to",
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
