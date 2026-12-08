@@ -165,11 +165,21 @@ func TestDisplayProfile(t *testing.T) {
 			},
 		},
 		{
-			name: "happy path - reads its window icon",
+			name: "happy path - reads system icons and cursor themes",
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
 
-				require.Contains(t, lines, "/usr/share/icons/hicolor/*/apps/tigervnc.png r,")
+				require.Contains(t, lines, "/usr/share/icons/{,**} r,")
+				require.Contains(t, lines, "/usr/share/pixmaps/{,**} r,")
+			},
+		},
+		{
+			name: "happy path - refuses cursor themes in the home folder",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				require.Contains(t, lines, "deny owner @{HOME}/.icons/{,**} rwkl,")
+				require.Contains(t, lines, "deny owner @{HOME}/.local/share/icons/{,**} rwkl,")
 			},
 		},
 		{

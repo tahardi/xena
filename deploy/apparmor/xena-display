@@ -14,6 +14,8 @@ profile xena-display /usr/bin/xtigervncviewer flags=(attach_disconnected) {
   deny owner @{HOME}/.config/tigervnc/{,**} rwkl,
   deny owner @{HOME}/.local/{share,state}/tigervnc/{,**} rwkl,
   deny owner @{HOME}/.cache/fontconfig/{,**} rwkl,
+  deny owner @{HOME}/.icons/{,**} rwkl,
+  deny owner @{HOME}/.local/share/icons/{,**} rwkl,
 
   /usr/bin/xtigervncviewer mr,
   /usr/local/cuda-[0-9]*/targets/x86_64-linux/lib/*.so* mr,
@@ -25,7 +27,8 @@ profile xena-display /usr/bin/xtigervncviewer flags=(attach_disconnected) {
   /usr/local/share/fonts/{,**} r,
   /var/cache/fontconfig/** mr,
   /usr/share/libthai/thbrk.tri r,
-  /usr/share/icons/hicolor/*/apps/tigervnc.png r,
+  /usr/share/icons/{,**} r,
+  /usr/share/pixmaps/{,**} r,
   @{sys}/devices/system/node/ r,
   /etc/vulkan/{icd.d,{explicit,implicit}_layer.d}/{,*.json} r,
   /usr/share/vulkan/{icd.d,{explicit,implicit}_layer.d}/{,*.json} r,
