@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -22,7 +23,11 @@ import (
 	"github.com/tahardi/xena/internal/vault"
 )
 
-const budgetLimit = 1 << 20
+const (
+	budgetLimit = 1 << 20
+	socketRate  = 100
+	pingRequest = `{"jsonrpc":"2.0","id":1,"method":"ping","params":{}}` + "\n"
+)
 
 var (
 	errUnexpectedRecord = errors.New("unexpected record")
@@ -1263,42 +1268,138 @@ func TestServer_Handle(t *testing.T) {
 	})
 }
 
-func TestServer_Serve(t *testing.T) {
-	// given
+func newSocketServer(t *testing.T) (string, *fakeLog) {
+	t.Helper()
+
 	socket := filepath.Join(t.TempDir(), "vault.sock")
 	var lc net.ListenConfig
 	ln, err := lc.Listen(t.Context(), "unix", socket)
 	require.NoError(t, err)
 
 	now := func() time.Time { return time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC) }
+	log := &fakeLog{}
 	server := &vault.Server{
-		Policy:  vault.NewPolicy(t.TempDir()),
-		Notes:   &fakeNotes{},
-		Log:     &fakeLog{},
-		Limit:   vault.NewBucket(10, 10, now),
-		Now:     now,
-		Version: "v-test",
-		Logger:  slog.New(slog.DiscardHandler),
+		Policy:   vault.NewPolicy(t.TempDir()),
+		Notes:    &fakeNotes{},
+		Log:      log,
+		Limit:    vault.NewBucket(socketRate, socketRate, now),
+		LogLimit: vault.NewBucket(socketRate, socketRate, now),
+		Now:      now,
+		Version:  "v-test",
+		Logger:   slog.New(slog.DiscardHandler),
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(ctx, ln) }()
 
-	// when
+	t.Cleanup(func() {
+		cancel()
+		require.NoError(t, <-done)
+	})
+
+	return socket, log
+}
+
+func TestServer_Serve(t *testing.T) {
+	t.Run("happy path - answers a request on the socket", func(t *testing.T) {
+		// given
+		socket, _ := newSocketServer(t)
+		var dialer net.Dialer
+
+		// when
+		conn, err := dialer.DialContext(t.Context(), "unix", socket)
+		require.NoError(t, err)
+		defer conn.Close()
+
+		_, err = conn.Write([]byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}` + "\n"))
+		require.NoError(t, err)
+		line, err := bufio.NewReader(conn).ReadBytes('\n')
+
+		// then
+		require.NoError(t, err)
+		require.Contains(t, string(line), `"xena-vault"`)
+	})
+
+	t.Run("happy path - accepts a new connection after one closes", func(t *testing.T) {
+		// given
+		socket, _ := newSocketServer(t)
+		first, _ := dialAndPing(t, socket)
+		for range vault.MaxConns - 1 {
+			dialAndPing(t, socket)
+		}
+
+		// when
+		require.NoError(t, first.Close())
+
+		// then
+		require.Eventually(t, func() bool {
+			var dialer net.Dialer
+			conn, err := dialer.DialContext(t.Context(), "unix", socket)
+			if err != nil {
+				return false
+			}
+			defer conn.Close()
+
+			if conn.SetDeadline(time.Now().Add(time.Second)) != nil {
+				return false
+			}
+
+			if _, err := conn.Write([]byte(pingRequest)); err != nil {
+				return false
+			}
+
+			line, err := bufio.NewReader(conn).ReadBytes('\n')
+			return err == nil && strings.Contains(string(line), `"result"`)
+		}, 5*time.Second, 50*time.Millisecond)
+	})
+
+	t.Run("error - refuses a connection over the cap", func(t *testing.T) {
+		// given
+		socket, log := newSocketServer(t)
+		var dialer net.Dialer
+		first, firstReader := dialAndPing(t, socket)
+		for range vault.MaxConns - 1 {
+			dialAndPing(t, socket)
+		}
+
+		// when
+		extra, err := dialer.DialContext(t.Context(), "unix", socket)
+		require.NoError(t, err)
+		defer extra.Close()
+
+		require.NoError(t, extra.SetReadDeadline(time.Now().Add(2*time.Second)))
+		_, readErr := bufio.NewReader(extra).ReadBytes('\n')
+
+		// then
+		require.ErrorIs(t, readErr, io.EOF)
+		require.Equal(t, []logs.GatewayEntry{entry("", "", "refuse-conns")}, log.decisions())
+		require.Contains(t, ping(t, first, firstReader), `"result"`)
+	})
+}
+
+func dialAndPing(t *testing.T, socket string) (net.Conn, *bufio.Reader) {
+	t.Helper()
+
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(t.Context(), "unix", socket)
 	require.NoError(t, err)
-	defer conn.Close()
+	t.Cleanup(func() { conn.Close() })
 
-	_, err = conn.Write([]byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}` + "\n"))
+	reader := bufio.NewReader(conn)
+	require.Contains(t, ping(t, conn, reader), `"result"`)
+
+	return conn, reader
+}
+
+func ping(t *testing.T, conn net.Conn, reader *bufio.Reader) string {
+	t.Helper()
+
+	_, err := conn.Write([]byte(pingRequest))
 	require.NoError(t, err)
-	line, err := bufio.NewReader(conn).ReadBytes('\n')
 
-	// then
+	line, err := reader.ReadBytes('\n')
 	require.NoError(t, err)
-	require.Contains(t, string(line), `"xena-vault"`)
 
-	cancel()
-	require.NoError(t, <-done)
+	return string(line)
 }

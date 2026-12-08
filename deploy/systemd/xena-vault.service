@@ -11,11 +11,16 @@ Environment=TMPDIR=%C/xena/vault
 Environment=PYTHONDONTWRITEBYTECODE=1
 CacheDirectory=xena/vault
 NoNewPrivileges=yes
+KeyringMode=private
 LockPersonality=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 RestrictNamespaces=yes
 SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallFilter=sched_setaffinity mbind
+SystemCallErrorNumber=EPERM
 RestrictAddressFamilies=AF_UNIX
 
 [Install]
