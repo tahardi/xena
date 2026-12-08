@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -83,6 +84,13 @@ func TestVaultUnit(t *testing.T) {
 	for _, line := range lines {
 		require.False(t, strings.HasPrefix(line, "User="), "user services run as the desktop user")
 	}
+
+	require.Less(
+		t,
+		slices.Index(lines, "SystemCallFilter=~@privileged @resources"),
+		slices.Index(lines, "SystemCallFilter=sched_setaffinity mbind"),
+		"the allow line must follow the deny line, because systemd applies filter lines in order",
+	)
 
 	require.Empty(t, namespaced, "user units cannot use namespace sandboxing on hosts that restrict user namespaces")
 	require.Empty(
