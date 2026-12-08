@@ -28,7 +28,7 @@ trap 'rm -f "$journal"' EXIT
 	as_root journalctl --system --since "$since" -o json --no-pager
 } >"$journal"
 
-python3 -I - "$unistd" "$journal" <<'PY' | LC_ALL=C sort -u | LC_ALL=C sort -s -k2,2
+report=$(python3 -I - "$unistd" "$journal" <<'PY' | LC_ALL=C sort -u | LC_ALL=C sort -s -k2,2
 import json
 import re
 import sys
@@ -43,6 +43,7 @@ EXPECTED = {
     "error xena-audit xena-audit.service: Failed with result 'exit-code'.",
     "error xena-audit xena-audit.service: Main process exited, code=exited, status=1/FAILURE",
 }
+SUPPRESSED = re.compile(r"kauditd_printk_skb: (\d+) callbacks suppressed")
 TRACE_DROP_IN = re.compile(r"xena-trace\.conf:\d+: System call \S+ is not known, ignoring")
 
 syscalls = {}
@@ -130,6 +131,7 @@ def unit_error(entry, text):
     return " ".join(["error", unit.removesuffix(".service"), text])
 
 
+dropped = 0
 with open(sys.argv[2]) as f:
     for line in f:
         try:
@@ -141,6 +143,11 @@ with open(sys.argv[2]) as f:
         if isinstance(text, list):
             text = bytes(text).decode(errors="replace")
         if not isinstance(text, str):
+            continue
+
+        suppressed = SUPPRESSED.search(text)
+        if suppressed:
+            dropped += int(suppressed.group(1))
             continue
 
         if 'apparmor="ALLOWED"' in text or 'apparmor="DENIED"' in text:
@@ -156,4 +163,16 @@ with open(sys.argv[2]) as f:
             item = collapse(" ".join(item.split()))
             if item not in EXPECTED:
                 print(item)
+
+if dropped:
+    print(f"dropped kernel {dropped} log lines, so this report is incomplete")
 PY
+)
+
+if [[ -n "$report" ]]; then
+	printf '%s\n' "$report"
+fi
+
+if grep -q '^dropped ' <<<"$report"; then
+	exit 1
+fi

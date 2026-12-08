@@ -1,0 +1,39 @@
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile xena-display /usr/bin/xtigervncviewer flags=(attach_disconnected) {
+  include <abstractions/base>
+  include <abstractions/nameservice-strict>
+  include <abstractions/X>
+  include <abstractions/mesa>
+  include <abstractions/fonts>
+
+  network unix stream,
+
+  deny owner @{HOME}/.vnc/{,**} rwkl,
+  deny owner @{HOME}/.config/tigervnc/{,**} rwkl,
+  deny owner @{HOME}/.local/{share,state}/tigervnc/{,**} rwkl,
+  deny owner @{HOME}/.fonts{,.conf,.conf.d,.cache-2}{,/**} mrwkl,
+  deny owner @{HOME}/.{,cache/}fontconfig/{,**} mrwkl,
+  deny owner @{HOME}/.config/fontconfig/{,**} mrwkl,
+  deny owner @{HOME}/.local/share/fonts/{,**} mrwkl,
+  deny owner @{HOME}/{.Fontmatrix,.local/share/Fontmatrix}/{,**} mrwkl,
+  deny owner @{HOME}/.icons/{,**} rwkl,
+  deny owner @{HOME}/.local/share/icons/{,**} rwkl,
+
+  /usr/bin/xtigervncviewer mr,
+  /usr/local/cuda-[0-9]*/targets/x86_64-linux/lib/*.so* mr,
+
+  owner @{HOME}/.local/state/xena/display/vnc.sock rw,
+  /usr/share/icons/{,**} r,
+  /usr/share/pixmaps/{,**} r,
+  @{sys}/devices/system/node/ r,
+  /etc/vulkan/{icd.d,{explicit,implicit}_layer.d}/{,*.json} r,
+  /usr/share/vulkan/{icd.d,{explicit,implicit}_layer.d}/{,*.json} r,
+  /etc/nvidia/nvidia-application-profiles* r,
+  /usr/share/nvidia/nvidia-application-profiles* r,
+  owner @{PROC}/@{pid}/{comm,cmdline} r,
+  owner /dev/pts/[0-9]* rw,
+  /dev/null rw,
+}

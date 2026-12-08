@@ -100,7 +100,7 @@ remove_files() {
 remove_apparmor() {
 	local profile
 
-	for profile in "$destdir"/etc/apparmor.d/usr.local.bin.xena*; do
+	for profile in "$destdir"/etc/apparmor.d/{usr.local.bin.,}xena*; do
 		[[ -f "$profile" ]] || continue
 		as_root apparmor_parser -R "$profile" ||
 			warn "unloading apparmor profile $(basename "$profile") failed"
