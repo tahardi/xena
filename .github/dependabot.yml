@@ -6,6 +6,18 @@ updates:
       interval: "weekly"
     exclude-paths:
       - "modfiles/*"
+  - package-ecosystem: "gomod"
+    directory: "/modfiles/gitleaks"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    allow:
+      - dependency-type: "all"
+    groups:
+      gitleaks-modfile:
+        patterns:
+          - "*"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
