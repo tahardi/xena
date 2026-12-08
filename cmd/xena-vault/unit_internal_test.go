@@ -85,11 +85,14 @@ func TestVaultUnit(t *testing.T) {
 		require.False(t, strings.HasPrefix(line, "User="), "user services run as the desktop user")
 	}
 
-	require.Less(
+	require.IsIncreasing(
 		t,
-		slices.Index(lines, "SystemCallFilter=~@privileged @resources"),
-		slices.Index(lines, "SystemCallFilter=sched_setaffinity mbind"),
-		"the allow line must follow the deny line, because systemd applies filter lines in order",
+		[]int{
+			slices.Index(lines, "SystemCallFilter=@system-service"),
+			slices.Index(lines, "SystemCallFilter=~@privileged @resources"),
+			slices.Index(lines, "SystemCallFilter=sched_setaffinity mbind"),
+		},
+		"systemd applies filter lines in order, so the allow list comes first, then the removal, then the add-back",
 	)
 
 	require.Empty(t, namespaced, "user units cannot use namespace sandboxing on hosts that restrict user namespaces")
