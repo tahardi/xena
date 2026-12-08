@@ -24,17 +24,56 @@ func TestVaultUnit(t *testing.T) {
 		"Environment=PYTHONDONTWRITEBYTECODE=1",
 		"CacheDirectory=xena/vault",
 		"NoNewPrivileges=yes",
+		"KeyringMode=private",
 		"LockPersonality=yes",
 		"RestrictRealtime=yes",
 		"RestrictSUIDSGID=yes",
 		"RestrictNamespaces=yes",
 		"SystemCallArchitectures=native",
+		"SystemCallFilter=@system-service",
+		"SystemCallFilter=~@privileged @resources",
+		"SystemCallFilter=sched_setaffinity mbind",
+		"SystemCallErrorNumber=EPERM",
 		"RestrictAddressFamilies=AF_UNIX",
 		"WantedBy=default.target",
+	}
+	namespacePrefixes := []string{
+		"ProtectSystem=",
+		"ProtectHome=",
+		"PrivateTmp=",
+		"PrivateDevices=",
+		"PrivateUsers=",
+		"ProtectClock=",
+		"ProtectHostname=",
+		"ProtectKernelTunables=",
+		"ProtectKernelModules=",
+		"ProtectKernelLogs=",
+		"ProtectControlGroups=",
+		"CapabilityBoundingSet=",
+		"AmbientCapabilities=",
+	}
+	writeExecPrefixes := []string{
+		"MemoryDenyWriteExecute=",
 	}
 
 	// when
 	lines := strings.Split(string(unit), "\n")
+
+	var namespaced []string
+	var writeExec []string
+	for _, line := range lines {
+		for _, prefix := range namespacePrefixes {
+			if strings.HasPrefix(line, prefix) {
+				namespaced = append(namespaced, line)
+			}
+		}
+
+		for _, prefix := range writeExecPrefixes {
+			if strings.HasPrefix(line, prefix) {
+				writeExec = append(writeExec, line)
+			}
+		}
+	}
 
 	// then
 	for _, want := range wantLines {
@@ -44,4 +83,11 @@ func TestVaultUnit(t *testing.T) {
 	for _, line := range lines {
 		require.False(t, strings.HasPrefix(line, "User="), "user services run as the desktop user")
 	}
+
+	require.Empty(t, namespaced, "user units cannot use namespace sandboxing on hosts that restrict user namespaces")
+	require.Empty(
+		t,
+		writeExec,
+		"the interpreter has no stack program header, so every thread stack is mapped write and execute",
+	)
 }
