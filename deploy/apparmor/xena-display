@@ -23,6 +23,8 @@ profile xena-display /usr/bin/xtigervncviewer flags=(attach_disconnected) {
   /usr/local/share/fonts/{,**} r,
   /var/cache/fontconfig/** mr,
   /usr/share/libthai/thbrk.tri r,
+  /usr/share/icons/hicolor/*/apps/tigervnc.png r,
+  @{sys}/devices/system/node/ r,
   /etc/vulkan/{icd.d,{explicit,implicit}_layer.d}/{,*.json} r,
   /usr/share/vulkan/{icd.d,{explicit,implicit}_layer.d}/{,*.json} r,
   /etc/nvidia/nvidia-application-profiles* r,

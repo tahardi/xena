@@ -149,6 +149,22 @@ func TestDisplayProfile(t *testing.T) {
 			},
 		},
 		{
+			name: "happy path - reads its window icon",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				require.Contains(t, lines, "/usr/share/icons/hicolor/*/apps/tigervnc.png r,")
+			},
+		},
+		{
+			name: "happy path - reads the numa node list for its decoder threads",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				require.Contains(t, lines, "@{sys}/devices/system/node/ r,")
+			},
+		},
+		{
 			name: "happy path - compiles",
 			check: func(t *testing.T, _ []string) {
 				t.Helper()
