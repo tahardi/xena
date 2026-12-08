@@ -61,6 +61,19 @@ func TestDisplayProfile(t *testing.T) {
 			},
 		},
 		{
+			name: "happy path - grants no rule over every home folder or the whole disk",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				for _, rule := range apparmortest.FileRules(lines) {
+					path := strings.Fields(strings.TrimPrefix(rule, "owner "))[0]
+					for _, prefix := range []string{"/home", "@{HOMEDIRS}", "/**", "/{"} {
+						require.False(t, strings.HasPrefix(path, prefix), "rule reaches the home folders: %s", rule)
+					}
+				}
+			},
+		},
+		{
 			name: "happy path - refuses the viewer's own config files",
 			check: func(t *testing.T, lines []string) {
 				t.Helper()

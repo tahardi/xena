@@ -822,6 +822,7 @@ test_trace_loads_profiles_in_complain_mode() {
 
 	assert_log "apparmor_parser -r -C $root/etc/apparmor.d/usr.local.bin.xena-tokend"
 	assert_log "apparmor_parser -r -C $root/etc/apparmor.d/usr.local.bin.xena-vault"
+	assert_log "apparmor_parser -r -C $root/etc/apparmor.d/xena-display"
 }
 
 test_trace_enforce_loads_profiles_like_install() {
@@ -1194,6 +1195,18 @@ test_uninstall_keeps_other_binaries() {
 	assert_file "$root/usr/local/bin/xena-unrelated"
 }
 
+test_uninstall_keeps_other_apparmor_profiles() {
+	local profile="$root/etc/apparmor.d/usr.bin.other"
+
+	run_install v0.1.0 >/dev/null
+	touch "$profile"
+
+	run_uninstall >/dev/null
+
+	assert_file "$profile"
+	! grep -qF "apparmor_parser -R $profile" "$FAKE_LOG" || fail "unloaded an unrelated profile"
+}
+
 test_uninstall_purge() {
 	run_install v0.1.0 >/dev/null
 	mkdir -p "$root/var/lib/xena-proxy" "$root/var/lib/xena-watch"
@@ -1563,6 +1576,7 @@ tests=(
 	test_uninstall_idempotent
 	test_uninstall_removes_drop_ins
 	test_uninstall_keeps_other_binaries
+	test_uninstall_keeps_other_apparmor_profiles
 	test_uninstall_purge
 	test_uninstall_purge_skips_missing_accounts
 	test_release_patch_bumps_patch

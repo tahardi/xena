@@ -253,6 +253,15 @@ test_exercise_skips_backup_without_drive() {
 	! grep -q 'xena-backup.service' "$FAKE_LOG" || fail "backup ran without a drive"
 }
 
+test_exercise_says_display_is_untraced() {
+	start_vault
+
+	run_exercise >"$work/out"
+
+	grep -qxF ">> untraced: xena-display, because the exercise runs with the VM stopped; open xena display by hand to trace it" \
+		"$work/out" || fail "display skip not said"
+}
+
 test_exercise_runs_backup_with_drive() {
 	start_vault
 	echo "mount: /media/test/xena-backup" >"$work/user-config/backup.yaml"
@@ -393,6 +402,7 @@ tests=(
 	test_exercise_announces_before_each_touch_and_dialog
 	test_exercise_sends_plain_http_through_the_proxy
 	test_exercise_skips_backup_without_drive
+	test_exercise_says_display_is_untraced
 	test_exercise_runs_backup_with_drive
 	test_exercise_waits_for_the_prompt_socket
 	test_exercise_uses_a_trace_session_without_maple
