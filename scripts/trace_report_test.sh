@@ -140,6 +140,21 @@ test_report_prints_nothing_when_clean() {
 	[[ -z "$got" ]] || fail "got '$got', want nothing"
 }
 
+test_report_fails_when_kernel_dropped_lines() {
+	local got status=0
+
+	printf '%s\n' \
+		'{"MESSAGE":"kauditd_printk_skb: 293 callbacks suppressed","PRIORITY":"4"}' \
+		'{"MESSAGE":"kauditd_printk_skb: 7 callbacks suppressed","PRIORITY":"4"}' >"$work/kernel.json"
+	: >"$work/user.json"
+	: >"$work/system.json"
+
+	got=$(run_report "2026-11-30 10:00:00") || status=$?
+
+	[[ "$got" == "dropped kernel 300 log lines, so this report is incomplete" ]] || fail "got '$got'"
+	[[ $status -ne 0 ]] || fail "report succeeded, want failure"
+}
+
 test_report_fails_when_journal_fails() {
 	printf '#!/usr/bin/env bash\nexit 1\n' >"$work/fakebin/journalctl"
 
@@ -181,6 +196,7 @@ tests=(
 	test_report_lists_items_grouped_by_service
 	test_report_reads_every_journal_since
 	test_report_prints_nothing_when_clean
+	test_report_fails_when_kernel_dropped_lines
 	test_report_fails_when_journal_fails
 	test_report_needs_since
 )

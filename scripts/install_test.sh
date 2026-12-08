@@ -25,7 +25,7 @@ write_fakes() {
 	mkdir -p "$work/fakebin"
 
 	local name
-	for name in systemctl systemd-sysusers systemd-tmpfiles usermod userdel groupdel chown nft apparmor_parser; do
+	for name in systemctl systemd-sysusers systemd-tmpfiles usermod userdel groupdel chown nft apparmor_parser sysctl; do
 		write_fake "$name" </dev/null
 	done
 
@@ -957,6 +957,27 @@ test_trace_refuses_unknown_mode() {
 	assert_trace_refused "refusing trace mode bogus: want enforce or nothing" bogus
 }
 
+test_trace_lifts_kernel_log_rate_limit() {
+	run_trace trace >/dev/null
+
+	assert_log "sysctl -q -w kernel.printk_ratelimit=0"
+}
+
+test_trace_end_restores_kernel_log_rate_limit() {
+	run_trace trace >/dev/null
+	: >"$FAKE_LOG"
+
+	run_trace trace-end >/dev/null
+
+	assert_log "sysctl -q -w kernel.printk_ratelimit=5"
+}
+
+test_install_leaves_kernel_log_rate_limit_alone() {
+	run_install v0.1.0 >/dev/null
+
+	assert_no_log_match '^sysctl'
+}
+
 test_trace_end_installs_latest_tag() {
 	run_trace trace >/dev/null
 	: >"$FAKE_LOG"
@@ -1553,6 +1574,9 @@ tests=(
 	test_trace_prints_start_time
 	test_trace_announces_token_touch_before_restarting
 	test_trace_end_keeps_trace_state_when_reinstall_fails
+	test_trace_lifts_kernel_log_rate_limit
+	test_trace_end_restores_kernel_log_rate_limit
+	test_install_leaves_kernel_log_rate_limit_alone
 	test_install_removes_leftover_trace_state
 	test_trace_refuses_root
 	test_trace_refuses_while_cut

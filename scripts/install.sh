@@ -466,6 +466,7 @@ write_trace_marker() {
 		printf '%s %s\n' "$trace_commit" "$trace_mode" >"$build_dir/trace-mode"
 		install_file 0644 "$build_dir/trace-mode" "$trace_marker"
 		check_vm_stopped
+		as_root sysctl -q -w kernel.printk_ratelimit=0
 	fi
 }
 
@@ -487,7 +488,8 @@ install_build() {
 	remove_dropped_network
 	define_network
 
-	if [[ -z "$trace_mode" ]]; then
+	if [[ -z "$trace_mode" && -e "$destdir$trace_marker" ]]; then
+		as_root sysctl -q -w kernel.printk_ratelimit=5
 		as_root rm -f "$destdir$trace_marker"
 	fi
 }
