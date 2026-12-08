@@ -66,7 +66,7 @@ func TestDisplayProfile(t *testing.T) {
 				t.Helper()
 
 				for _, rule := range apparmortest.FileRules(lines) {
-					for _, field := range strings.Fields(rule) {
+					for field := range strings.FieldsSeq(rule) {
 						for _, prefix := range []string{"/home", "@{HOMEDIRS}", "/**", "/{"} {
 							require.False(
 								t,
