@@ -21,6 +21,7 @@ var (
 	ErrEmptyValue    = errors.New("refusing empty value")
 	ErrMemoryExists  = errors.New("refusing import: memory exists")
 	ErrUnsafeArchive = errors.New("refusing import: archive holds links, special files, or paths outside it")
+	ErrUnsafeSchema  = errors.New("refusing import: dump holds a schema row that is not an allowed full-text table")
 
 	validCommand = regexp.MustCompile(`^[a-z0-9 -]+$`)
 )
