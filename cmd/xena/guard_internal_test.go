@@ -165,7 +165,15 @@ func TestDefaultGuardDeps(t *testing.T) {
 		wantErrIs   error
 		wantErr     string
 	}{
-		{name: "happy path - builds the ten network cases and two tokend cases", vmYAML: complete},
+		{
+			name:   "happy path - builds the ten network cases, the desktop case, and two tokend cases",
+			vmYAML: complete,
+		},
+		{
+			name:      "happy path - desktop case is registered",
+			vmYAML:    complete,
+			wantCases: []string{"net-desktop-public"},
+		},
 		{
 			name:        "happy path - tokend cases are registered",
 			vmYAML:      complete,
@@ -203,7 +211,7 @@ func TestDefaultGuardDeps(t *testing.T) {
 				require.ErrorContains(t, err, tt.wantErr)
 			default:
 				require.NoError(t, err)
-				assert.Len(t, deps.Cases, 12)
+				assert.Len(t, deps.Cases, 13)
 				assert.Subset(t, guardCaseNames(deps.Cases), tt.wantCases)
 				assert.Subset(t, guardTargets(deps.Cases), tt.wantTargets)
 				assert.Equal(t, "192.168.150.10", deps.Env.VMAddr)

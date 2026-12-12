@@ -15,6 +15,7 @@ import (
 	"github.com/tahardi/xena/internal/config"
 	"github.com/tahardi/xena/internal/firewall"
 	"github.com/tahardi/xena/internal/guard"
+	"github.com/tahardi/xena/internal/netrange"
 	"github.com/tahardi/xena/internal/vmexec"
 )
 
@@ -133,6 +134,7 @@ func defaultGuardDeps(_ context.Context, cmd audit.Commander) (guardDeps, error)
 					return cmd.Output(ctx, ipPath, args...)
 				},
 			}),
+			guard.NewDesktopPublic(netrange.NewLocal(net.InterfaceAddrs, time.Now)),
 			guard.NewTokendUnlisted(cmd),
 			guard.NewTokendProxyUnlisted(
 				cmd,

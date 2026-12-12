@@ -37,7 +37,12 @@ func (s *Server) dialChecked(ctx context.Context, host string, port int) (*count
 
 	for i, addr := range addrs {
 		addrs[i] = addr.Unmap()
-		if netrange.Refused(addrs[i]) {
+
+		refused, err := s.local.Refused(addrs[i])
+		if err != nil {
+			return nil, logs.DecisionRefuseAddress, fmt.Errorf("checking host %s: %w", host, err)
+		}
+		if netrange.Refused(addrs[i]) || refused {
 			return nil, logs.DecisionRefuseAddress, fmt.Errorf("checking host %s: %w", host, ErrRefusedAddress)
 		}
 	}

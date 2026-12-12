@@ -51,6 +51,7 @@ type Server struct {
 	prompter    Prompter
 	log         *logs.Writer
 	logger      *slog.Logger
+	local       *netrange.Local
 
 	mu      sync.Mutex
 	overlay allowlist.Allowlist
@@ -65,6 +66,7 @@ func NewServer(
 	prompter Prompter,
 	log *logs.Writer,
 	logger *slog.Logger,
+	local *netrange.Local,
 ) *Server {
 	return &Server{
 		source:      source,
@@ -75,6 +77,7 @@ func NewServer(
 		prompter:    prompter,
 		log:         log,
 		logger:      logger,
+		local:       local,
 	}
 }
 

@@ -23,6 +23,7 @@ import (
 
 	"github.com/tahardi/xena/internal/allowlist"
 	"github.com/tahardi/xena/internal/logs"
+	"github.com/tahardi/xena/internal/netrange"
 	"github.com/tahardi/xena/internal/proxy"
 )
 
@@ -152,7 +153,20 @@ type proxyFixture struct {
 	prompter *fakePrompter
 	logDir   string
 	log      *logs.Writer
+	local    *netrange.Local
 	upstream chan upstreamRequest
+}
+
+func fakeLocal(err error) *netrange.Local {
+	read := func() ([]net.Addr, error) {
+		return []net.Addr{
+			&net.IPNet{IP: net.ParseIP("203.0.113.5"), Mask: net.CIDRMask(24, 32)},
+			&net.IPNet{IP: net.ParseIP("2001:db8:1::5"), Mask: net.CIDRMask(64, 128)},
+		}, err
+	}
+	now := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+
+	return netrange.NewLocal(read, func() time.Time { return now })
 }
 
 func startEcho(t *testing.T, extra int) string {
@@ -190,6 +204,7 @@ func newProxyFixture(t *testing.T, extra int) *proxyFixture {
 		log:      &logs.Writer{Dir: logDir, Name: "proxy"},
 		resolver: &fakeResolver{answers: map[string][]netip.Addr{}},
 		prompter: &fakePrompter{},
+		local:    fakeLocal(nil),
 		upstream: make(chan upstreamRequest, 1),
 	}
 
@@ -232,6 +247,7 @@ func (f *proxyFixture) start(t *testing.T) {
 		f.prompter,
 		f.log,
 		slog.New(slog.DiscardHandler),
+		f.local,
 	)
 	require.NoError(t, s.LoadOverlay())
 
@@ -857,6 +873,37 @@ func TestServer_ServeHTTP(t *testing.T) {
 		})
 	}
 
+	t.Run("error - refuses an address on a desktop interface", func(t *testing.T) {
+		// given
+		f := newProxyFixture(t, 0)
+		f.resolver.answers["example.com"] = addrs("2001:db8:1::9")
+		f.start(t)
+
+		// when
+		status, _ := f.connect(t, "example.com:443", nil)
+
+		// then
+		require.Equal(t, http.StatusForbidden, status)
+		require.Equal(t, logs.DecisionRefuseAddress, f.entry(t).Decision)
+		require.Empty(t, f.dialer.Calls())
+	})
+
+	t.Run("error - refuses when the interface read fails", func(t *testing.T) {
+		// given
+		f := newProxyFixture(t, 0)
+		f.local = fakeLocal(errFake)
+		f.resolver.answers["example.com"] = addrs("192.0.2.10")
+		f.start(t)
+
+		// when
+		status, _ := f.connect(t, "example.com:443", nil)
+
+		// then
+		require.Equal(t, http.StatusForbidden, status)
+		require.Equal(t, logs.DecisionRefuseAddress, f.entry(t).Decision)
+		require.Empty(t, f.dialer.Calls())
+	})
+
 	t.Run("happy path - always writes overlay", func(t *testing.T) {
 		// given
 		f := newProxyFixture(t, 0)
@@ -1056,6 +1103,7 @@ func TestServer_ServeHTTP(t *testing.T) {
 			proxy.DenyPrompter{},
 			f.log,
 			slog.New(slog.DiscardHandler),
+			f.local,
 		)
 
 		ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -1100,6 +1148,7 @@ func TestServer_ServeHTTP(t *testing.T) {
 			&fakePrompter{},
 			&logs.Writer{Dir: t.TempDir(), Name: "proxy"},
 			slog.New(slog.DiscardHandler),
+			fakeLocal(nil),
 		)
 
 		ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")

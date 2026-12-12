@@ -16,6 +16,7 @@ import (
 	"github.com/tahardi/xena/internal/allowlist"
 	"github.com/tahardi/xena/internal/config"
 	"github.com/tahardi/xena/internal/logs"
+	"github.com/tahardi/xena/internal/netrange"
 	"github.com/tahardi/xena/internal/proxy"
 )
 
@@ -71,6 +72,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 
 	prompter := proxy.NewSocketPrompter(time.Duration(vm.PromptTimeoutSeconds)*time.Second, logger)
+	local := netrange.NewLocal(net.InterfaceAddrs, time.Now)
 
 	server := proxy.NewServer(
 		vmAddr,
@@ -81,6 +83,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		prompter,
 		&logs.Writer{Dir: config.ProxyStateDir(), Name: "proxy", Now: time.Now},
 		logger.With("listener", "vm"),
+		local,
 	)
 
 	if err := server.LoadOverlay(); err != nil {
@@ -96,6 +99,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		proxy.DenyPrompter{},
 		&logs.Writer{Dir: config.ProxyStateDir(), Name: "proxy-tokend", Now: time.Now},
 		logger.With("listener", "tokend"),
+		local,
 	)
 
 	promptLn, err := proxy.ListenSocket(ctx, config.PromptSocket(), config.PromptSocketGroup())

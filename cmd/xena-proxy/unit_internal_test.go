@@ -36,7 +36,7 @@ func TestProxyUnit(t *testing.T) {
 		"CapabilityBoundingSet=",
 		"AmbientCapabilities=",
 		"SystemCallFilter=@chown",
-		"RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
+		"RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK",
 		"IPAddressAllow=@VM_ADDRESS@/32 127.0.0.53/32",
 	}
 	wantDenied := []string{
