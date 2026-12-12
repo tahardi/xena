@@ -239,6 +239,52 @@ func TestRunDisplay(t *testing.T) {
 	}
 }
 
+func TestDisplayProfileLoaded(t *testing.T) {
+	tests := []struct {
+		name    string
+		missing bool
+		loaded  []string
+		want    bool
+	}{
+		{
+			name:   "happy path - loaded beside other profiles",
+			loaded: []string{"xena-display.42", "xena-vault.339"},
+			want:   true,
+		},
+		{
+			name: "error - no profiles loaded",
+		},
+		{
+			name:    "error - apparmor is off",
+			missing: true,
+		},
+		{
+			name:   "error - only other profiles loaded",
+			loaded: []string{"xena-vault.339", "xena-display-old.7"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			dir := t.TempDir()
+			if tt.missing {
+				dir = filepath.Join(dir, "missing")
+			}
+
+			for _, name := range tt.loaded {
+				require.NoError(t, os.Mkdir(filepath.Join(dir, name), 0o700))
+			}
+
+			// when
+			got := displayProfileLoaded(dir)
+
+			// then
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestStartDisplayCommand(t *testing.T) {
 	tests := []struct {
 		name       string
