@@ -26,7 +26,7 @@ write_fakes() {
 
 	local name
 	for name in systemctl systemd-sysusers systemd-tmpfiles usermod userdel groupdel chown setfacl nft \
-		apparmor_parser sysctl; do
+		runuser apparmor_parser sysctl; do
 		write_fake "$name" </dev/null
 	done
 
@@ -394,8 +394,9 @@ test_install_happy_path() {
 	assert_log "chown $(id -un) $root/var/lib/xena-vm"
 	assert_log "chown $(id -un):xena-watch $root/var/lib/xena-desktop"
 	assert_log "chown xena-proxy:xena-proxy $root/var/lib/xena-proxy"
-	assert_log "setfacl -R -m u:$(id -un):rX $root/var/lib/xena-proxy"
-	assert_log "setfacl -m d:u:$(id -un):rx $root/var/lib/xena-proxy"
+	assert_log "runuser -u xena-proxy -- setfacl -R -m u:$(id -un):rX $root/var/lib/xena-proxy"
+	assert_log "runuser -u xena-proxy -- setfacl -m d:u:$(id -un):rx $root/var/lib/xena-proxy"
+	assert_no_log_match '^setfacl -R'
 	assert_log "systemctl daemon-reload"
 	assert_log "systemctl --user daemon-reload"
 	assert_log "systemctl enable xena-nftables.service xena-proxy.service"
