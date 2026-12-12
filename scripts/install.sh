@@ -322,7 +322,8 @@ create_dirs() {
 	make_dir 0755 root /var/lib/xena
 	make_dir 0750 xena-proxy:xena-proxy /var/lib/xena-proxy
 
-	as_root setfacl -m "u:$user:rx" -m "d:u:$user:rx" "$destdir/var/lib/xena-proxy"
+	as_root setfacl -R -m "u:$user:rX" "$destdir/var/lib/xena-proxy"
+	as_root setfacl -m "d:u:$user:rx" "$destdir/var/lib/xena-proxy"
 
 	printf 'd /run/xena-guard 0750 %s xena-watch -\n' "$user" >"$build_dir/xena-guard.conf"
 	install_file 0644 "$build_dir/xena-guard.conf" /etc/tmpfiles.d/xena-guard.conf

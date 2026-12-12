@@ -394,7 +394,8 @@ test_install_happy_path() {
 	assert_log "chown $(id -un) $root/var/lib/xena-vm"
 	assert_log "chown $(id -un):xena-watch $root/var/lib/xena-desktop"
 	assert_log "chown xena-proxy:xena-proxy $root/var/lib/xena-proxy"
-	assert_log "setfacl -m u:$(id -un):rx -m d:u:$(id -un):rx $root/var/lib/xena-proxy"
+	assert_log "setfacl -R -m u:$(id -un):rX $root/var/lib/xena-proxy"
+	assert_log "setfacl -m d:u:$(id -un):rx $root/var/lib/xena-proxy"
 	assert_log "systemctl daemon-reload"
 	assert_log "systemctl --user daemon-reload"
 	assert_log "systemctl enable xena-nftables.service xena-proxy.service"
@@ -960,6 +961,10 @@ test_trace_refuses_while_cut() {
 	touch "$root/var/lib/xena/cut"
 
 	assert_trace_refused "refusing install: vm network is cut, run xena resume first"
+}
+
+test_trace_refuses_without_setfacl() {
+	FAKE_FAIL=setfacl assert_trace_refused "refusing install: setfacl not found, install the acl package"
 }
 
 test_trace_refuses_unknown_mode() {
@@ -1612,6 +1617,7 @@ tests=(
 	test_install_removes_leftover_trace_state
 	test_trace_refuses_root
 	test_trace_refuses_while_cut
+	test_trace_refuses_without_setfacl
 	test_trace_refuses_unknown_mode
 	test_trace_end_installs_latest_tag
 	test_install_usage
