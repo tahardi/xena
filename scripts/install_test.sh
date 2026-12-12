@@ -25,7 +25,8 @@ write_fakes() {
 	mkdir -p "$work/fakebin"
 
 	local name
-	for name in systemctl systemd-sysusers systemd-tmpfiles usermod userdel groupdel chown nft apparmor_parser sysctl; do
+	for name in systemctl systemd-sysusers systemd-tmpfiles usermod userdel groupdel chown setfacl nft \
+		apparmor_parser sysctl; do
 		write_fake "$name" </dev/null
 	done
 
@@ -383,6 +384,8 @@ test_install_happy_path() {
 	assert_mode 711 "$root/var/lib/xena-vm"
 	assert_mode 755 "$root/var/lib/xena-expose"
 	assert_mode 755 "$root/var/lib/xena"
+	assert_dir "$root/var/lib/xena-proxy"
+	assert_mode 750 "$root/var/lib/xena-proxy"
 	assert_absent "$root/usr/local/bin/xena-agent"
 	grep -qxF "d /run/xena-guard 0750 $(id -un) xena-watch -" "$root/etc/tmpfiles.d/xena-guard.conf" ||
 		fail "tmpfiles entry missing"
@@ -390,6 +393,8 @@ test_install_happy_path() {
 	assert_log_match '^systemd-tmpfiles --create'
 	assert_log "chown $(id -un) $root/var/lib/xena-vm"
 	assert_log "chown $(id -un):xena-watch $root/var/lib/xena-desktop"
+	assert_log "chown xena-proxy:xena-proxy $root/var/lib/xena-proxy"
+	assert_log "setfacl -m u:$(id -un):rx -m d:u:$(id -un):rx $root/var/lib/xena-proxy"
 	assert_log "systemctl daemon-reload"
 	assert_log "systemctl --user daemon-reload"
 	assert_log "systemctl enable xena-nftables.service xena-proxy.service"
@@ -596,6 +601,10 @@ test_install_refuses_while_cut() {
 	touch "$root/var/lib/xena/cut"
 
 	assert_refused "refusing install: vm network is cut, run xena resume first" v0.1.0
+}
+
+test_install_refuses_without_setfacl() {
+	FAKE_FAIL=setfacl assert_refused "refusing install: setfacl not found, install the acl package" v0.1.0
 }
 
 test_install_refuses_cut_during_build() {
@@ -1562,6 +1571,7 @@ tests=(
 	test_install_refuses_tag_off_main
 	test_install_refuses_non_v_tag
 	test_install_refuses_while_cut
+	test_install_refuses_without_setfacl
 	test_install_refuses_cut_during_build
 	test_install_refuses_copied_tag
 	test_install_refuses_missing_tag
