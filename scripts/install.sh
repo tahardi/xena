@@ -273,6 +273,16 @@ install_files() {
 install_apparmor() {
 	local file profile
 
+	for profile in "$destdir"/etc/apparmor.d/{usr.local.bin.,}xena*; do
+		if [[ ! -f "$profile" || -f "$build_dir/deploy/apparmor/$(basename "$profile")" ]]; then
+			continue
+		fi
+
+		as_root apparmor_parser -R "$profile" ||
+			warn "unloading apparmor profile $(basename "$profile") failed"
+		as_root rm -f "$profile"
+	done
+
 	for file in "$build_dir"/deploy/apparmor/*; do
 		if [[ ! -f "$file" ]]; then
 			continue

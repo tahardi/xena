@@ -1153,6 +1153,27 @@ test_install_skips_missing_apparmor() {
 	assert_no_log_match '^apparmor_parser'
 }
 
+test_install_removes_dropped_apparmor() {
+	local other="$root/etc/apparmor.d/usr.bin.other"
+
+	run_install v0.1.0 >/dev/null
+	touch "$other"
+	git -C "$clone" rm -q deploy/apparmor/xena-display
+	git -C "$clone" commit -q -m drop
+	git -C "$clone" push -q origin main
+	signed_tag "$work/key" v0.2.0
+	: >"$FAKE_LOG"
+
+	run_install v0.2.0 >/dev/null
+
+	assert_absent "$root/etc/apparmor.d/xena-display"
+	assert_log "apparmor_parser -R $root/etc/apparmor.d/xena-display"
+	assert_file "$root/etc/apparmor.d/usr.local.bin.xena-tokend"
+	assert_file "$other"
+	assert_no_log_match "^apparmor_parser -R .*xena-tokend"
+	assert_no_log_match "^apparmor_parser -R .*usr.bin.other"
+}
+
 test_install_stops_when_apparmor_fails() {
 	if FAKE_FAIL=apparmor_parser run_install v0.1.0 >/dev/null 2>&1; then
 		fail "install succeeded, want failure"
@@ -1522,6 +1543,7 @@ tests=(
 	test_install_idempotent
 	test_install_loads_apparmor
 	test_install_skips_missing_apparmor
+	test_install_removes_dropped_apparmor
 	test_install_stops_when_apparmor_fails
 	test_install_seeds_vault_model
 	test_install_keeps_seeded_vault_model
