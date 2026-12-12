@@ -331,6 +331,7 @@ expose_and_unexpose() {
 	if ! as_root systemctl start xena-expose@8081-1.service; then
 		refuse "exposing failed: run sudo systemctl start xena-unexpose@8081.service"
 	fi
+
 	if ! as_root systemctl start xena-unexpose@8081.service; then
 		refuse "closing failed: run sudo systemctl start xena-unexpose@8081.service"
 	fi

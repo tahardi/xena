@@ -96,7 +96,11 @@ func seedExposures(t *testing.T, path string, ports ...int) {
 
 	entries := make([]expose.Exposure, 0, len(ports))
 	for _, port := range ports {
-		entries = append(entries, expose.Exposure{Port: port, From: testIPhoneAddr, ExpiresAt: time.Now().Add(time.Hour)})
+		entries = append(entries, expose.Exposure{
+			Port:      port,
+			From:      testIPhoneAddr,
+			ExpiresAt: time.Now().Add(time.Hour),
+		})
 	}
 
 	data, err := yaml.Marshal(expose.State{Version: 1, Exposed: entries})

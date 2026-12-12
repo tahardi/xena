@@ -379,6 +379,18 @@ test_exercise_exposes_then_unexposes() {
 	assert_before "$FAKE_LOG" "systemctl start xena-expose@8081-1.service" "systemctl start xena-unexpose@8081.service"
 }
 
+test_exercise_says_how_to_unexpose_when_expose_fails() {
+	local err
+
+	start_vault
+
+	if err=$(FAKE_SYSTEMCTL_FAIL=xena-expose@8081-1.service run_exercise 2>&1 >/dev/null); then
+		fail "exercise succeeded, want failure"
+	fi
+	[[ "$err" == *"run sudo systemctl start xena-unexpose@8081.service"* ]] || fail "stderr '$err' has no unexpose hint"
+	! grep -qxF "systemctl start xena-unexpose@8081.service" "$FAKE_LOG" || fail "unexpose started after expose failed"
+}
+
 test_exercise_says_how_to_unexpose_when_unexpose_fails() {
 	local err
 
@@ -433,6 +445,7 @@ tests=(
 	test_exercise_cuts_then_resumes
 	test_exercise_says_how_to_resume_when_resume_fails
 	test_exercise_exposes_then_unexposes
+	test_exercise_says_how_to_unexpose_when_expose_fails
 	test_exercise_says_how_to_unexpose_when_unexpose_fails
 )
 
