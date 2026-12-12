@@ -86,6 +86,11 @@ func TestVMFirewall_Run(t *testing.T) {
 			// then
 			require.NoError(t, err)
 			require.Equal(t, tt.want, severities(got))
+			for _, finding := range got {
+				require.Contains(t, finding.Fix, "systemctl restart xena-nftables.service")
+				require.Contains(t, finding.Fix, "systemctl start xena-tokend-fence@$(id -u).service")
+			}
+
 			for i, msg := range tt.msgs {
 				require.Equal(t, msg, got[i].Message)
 			}

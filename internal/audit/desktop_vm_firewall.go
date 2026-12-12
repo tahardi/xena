@@ -10,7 +10,8 @@ import (
 
 const (
 	nftPath       = "/usr/sbin/nft"
-	vmFirewallFix = "Run sudo systemctl restart xena-nftables.service, then xena audit again."
+	vmFirewallFix = "Run sudo systemctl restart xena-nftables.service. If xena-tokend is running, " +
+		"also run systemctl start xena-tokend-fence@$(id -u).service. Then run xena audit again."
 )
 
 type VMFirewall struct {
