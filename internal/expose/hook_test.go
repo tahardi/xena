@@ -20,16 +20,22 @@ func TestQemuHook(t *testing.T) {
 		args     []string
 		fakeExit int
 		want     string
+		wantLog  string
 	}{
-		{name: "happy path - release closes exposures", args: []string{"xena-dev", "release", "end"}, want: "firewall unexpose-all\n"},
+		{
+			name: "happy path - release closes exposures",
+			args: []string{"xena-dev", "release", "end"},
+			want: "firewall unexpose-all\n",
+		},
 		{name: "happy path - stopped does nothing", args: []string{"xena-dev", "stopped", "end"}},
 		{name: "happy path - started does nothing", args: []string{"xena-dev", "started", "begin"}},
 		{name: "happy path - other domain does nothing", args: []string{"other-vm", "release", "end"}},
 		{
-			name:     "happy path - failed close still exits 0",
+			name:     "happy path - failed close still exits 0 and logs",
 			args:     []string{"xena-dev", "release", "end"},
 			fakeExit: 1,
 			want:     "firewall unexpose-all\n",
+			wantLog:  "-t xena closing exposed ports on VM stop failed\n",
 		},
 	}
 	for _, tt := range tests {
@@ -41,9 +47,13 @@ func TestQemuHook(t *testing.T) {
 			script := "#!/usr/bin/env bash\necho \"$*\" >> " + calls + "\nexit " + strconv.Itoa(tt.fakeExit) + "\n"
 			require.NoError(t, os.WriteFile(fake, []byte(script), 0o755))
 
+			logs := filepath.Join(dir, "logs")
+			logger := "#!/usr/bin/env bash\necho \"$*\" >> " + logs + "\n"
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "logger"), []byte(logger), 0o755))
+
 			// #nosec G204 -- the test runs the repo's own hook with fixed arguments from the table.
 			cmd := exec.CommandContext(t.Context(), "bash", append(append([]string{hookPath}, tt.args...), "-")...)
-			cmd.Env = append(os.Environ(), "XENA_BIN="+fake)
+			cmd.Env = append(os.Environ(), "XENA_BIN="+fake, "PATH="+dir+":"+os.Getenv("PATH"))
 			cmd.Stdin = strings.NewReader("<domain/>")
 
 			// when
@@ -51,6 +61,14 @@ func TestQemuHook(t *testing.T) {
 
 			// then
 			require.NoError(t, err, string(out))
+
+			gotLog, logErr := os.ReadFile(logs)
+			if tt.wantLog == "" {
+				require.ErrorIs(t, logErr, os.ErrNotExist)
+			} else {
+				require.NoError(t, logErr)
+				assert.Equal(t, tt.wantLog, string(gotLog))
+			}
 
 			got, readErr := os.ReadFile(calls)
 			if tt.want == "" {

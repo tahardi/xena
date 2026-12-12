@@ -4,5 +4,7 @@ set -euo pipefail
 xena="${XENA_BIN:-/usr/local/bin/xena}"
 
 if [[ "${1:-}" == "xena-dev" && "${2:-}" == "release" ]]; then
-	"$xena" firewall unexpose-all || true
+	if ! "$xena" firewall unexpose-all; then
+		logger -t xena "closing exposed ports on VM stop failed" || true
+	fi
 fi

@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/tahardi/xena/internal/expose"
 )
@@ -90,12 +91,26 @@ func setupExposeEnv(t *testing.T, vmConfig string) string {
 	return dir
 }
 
+func seedExposures(t *testing.T, path string, ports ...int) {
+	t.Helper()
+
+	entries := make([]expose.Exposure, 0, len(ports))
+	for _, port := range ports {
+		entries = append(entries, expose.Exposure{Port: port, From: testIPhoneAddr, ExpiresAt: time.Now().Add(time.Hour)})
+	}
+
+	data, err := yaml.Marshal(expose.State{Version: 1, Exposed: entries})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, data, 0o644))
+}
+
 func TestRunExpose(t *testing.T) {
 	tests := []struct {
 		name        string
 		args        []string
 		startErr    error
 		cut         bool
+		noConfig    bool
 		wantStarted []string
 		wantOut     string
 		wantErr     error
@@ -125,6 +140,15 @@ func TestRunExpose(t *testing.T) {
 		{name: "error - too many hours", args: []string{"8081", "--hours", "9"}, wantErr: expose.ErrInvalidHours},
 		{name: "error - two ports", args: []string{"8081", "9000"}, wantErr: errExposeUsage},
 		{name: "error - vm cut", args: []string{"8081"}, cut: true, wantErr: expose.ErrVMCut},
+		{name: "error - hours not a number", args: []string{"8081", "--hours", "x"}, wantErr: errExposeUsage},
+		{name: "error - help", args: []string{"--help"}, wantErr: errExposeUsage},
+		{
+			name:       "error - missing vm config",
+			args:       []string{"8081"},
+			noConfig:   true,
+			wantErr:    os.ErrNotExist,
+			wantPrefix: "loading vm config",
+		},
 		{
 			name:        "error - starter fails",
 			args:        []string{"8081"},
@@ -138,6 +162,10 @@ func TestRunExpose(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
 			dir := setupExposeEnv(t, exposeVMConfig)
+			if tt.noConfig {
+				require.NoError(t, os.Remove(filepath.Join(dir, "vm.yaml")))
+			}
+
 			if tt.cut {
 				require.NoError(t, os.WriteFile(filepath.Join(dir, "cut"), nil, 0o644))
 			}
@@ -208,23 +236,53 @@ func TestRunFirewallExpose(t *testing.T) {
 		wantCalls  []string
 		wantErr    error
 		wantPrefix string
-		wantState  bool
+		seeded     bool
+		wantPorts  []int
 	}{
 		{
-			name:      "happy path - expose",
-			args:      []string{"expose", "8081-4"},
-			wantCalls: []string{"IsCut " + testVMAddr, "Unexpose 8081", "Expose 8081 " + testIPhoneAddr + " " + testVMAddr + " 4h0m0s"},
-			wantState: true,
+			name: "happy path - expose",
+			args: []string{"expose", "8081-4"},
+			wantCalls: []string{
+				"IsCut " + testVMAddr,
+				"Unexpose 8081",
+				"Expose 8081 " + testIPhoneAddr + " " + testVMAddr + " 4h0m0s",
+			},
+			wantPorts: []int{8081},
 		},
 		{name: "error - reserved port", args: []string{"expose", "22-4"}, wantErr: expose.ErrReservedPort},
 		{name: "error - too many hours", args: []string{"expose", "8081-9"}, wantErr: expose.ErrInvalidHours},
 		{name: "error - bad instance", args: []string{"expose", "8081"}, wantErr: expose.ErrInvalidInstance},
 		{name: "error - expose without instance", args: []string{"expose"}, wantErr: errFirewallUsage},
-		{name: "happy path - unexpose", args: []string{"unexpose", "8081"}, wantCalls: []string{"Unexpose 8081"}},
+		{
+			name:      "happy path - unexpose",
+			args:      []string{"unexpose", "8081"},
+			seeded:    true,
+			wantCalls: []string{"Unexpose 8081"},
+			wantPorts: []int{19000},
+		},
 		{name: "error - unexpose bad port", args: []string{"unexpose", "abc"}, wantErr: expose.ErrInvalidPort},
-		{name: "error - unexpose extra argument", args: []string{"unexpose", "8081", "9000"}, wantErr: errFirewallUsage},
-		{name: "happy path - unexpose-all", args: []string{"unexpose-all"}, wantCalls: []string{"UnexposeAll"}},
-		{name: "happy path - cut closes exposures", args: []string{"cut"}, wantCalls: []string{"Cut " + testVMAddr, "UnexposeAll"}},
+		{
+			name:    "error - unexpose extra argument",
+			args:    []string{"unexpose", "8081", "9000"},
+			seeded:  true,
+			wantErr: errFirewallUsage,
+			wantPorts: []int{
+				8081,
+				19000,
+			},
+		},
+		{
+			name:      "happy path - unexpose-all",
+			args:      []string{"unexpose-all"},
+			seeded:    true,
+			wantCalls: []string{"UnexposeAll"},
+		},
+		{
+			name:      "happy path - cut closes exposures",
+			args:      []string{"cut"},
+			seeded:    true,
+			wantCalls: []string{"Cut " + testVMAddr, "UnexposeAll"},
+		},
 		{
 			name:       "error - bad iphone address",
 			args:       []string{"expose", "8081-4"},
@@ -247,6 +305,11 @@ func TestRunFirewallExpose(t *testing.T) {
 			}
 
 			dir := setupExposeEnv(t, vmConfig)
+			statePath := filepath.Join(dir, "exposed.yaml")
+			if tt.seeded {
+				seedExposures(t, statePath, 8081, 19000)
+			}
+
 			fw := &fakeBackend{}
 
 			// when
@@ -267,16 +330,16 @@ func TestRunFirewallExpose(t *testing.T) {
 				assert.True(t, strings.HasPrefix(err.Error(), tt.wantPrefix), err.Error())
 			}
 
-			entries, listErr := expose.List(filepath.Join(dir, "exposed.yaml"), time.Now())
+			entries, listErr := expose.List(statePath, time.Now())
 			require.NoError(t, listErr)
 
-			if tt.wantState {
-				require.Len(t, entries, 1)
-				assert.Equal(t, 8081, entries[0].Port)
-				assert.Equal(t, testIPhoneAddr, entries[0].From)
-			} else {
-				assert.Empty(t, entries)
+			var ports []int
+			for _, entry := range entries {
+				ports = append(ports, entry.Port)
+				assert.Equal(t, testIPhoneAddr, entry.From)
 			}
+
+			assert.Equal(t, tt.wantPorts, ports)
 		})
 	}
 }

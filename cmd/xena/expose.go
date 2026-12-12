@@ -46,7 +46,7 @@ func runExpose(ctx context.Context, args []string, units unitStarter, out io.Wri
 	flags.SetOutput(io.Discard)
 	hours := flags.Int("hours", vm.Expose.DefaultHours, "hours the port stays open")
 	if err := flags.Parse(args); err != nil {
-		return fmt.Errorf("parsing expose flags: %w", err)
+		return fmt.Errorf("%w: %w", errExposeUsage, err)
 	}
 
 	if flags.NArg() == 0 {
@@ -55,7 +55,7 @@ func runExpose(ctx context.Context, args []string, units unitStarter, out io.Wri
 
 	arg := flags.Arg(0)
 	if err := flags.Parse(flags.Args()[1:]); err != nil {
-		return fmt.Errorf("parsing expose flags: %w", err)
+		return fmt.Errorf("%w: %w", errExposeUsage, err)
 	}
 
 	if flags.NArg() > 0 {

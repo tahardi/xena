@@ -326,6 +326,16 @@ cut_and_resume() {
 	fi
 }
 
+expose_and_unexpose() {
+	say "opening VM port 8081 to the iPhone for an hour, then closing it"
+	if ! as_root systemctl start xena-expose@8081-1.service; then
+		refuse "exposing failed: run sudo systemctl start xena-unexpose@8081.service"
+	fi
+	if ! as_root systemctl start xena-unexpose@8081.service; then
+		refuse "closing failed: run sudo systemctl start xena-unexpose@8081.service"
+	fi
+}
+
 main() {
 	check_ready
 	trap cleanup EXIT
@@ -336,9 +346,10 @@ main() {
 	wait_for_token
 	drive_vault
 	cut_and_resume
+	expose_and_unexpose
 
 	say "untraced: xena-display, because the exercise runs with the VM stopped; open xena display by hand to trace it"
-	say "untraced: Xena ships no libvirt qemu hook, so there is nothing to define"
+	say "untraced: the libvirt qemu hook, because it runs only when the VM stops, under libvirtd's own AppArmor profile"
 	say "exercise done"
 }
 

@@ -370,6 +370,26 @@ test_exercise_says_how_to_resume_when_resume_fails() {
 	[[ "$err" == *"run sudo systemctl start xena-resume.service"* ]] || fail "stderr '$err' has no resume hint"
 }
 
+test_exercise_exposes_then_unexposes() {
+	start_vault
+
+	run_exercise >/dev/null
+
+	assert_before "$FAKE_LOG" "systemctl start xena-resume.service" "systemctl start xena-expose@8081-1.service"
+	assert_before "$FAKE_LOG" "systemctl start xena-expose@8081-1.service" "systemctl start xena-unexpose@8081.service"
+}
+
+test_exercise_says_how_to_unexpose_when_unexpose_fails() {
+	local err
+
+	start_vault
+
+	if err=$(FAKE_SYSTEMCTL_FAIL=xena-unexpose@8081.service run_exercise 2>&1 >/dev/null); then
+		fail "exercise succeeded, want failure"
+	fi
+	[[ "$err" == *"run sudo systemctl start xena-unexpose@8081.service"* ]] || fail "stderr '$err' has no unexpose hint"
+}
+
 run_test() {
 	local name=$1
 
@@ -412,6 +432,8 @@ tests=(
 	test_exercise_calls_every_vault_tool
 	test_exercise_cuts_then_resumes
 	test_exercise_says_how_to_resume_when_resume_fails
+	test_exercise_exposes_then_unexposes
+	test_exercise_says_how_to_unexpose_when_unexpose_fails
 )
 
 for t in "${tests[@]}"; do

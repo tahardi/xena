@@ -138,11 +138,20 @@ func TestParseInstance(t *testing.T) {
 	}
 }
 
+func exposeCall(port int, hours string) string {
+	return fmt.Sprintf("Expose %d %s %s %s", port, testFrom, testVMAddr, hours)
+}
+
 func TestExposer_Open(t *testing.T) {
+	both := []expose.Exposure{
+		{Port: 8081, From: testFrom, ExpiresAt: at(11)},
+		{Port: 19000, From: testFrom, ExpiresAt: at(12)},
+	}
 	tests := []struct {
 		name        string
 		state       []expose.Exposure
 		rawState    string
+		missingDir  bool
 		fw          fakeFirewall
 		port        int
 		hours       int
@@ -155,7 +164,7 @@ func TestExposer_Open(t *testing.T) {
 			name:        "happy path - empty state",
 			port:        8081,
 			hours:       4,
-			wantCalls:   []string{"IsCut " + testVMAddr, "Unexpose 8081", "Expose 8081 " + testFrom + " " + testVMAddr + " 4h0m0s"},
+			wantCalls:   []string{"IsCut " + testVMAddr, "Unexpose 8081", exposeCall(8081, "4h0m0s")},
 			wantEntries: []expose.Exposure{{Port: 8081, From: testFrom, ExpiresAt: at(14)}},
 		},
 		{
@@ -182,26 +191,41 @@ func TestExposer_Open(t *testing.T) {
 			hours:      4,
 			wantErr:    errFake,
 			wantPrefix: "exposing port",
-			wantCalls:  []string{"IsCut " + testVMAddr, "Unexpose 8081", "Expose 8081 " + testFrom + " " + testVMAddr + " 4h0m0s"},
+			wantCalls:  []string{"IsCut " + testVMAddr, "Unexpose 8081", exposeCall(8081, "4h0m0s")},
+		},
+		{
+			name:        "error - firewall fails on re-expose keeps other ports",
+			state:       both,
+			fw:          fakeFirewall{exposeErr: errFake},
+			port:        8081,
+			hours:       4,
+			wantErr:     errFake,
+			wantPrefix:  "exposing port",
+			wantCalls:   []string{"IsCut " + testVMAddr, "Unexpose 8081", exposeCall(8081, "4h0m0s")},
+			wantEntries: []expose.Exposure{{Port: 19000, From: testFrom, ExpiresAt: at(12)}},
+		},
+		{
+			name:       "error - saving state fails before the firewall opens",
+			missingDir: true,
+			port:       8081,
+			hours:      4,
+			wantPrefix: "saving exposures",
+			wantCalls:  []string{"IsCut " + testVMAddr, "Unexpose 8081"},
 		},
 		{
 			name:        "happy path - re-expose extends",
 			state:       []expose.Exposure{{Port: 8081, From: testFrom, ExpiresAt: at(11)}},
 			port:        8081,
 			hours:       2,
-			wantCalls:   []string{"IsCut " + testVMAddr, "Unexpose 8081", "Expose 8081 " + testFrom + " " + testVMAddr + " 2h0m0s"},
+			wantCalls:   []string{"IsCut " + testVMAddr, "Unexpose 8081", exposeCall(8081, "2h0m0s")},
 			wantEntries: []expose.Exposure{{Port: 8081, From: testFrom, ExpiresAt: at(12)}},
 		},
 		{
-			name:  "happy path - second port",
-			state: []expose.Exposure{{Port: 8081, From: testFrom, ExpiresAt: at(11)}},
-			port:  19000,
-			hours: 1,
-			wantCalls: []string{
-				"IsCut " + testVMAddr,
-				"Unexpose 19000",
-				"Expose 19000 " + testFrom + " " + testVMAddr + " 1h0m0s",
-			},
+			name:      "happy path - second port",
+			state:     []expose.Exposure{{Port: 8081, From: testFrom, ExpiresAt: at(11)}},
+			port:      19000,
+			hours:     1,
+			wantCalls: []string{"IsCut " + testVMAddr, "Unexpose 19000", exposeCall(19000, "1h0m0s")},
 			wantEntries: []expose.Exposure{
 				{Port: 8081, From: testFrom, ExpiresAt: at(11)},
 				{Port: 19000, From: testFrom, ExpiresAt: at(11)},
@@ -212,27 +236,39 @@ func TestExposer_Open(t *testing.T) {
 			state:       []expose.Exposure{{Port: 3000, From: testFrom, ExpiresAt: at(9)}},
 			port:        8081,
 			hours:       1,
-			wantCalls:   []string{"IsCut " + testVMAddr, "Unexpose 8081", "Expose 8081 " + testFrom + " " + testVMAddr + " 1h0m0s"},
+			wantCalls:   []string{"IsCut " + testVMAddr, "Unexpose 8081", exposeCall(8081, "1h0m0s")},
 			wantEntries: []expose.Exposure{{Port: 8081, From: testFrom, ExpiresAt: at(11)}},
 		},
 		{
-			name:       "error - unexpose before expose fails",
-			fw:         fakeFirewall{unexposeErr: errFake},
-			port:       8081,
-			hours:      4,
-			wantErr:    errFake,
-			wantPrefix: "unexposing port",
-			wantCalls:  []string{"IsCut " + testVMAddr, "Unexpose 8081"},
+			name:        "error - unexpose before expose fails",
+			state:       both,
+			fw:          fakeFirewall{unexposeErr: errFake},
+			port:        8081,
+			hours:       4,
+			wantErr:     errFake,
+			wantPrefix:  "unexposing port",
+			wantCalls:   []string{"IsCut " + testVMAddr, "Unexpose 8081"},
+			wantEntries: both,
 		},
 		{name: "error - reserved port", port: 22, hours: 4, wantErr: expose.ErrReservedPort},
 		{name: "error - bad hours", port: 8081, hours: 0, wantErr: expose.ErrInvalidHours},
 		{name: "error - too many hours", port: 8081, hours: 9, wantErr: expose.ErrInvalidHours},
-		{name: "error - corrupt state", rawState: "version: 9\n", port: 8081, hours: 4, wantErr: config.ErrUnknownVersion},
+		{
+			name:     "error - corrupt state",
+			rawState: "version: 9\n",
+			port:     8081,
+			hours:    4,
+			wantErr:  config.ErrUnknownVersion,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
 			path := filepath.Join(t.TempDir(), "exposed.yaml")
+			if tt.missingDir {
+				path = filepath.Join(t.TempDir(), "missing", "exposed.yaml")
+			}
+
 			if tt.state != nil {
 				writeState(t, path, tt.state...)
 			}
@@ -251,18 +287,24 @@ func TestExposer_Open(t *testing.T) {
 
 			if tt.wantErr != nil || tt.wantPrefix != "" {
 				require.Error(t, err)
-				require.ErrorIs(t, err, tt.wantErr)
+
+				if tt.wantErr != nil {
+					require.ErrorIs(t, err, tt.wantErr)
+				}
+
 				assert.True(t, strings.HasPrefix(err.Error(), tt.wantPrefix), err.Error())
 
 				if tt.rawState == "" {
-					assert.Equal(t, tt.state, readState(t, path))
+					assert.Equal(t, tt.wantEntries, readState(t, path))
 				}
 
 				return
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, expose.Exposure{Port: tt.port, From: testFrom, ExpiresAt: tt.wantEntries[len(tt.wantEntries)-1].ExpiresAt}, got)
+
+			want := expose.Exposure{Port: tt.port, From: testFrom, ExpiresAt: at(10 + tt.hours)}
+			assert.Equal(t, want, got)
 			assert.Equal(t, tt.wantEntries, readState(t, path))
 
 			info, err := os.Stat(path)
@@ -280,12 +322,14 @@ func TestExposer_Close(t *testing.T) {
 	tests := []struct {
 		name        string
 		state       []expose.Exposure
+		rawState    string
 		fw          fakeFirewall
 		port        int
 		wantErr     error
 		wantPrefix  string
 		wantCalls   []string
 		wantEntries []expose.Exposure
+		wantMissing bool
 	}{
 		{
 			name: "happy path - open port",
@@ -298,9 +342,10 @@ func TestExposer_Close(t *testing.T) {
 			wantEntries: []expose.Exposure{{Port: 19000, From: testFrom, ExpiresAt: at(12)}},
 		},
 		{
-			name:      "happy path - not in state",
-			port:      8081,
-			wantCalls: []string{"Unexpose 8081"},
+			name:        "happy path - missing state stays missing",
+			port:        8081,
+			wantCalls:   []string{"Unexpose 8081"},
+			wantMissing: true,
 		},
 		{
 			name:       "error - firewall error",
@@ -309,6 +354,14 @@ func TestExposer_Close(t *testing.T) {
 			port:       8081,
 			wantErr:    errFake,
 			wantPrefix: "unexposing port",
+			wantCalls:  []string{"Unexpose 8081"},
+		},
+		{
+			name:       "error - corrupt state still closes the firewall",
+			rawState:   "version: 9\n",
+			port:       8081,
+			wantErr:    config.ErrUnknownVersion,
+			wantPrefix: "loading exposures",
 			wantCalls:  []string{"Unexpose 8081"},
 		},
 		{name: "error - bad port", port: 0, wantErr: expose.ErrInvalidPort},
@@ -321,6 +374,10 @@ func TestExposer_Close(t *testing.T) {
 				writeState(t, path, tt.state...)
 			}
 
+			if tt.rawState != "" {
+				require.NoError(t, os.WriteFile(path, []byte(tt.rawState), 0o644))
+			}
+
 			fw := tt.fw
 
 			// when
@@ -329,15 +386,19 @@ func TestExposer_Close(t *testing.T) {
 			// then
 			assert.Equal(t, tt.wantCalls, fw.calls)
 
-			if tt.wantErr != nil || tt.wantPrefix != "" {
-				require.Error(t, err)
+			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.True(t, strings.HasPrefix(err.Error(), tt.wantPrefix), err.Error())
 			} else {
 				require.NoError(t, err)
 			}
 
-			if tt.wantErr == nil {
+			if tt.wantMissing {
+				assert.NoFileExists(t, path)
+				return
+			}
+
+			if tt.rawState == "" && tt.port != 0 {
 				assert.Equal(t, tt.wantEntries, readState(t, path))
 			}
 		})
@@ -351,7 +412,11 @@ func TestExposer_CloseAll(t *testing.T) {
 		wantPrefix string
 	}{
 		{name: "happy path - clears state"},
-		{name: "error - firewall error still clears state", fw: fakeFirewall{unexposeAll: errFake}, wantPrefix: "unexposing all"},
+		{
+			name:       "error - firewall error still clears state",
+			fw:         fakeFirewall{unexposeAll: errFake},
+			wantPrefix: "unexposing all",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -30,7 +30,8 @@ const (
 )
 
 var errFirewallUsage = errors.New(
-	"usage: xena firewall cut|resume|reapply|unexpose-all, xena firewall expose PORT-HOURS, or xena firewall unexpose PORT",
+	"usage: xena firewall cut|resume|reapply|unexpose-all, " +
+		"xena firewall expose PORT-HOURS, or xena firewall unexpose PORT",
 )
 
 type firewallBackend interface {
