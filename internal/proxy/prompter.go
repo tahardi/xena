@@ -51,6 +51,7 @@ type openPrompt struct {
 	port   int
 	done   chan struct{}
 	answer Answer
+	err    error
 }
 
 type promptRequest struct {
@@ -95,45 +96,45 @@ func (p *SocketPrompter) Serve(ctx context.Context, ln net.Listener) error {
 func (p *SocketPrompter) Ask(ctx context.Context, host string, port int) (Answer, error) {
 	for {
 		p.mu.Lock()
-		if open, ok := p.open[host]; ok {
-			p.mu.Unlock()
-
-			select {
-			case <-open.done:
-			case <-ctx.Done():
-				return "", ctx.Err()
+		open, ok := p.open[host]
+		if !ok {
+			if len(p.open) >= maxOpenPrompts {
+				p.mu.Unlock()
+				p.logger.Warn("refusing new host prompt", "host", host, "open", maxOpenPrompts)
+				return AnswerTooMany, nil
 			}
 
-			if open.port == port && open.answer != "" {
-				return open.answer, nil
-			}
-			continue
+			open = &openPrompt{port: port, done: make(chan struct{})}
+			p.open[host] = open
+			go p.resolve(open, p.client, host)
 		}
-
-		if len(p.open) >= maxOpenPrompts {
-			p.mu.Unlock()
-			p.logger.Warn("refusing new host prompt", "host", host, "open", maxOpenPrompts)
-			return AnswerTooMany, nil
-		}
-
-		open := &openPrompt{port: port, done: make(chan struct{})}
-		p.open[host] = open
-		client := p.client
 		p.mu.Unlock()
 
-		answer, err := p.prompt(ctx, client, host, port)
+		select {
+		case <-open.done:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
 
-		p.mu.Lock()
-		delete(p.open, host)
-		open.answer = answer
-		p.mu.Unlock()
-
-		close(open.done)
-		return answer, err
+		if open.port == port {
+			return open.answer, open.err
+		}
 	}
 }
 
-func (p *SocketPrompter) prompt(ctx context.Context, client net.Conn, host string, port int) (Answer, error) {
+func (p *SocketPrompter) resolve(open *openPrompt, client net.Conn, host string) {
+	answer, err := p.prompt(client, host, open.port)
+
+	p.mu.Lock()
+	delete(p.open, host)
+	open.answer = answer
+	open.err = err
+	p.mu.Unlock()
+
+	close(open.done)
+}
+
+func (p *SocketPrompter) prompt(client net.Conn, host string, port int) (Answer, error) {
 	if client == nil {
 		p.logger.Warn("no prompt client connected", "host", host)
 		return AnswerDeny, nil
@@ -170,8 +171,6 @@ func (p *SocketPrompter) prompt(ctx context.Context, client net.Conn, host strin
 		return answer, nil
 	case <-timer.C:
 		return AnswerTimeout, nil
-	case <-ctx.Done():
-		return "", ctx.Err()
 	}
 }
 

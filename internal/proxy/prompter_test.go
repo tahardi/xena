@@ -93,6 +93,29 @@ func askAsync(ctx context.Context, wg *sync.WaitGroup, p *proxy.SocketPrompter, 
 	return result
 }
 
+func askAndCancel(t *testing.T, p *proxy.SocketPrompter, c *promptClient, hosts ...string) []promptLine {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	var wg sync.WaitGroup
+	results := make([]*askResult, 0, len(hosts))
+	lines := make([]promptLine, 0, len(hosts))
+	for _, host := range hosts {
+		results = append(results, askAsync(ctx, &wg, p, host, 443))
+		lines = append(lines, c.next())
+	}
+
+	cancel()
+	wg.Wait()
+
+	for _, result := range results {
+		require.ErrorIs(t, result.err, context.Canceled)
+	}
+	return lines
+}
+
 func (c *promptClient) next() promptLine {
 	select {
 	case line := <-c.lines:
@@ -197,6 +220,11 @@ func TestSocketPrompter_Ask(t *testing.T) {
 		{
 			name:   "timeout answer ignored",
 			client: func(c *promptClient) { c.reply(c.next().ID, "timeout") },
+			want:   proxy.AnswerTimeout,
+		},
+		{
+			name:   "too-many answer ignored",
+			client: func(c *promptClient) { c.reply(c.next().ID, "too-many") },
 			want:   proxy.AnswerTimeout,
 		},
 		{
@@ -517,7 +545,7 @@ func TestSocketPrompter_Ask(t *testing.T) {
 		require.Less(t, time.Since(start), 50*time.Millisecond)
 	})
 
-	t.Run("happy path - canceled opener lets waiter prompt", func(t *testing.T) {
+	t.Run("happy path - canceled opener leaves its question to the waiter", func(t *testing.T) {
 		// given
 		p, path := startPrompter(t, time.Second)
 		c := connectClient(t, p, path)
@@ -531,16 +559,61 @@ func TestSocketPrompter_Ask(t *testing.T) {
 
 		// when
 		cancelOpener()
-		second := c.next()
-		c.reply(second.ID, "once")
+		c.quiet(t, 50*time.Millisecond)
+		c.reply(first.ID, "once")
 		wg.Wait()
 
 		// then
 		require.Zero(t, c.missed)
 		require.ErrorIs(t, opener.err, context.Canceled)
-		require.NotEqual(t, first.ID, second.ID)
 		require.NoError(t, waiter.err)
 		require.Equal(t, proxy.AnswerOnce, waiter.answer)
+	})
+
+	t.Run("error - canceled requests keep their slots until a reply", func(t *testing.T) {
+		// given
+		p, path := startPrompter(t, 5*time.Second)
+		c := connectClient(t, p, path)
+		lines := askAndCancel(t, p, c, "a.example.com", "b.example.com", "c.example.com")
+
+		// when
+		got, err := p.Ask(t.Context(), "d.example.com", 443)
+		c.quiet(t, 50*time.Millisecond)
+		c.reply(lines[0].ID, "deny")
+
+		var wg sync.WaitGroup
+		wg.Go(func() { c.reply(c.next().ID, "once") })
+
+		// then
+		require.NoError(t, err)
+		require.Equal(t, proxy.AnswerTooMany, got)
+		require.Eventually(t, func() bool {
+			answer, err := p.Ask(t.Context(), "d.example.com", 443)
+			return err == nil && answer == proxy.AnswerOnce
+		}, time.Second, 5*time.Millisecond)
+
+		wg.Wait()
+		require.Zero(t, c.missed)
+	})
+
+	t.Run("error - canceled requests keep their slots until the timeout", func(t *testing.T) {
+		// given
+		p, path := startPrompter(t, promptTimeout)
+		c := connectClient(t, p, path)
+		askAndCancel(t, p, c, "a.example.com", "b.example.com", "c.example.com")
+
+		// when
+		got, err := p.Ask(t.Context(), "d.example.com", 443)
+
+		// then
+		require.NoError(t, err)
+		require.Equal(t, proxy.AnswerTooMany, got)
+		require.Eventually(t, func() bool {
+			answer, err := p.Ask(t.Context(), "d.example.com", 443)
+			return err == nil && answer == proxy.AnswerTimeout
+		}, 2*time.Second, 5*time.Millisecond)
+		require.Equal(t, "d.example.com", c.next().Host)
+		require.Zero(t, c.missed)
 	})
 
 	t.Run("happy path - shutdown closes client", func(t *testing.T) {
