@@ -108,6 +108,7 @@ secrets:
 shellcheck:
 	@git ls-files -z \
 		'*.sh' \
+		deploy/libvirt/hooks/qemu \
 		vm/cloud-init/files/gh \
 		vm/cloud-init/files/motd-rebuild \
 		| xargs -0 -r shellcheck -x

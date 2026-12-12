@@ -9,7 +9,9 @@ Xena moves agentic coding into a disposable, encrypted VM behind a network wall 
 | `xena version` | Prints the installed version. |
 | `xena secrets put\|list\|verify\|delete` | Store and check secrets in the YubiKey-encrypted secrets store. |
 | `xena audit [--json]` | Checks the desktop against the spec and lists every drift with its fix. Exits non-zero on drift. Runs daily at 04:00. Settings live in `~/.config/xena/audit.yaml`; copy `config/audit.example.yaml` to start. |
-| `xena firewall cut\|resume\|reapply` | Cut or restore the VM's network at the desktop firewall, or re-apply a recorded cut after the table reloads. Root only, normally run by `xena-cut.service`, `xena-resume.service`, and `xena-nftables.service`. |
+| `xena firewall cut\|resume\|reapply\|expose\|unexpose\|unexpose-all` | Cut or restore the VM's network at the desktop firewall, re-apply a recorded cut after the table reloads, or open and close iPhone forwards to VM ports. Root only, normally run by `xena-cut.service`, `xena-resume.service`, `xena-nftables.service`, `xena-expose@.service`, `xena-unexpose@.service`, and the libvirt `qemu` hook. |
+| `xena expose PORT [--hours N]` | Let the iPhone, and nothing else, reach one VM port for app development, for N hours (default 4, at most 8; set in `vm.yaml` under `expose`). Asks for the admin password each time. Refused while the VM network is cut, and for port 22. Closes by itself when the time runs out or the VM stops. |
+| `xena unexpose PORT` | Close a port opened with `xena expose` now. Asks for the admin password. |
 | `xena inventory check [--file-cards]` | Check the token inventory and file rotation cards. |
 | `xena rotate NAME [--file PEM]` | Rotate one token and confirm the old value is rejected; `github-app-key` takes the new key's `.pem` with `--file`. |
 | `xena grant aws\|gcp [--hours N]` | Mint short-lived sandbox credentials into the VM (one touch; GCP re-mints hourly). |

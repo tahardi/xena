@@ -48,6 +48,10 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 		return runAudit(ctx, args[1:], logger)
 	case "firewall":
 		return runFirewall(ctx, args[1:], logger)
+	case "expose":
+		return runExpose(ctx, args[1:], systemctl{}, os.Stdout)
+	case "unexpose":
+		return runUnexpose(ctx, args[1:], systemctl{})
 	case "inventory":
 		home, err := os.UserHomeDir()
 		if err != nil {

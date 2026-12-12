@@ -58,6 +58,7 @@ func TestRunFirewall(t *testing.T) {
 
 			marker := filepath.Join(dir, "cut")
 			t.Setenv("XENA_CUT_MARKER", marker)
+			t.Setenv("XENA_EXPOSE_STATE_DIR", dir)
 
 			if tt.marker {
 				require.NoError(t, os.WriteFile(marker, nil, 0o644))
@@ -185,6 +186,7 @@ func TestApplyFirewall(t *testing.T) {
 
 			marker := filepath.Join(dir, "cut")
 			t.Setenv("XENA_CUT_MARKER", marker)
+			t.Setenv("XENA_EXPOSE_STATE_DIR", dir)
 
 			if tt.marker {
 				require.NoError(t, os.WriteFile(marker, nil, 0o644))
