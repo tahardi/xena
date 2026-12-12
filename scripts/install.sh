@@ -273,6 +273,16 @@ install_files() {
 install_apparmor() {
 	local file profile
 
+	for profile in "$destdir"/etc/apparmor.d/{usr.local.bin.,}xena*; do
+		if [[ ! -f "$profile" || -f "$build_dir/deploy/apparmor/$(basename "$profile")" ]]; then
+			continue
+		fi
+
+		as_root apparmor_parser -R "$profile" ||
+			warn "unloading apparmor profile $(basename "$profile") failed"
+		as_root rm -f "$profile"
+	done
+
 	for file in "$build_dir"/deploy/apparmor/*; do
 		if [[ ! -f "$file" ]]; then
 			continue
@@ -466,6 +476,7 @@ write_trace_marker() {
 		printf '%s %s\n' "$trace_commit" "$trace_mode" >"$build_dir/trace-mode"
 		install_file 0644 "$build_dir/trace-mode" "$trace_marker"
 		check_vm_stopped
+		as_root sysctl -q -w kernel.printk_ratelimit=0
 	fi
 }
 
@@ -487,7 +498,8 @@ install_build() {
 	remove_dropped_network
 	define_network
 
-	if [[ -z "$trace_mode" ]]; then
+	if [[ -z "$trace_mode" && -e "$destdir$trace_marker" ]]; then
+		as_root sysctl -q -w kernel.printk_ratelimit=5
 		as_root rm -f "$destdir$trace_marker"
 	fi
 }

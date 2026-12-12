@@ -337,6 +337,7 @@ main() {
 	drive_vault
 	cut_and_resume
 
+	say "untraced: xena-display, because the exercise runs with the VM stopped; open xena display by hand to trace it"
 	say "untraced: Xena ships no libvirt qemu hook, so there is nothing to define"
 	say "exercise done"
 }

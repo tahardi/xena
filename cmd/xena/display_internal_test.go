@@ -206,7 +206,7 @@ func TestRunDisplay(t *testing.T) {
 				return
 			}
 
-			require.Equal(t, "vncviewer", tt.fake.ran[0])
+			require.Equal(t, "/usr/bin/xtigervncviewer", tt.fake.ran[0])
 			require.Equal(t, local, tt.fake.ran[len(tt.fake.ran)-1])
 			require.True(t, tt.fake.sockAtRun)
 		})

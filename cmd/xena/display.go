@@ -97,7 +97,7 @@ func runDisplay(ctx context.Context, deps displayDeps, stateDir, sshConfig strin
 		return err
 	}
 
-	err = deps.run(ctx, "vncviewer", display.ViewerArgs(local)...)
+	err = deps.run(ctx, display.ViewerPath(), display.ViewerArgs(local)...)
 	if ctx.Err() != nil {
 		return nil
 	}
