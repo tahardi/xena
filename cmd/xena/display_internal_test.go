@@ -84,6 +84,7 @@ func TestRunDisplay(t *testing.T) {
 		fake        *fakeDisplay
 		notifyErr   error
 		stale       bool
+		noProfile   bool
 		wantErr     string
 		wantRan     bool
 		wantStopped bool
@@ -150,6 +151,12 @@ func TestRunDisplay(t *testing.T) {
 			wantRan:     true,
 			wantStopped: true,
 		},
+		{
+			name:      "error - the display profile is not loaded",
+			fake:      &fakeDisplay{makeSock: true},
+			noProfile: true,
+			wantErr:   "missing the xena-display AppArmor profile; rerun make install or enable AppArmor",
+		},
 	}
 
 	for _, tt := range tests {
@@ -164,6 +171,11 @@ func TestRunDisplay(t *testing.T) {
 				require.NoError(t, os.WriteFile(local, nil, 0o600))
 			}
 
+			profiles := t.TempDir()
+			if !tt.noProfile {
+				require.NoError(t, os.MkdirAll(filepath.Join(profiles, "xena-display.42"), 0o700))
+			}
+
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 
@@ -171,19 +183,32 @@ func TestRunDisplay(t *testing.T) {
 			shower := &fakeShower{err: tt.notifyErr}
 			var out bytes.Buffer
 			deps := displayDeps{
-				start:   tt.fake.start,
-				run:     tt.fake.run,
-				desktop: shower,
-				out:     &out,
-				logger:  slog.New(slog.DiscardHandler),
-				timeout: 20 * time.Millisecond,
-				poll:    time.Millisecond,
+				start:    tt.fake.start,
+				run:      tt.fake.run,
+				desktop:  shower,
+				out:      &out,
+				logger:   slog.New(slog.DiscardHandler),
+				profiles: profiles,
+				timeout:  20 * time.Millisecond,
+				poll:     time.Millisecond,
 			}
 
 			// when
 			err := runDisplay(ctx, deps, stateDir, sshConfig)
 
 			// then
+			if tt.noProfile {
+				require.EqualError(t, err, tt.wantErr)
+				require.Nil(t, tt.fake.started)
+				require.Nil(t, tt.fake.ran)
+				require.False(t, tt.fake.stopped)
+				require.Empty(t, out.String())
+				require.Empty(t, shower.shown)
+				require.NoDirExists(t, filepath.Dir(local))
+
+				return
+			}
+
 			info, statErr := os.Stat(filepath.Dir(local))
 			require.NoError(t, statErr)
 			require.Equal(t, os.FileMode(0o700), info.Mode().Perm())
@@ -206,7 +231,8 @@ func TestRunDisplay(t *testing.T) {
 				return
 			}
 
-			require.Equal(t, "/usr/bin/xtigervncviewer", tt.fake.ran[0])
+			require.Equal(t, "/usr/bin/aa-exec", tt.fake.ran[0])
+			require.Equal(t, []string{"-p", "xena-display", "/usr/bin/xtigervncviewer"}, tt.fake.ran[1:4])
 			require.Equal(t, local, tt.fake.ran[len(tt.fake.ran)-1])
 			require.True(t, tt.fake.sockAtRun)
 		})

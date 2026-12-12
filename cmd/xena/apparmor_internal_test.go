@@ -25,6 +25,7 @@ func TestDisplayProfile(t *testing.T) {
 				attach := "profile xena-display /usr/bin/xtigervncviewer flags=(attach_disconnected) {"
 				require.Contains(t, lines, attach)
 				require.Contains(t, attach, display.ViewerPath())
+				require.Contains(t, attach, display.ProfileName())
 			},
 		},
 		{

@@ -126,3 +126,67 @@ func TestViewerPath(t *testing.T) {
 		})
 	}
 }
+
+func TestAAExecPath(t *testing.T) {
+	tests := []struct {
+		name string
+		want string
+	}{
+		{
+			name: "happy path - pins the apparmor exec tool",
+			want: "/usr/bin/aa-exec",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			want := tt.want
+
+			// when
+			got := display.AAExecPath()
+
+			// then
+			require.Equal(t, want, got)
+		})
+	}
+}
+
+func TestAAExecArgs(t *testing.T) {
+	tests := []struct {
+		name  string
+		local string
+		want  []string
+	}{
+		{
+			name:  "happy path - confines the viewer with the display profile",
+			local: "/home/taylor/.local/state/xena/display/vnc.sock",
+			want: []string{
+				"-p", "xena-display",
+				"/usr/bin/xtigervncviewer",
+				"-AcceptClipboard=0",
+				"-SendClipboard=0",
+				"-SendPrimary=0",
+				"-Shared=0",
+				"-SecurityTypes=None",
+				"/home/taylor/.local/state/xena/display/vnc.sock",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			local := tt.local
+
+			// when
+			got := display.AAExecArgs(local)
+
+			// then
+			require.Equal(t, tt.want, got)
+			requireNoForwarding(t, got)
+			require.NotContains(t, got, "-L")
+			require.NotContains(t, got, "--")
+		})
+	}
+}

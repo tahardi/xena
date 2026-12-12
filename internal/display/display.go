@@ -4,10 +4,20 @@ const (
 	remoteSocket = "/run/xena-display/vnc.sock"
 	host         = "xena-dev"
 	viewer       = "/usr/bin/xtigervncviewer"
+	aaExec       = "/usr/bin/aa-exec"
+	profile      = "xena-display"
 )
 
 func ViewerPath() string {
 	return viewer
+}
+
+func AAExecPath() string {
+	return aaExec
+}
+
+func ProfileName() string {
+	return profile
 }
 
 func SSHArgs(sshConfig, local string) []string {
@@ -32,4 +42,8 @@ func ViewerArgs(local string) []string {
 		"-SecurityTypes=None",
 		local,
 	}
+}
+
+func AAExecArgs(local string) []string {
+	return append([]string{"-p", profile, viewer}, ViewerArgs(local)...)
 }

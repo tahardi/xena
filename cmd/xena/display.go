@@ -18,37 +18,41 @@ import (
 )
 
 const (
-	displayTimeout = 10 * time.Second
-	displayPoll    = 100 * time.Millisecond
-	displayDirMode = 0o700
-	displayReason  = "open the VM display"
+	displayTimeout  = 10 * time.Second
+	displayPoll     = 100 * time.Millisecond
+	displayDirMode  = 0o700
+	displayReason   = "open the VM display"
+	displayProfiles = "/sys/kernel/security/apparmor/policy/profiles"
 )
 
 var (
 	errDisplayUsage   = errors.New("usage: xena display")
 	errDisplayTimeout = errors.New("timed out")
 	errSSHExited      = errors.New("ssh exited")
+	errDisplayProfile = errors.New("missing the xena-display AppArmor profile; rerun make install or enable AppArmor")
 )
 
 type displayDeps struct {
-	start   func(ctx context.Context, name string, args ...string) (func(), <-chan error, error)
-	run     func(ctx context.Context, name string, args ...string) error
-	desktop touchShower
-	out     io.Writer
-	logger  *slog.Logger
-	timeout time.Duration
-	poll    time.Duration
+	start    func(ctx context.Context, name string, args ...string) (func(), <-chan error, error)
+	run      func(ctx context.Context, name string, args ...string) error
+	desktop  touchShower
+	out      io.Writer
+	logger   *slog.Logger
+	profiles string
+	timeout  time.Duration
+	poll     time.Duration
 }
 
 func defaultDisplayDeps(logger *slog.Logger) displayDeps {
 	return displayDeps{
-		start:   startDisplayCommand,
-		run:     runDisplayCommand,
-		desktop: notify.Desktop{Run: notify.ExecRun},
-		out:     os.Stderr,
-		logger:  logger,
-		timeout: displayTimeout,
-		poll:    displayPoll,
+		start:    startDisplayCommand,
+		run:      runDisplayCommand,
+		desktop:  notify.Desktop{Run: notify.ExecRun},
+		out:      os.Stderr,
+		logger:   logger,
+		profiles: displayProfiles,
+		timeout:  displayTimeout,
+		poll:     displayPoll,
 	}
 }
 
@@ -66,6 +70,10 @@ func runDisplayCmd(ctx context.Context, args []string, logger *slog.Logger) erro
 }
 
 func runDisplay(ctx context.Context, deps displayDeps, stateDir, sshConfig string) error {
+	if !displayProfileLoaded(deps.profiles) {
+		return errDisplayProfile
+	}
+
 	dir := filepath.Join(stateDir, "display")
 	if err := os.MkdirAll(dir, displayDirMode); err != nil {
 		return fmt.Errorf("creating display directory: %w", err)
@@ -97,7 +105,7 @@ func runDisplay(ctx context.Context, deps displayDeps, stateDir, sshConfig strin
 		return err
 	}
 
-	err = deps.run(ctx, display.ViewerPath(), display.ViewerArgs(local)...)
+	err = deps.run(ctx, display.AAExecPath(), display.AAExecArgs(local)...)
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -107,6 +115,12 @@ func runDisplay(ctx context.Context, deps displayDeps, stateDir, sshConfig strin
 	}
 
 	return nil
+}
+
+func displayProfileLoaded(dir string) bool {
+	loaded, err := filepath.Glob(filepath.Join(dir, display.ProfileName()+".*"))
+
+	return err == nil && len(loaded) > 0
 }
 
 func waitForSocket(ctx context.Context, path string, exited <-chan error, timeout, poll time.Duration) error {
