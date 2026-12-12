@@ -149,7 +149,7 @@ func (a App) InstallationToken(ctx context.Context) (Token, error) {
 	}
 
 	if err := checkPermissions(body.Permissions); err != nil {
-		return Token{}, err
+		return Token{}, errors.Join(err, RevokeToken(ctx, a.API, body.Token, a.HTTP))
 	}
 
 	return Token{Value: body.Token, ExpiresAt: body.ExpiresAt}, nil

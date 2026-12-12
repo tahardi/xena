@@ -226,7 +226,7 @@ users:
     access: API token rotated every 90 days
   - id: github-app
     who: The GitHub App installed on xena, dotclaude, and maple
-    can: Contents and pull requests write, checks and metadata read, nothing else
+    can: Contents, pull requests, checks, and workflows, no administration. Minted VM tokens carry only contents and pull requests write, checks and metadata read
     access: One-hour installation tokens minted by tokend
   - id: service-users
     who: System users with no login, xena-proxy and xena-watch

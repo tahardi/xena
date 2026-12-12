@@ -104,7 +104,7 @@ Any part that runs Claude can be misled, so its trust is a best effort and its l
 - `dev`: the VM user sessions run as. Writes sandbox paths, pushes and opens PRs, uses Jira as the bot and cloud grants. Locked password, no sudo.
 - `automation`: desktop services with the automation key. Only the agent's commands, by forced command.
 - `jira-bot`: the Atlassian bot. Works cards in Taylor's projects, no admin, token rotated every 90 days.
-- `github-app`: the App on xena, dotclaude, and maple. Contents and pull requests write, checks and metadata read, one-hour tokens.
+- `github-app`: the App on xena, dotclaude, and maple. Contents, pull requests, checks, and workflows, no administration. Minted VM tokens carry only contents and pull requests write, checks and metadata read, and last one hour.
 - `service-users`: `xena-proxy` and `xena-watch` system users with no login.
 
 ## Build, Deploy, and Monitor

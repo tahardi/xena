@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -209,6 +210,7 @@ func TestApp_InstallationToken(t *testing.T) {
 	unexpected := []struct {
 		name        string
 		permissions string
+		revokeFails bool
 		wantDetail  string
 	}{
 		{
@@ -228,11 +230,23 @@ func TestApp_InstallationToken(t *testing.T) {
 			permissions: `,"permissions":{"contents":"write","metadata":"read","pull_requests":"write"}`,
 		},
 		{name: "error - no permissions in the response"},
+		{name: "error - unexpected permissions and revoke fails", revokeFails: true},
 	}
 	for _, tt := range unexpected {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
-			app := newApp(t, testKey(t), func(w http.ResponseWriter, _ *http.Request) {
+			revoked := ""
+			app := newApp(t, testKey(t), func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodDelete && r.URL.Path == "/installation/token" {
+					revoked = r.Header.Get("Authorization")
+					if tt.revokeFails {
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+
 				w.WriteHeader(http.StatusCreated)
 				_, _ = w.Write([]byte(`{"token":"ghs_madeup","expires_at":"2026-10-24T13:00:00Z"` + tt.permissions + `}`))
 			})
@@ -242,6 +256,8 @@ func TestApp_InstallationToken(t *testing.T) {
 
 			// then
 			require.ErrorIs(t, err, github.ErrUnexpectedPermissions)
+			assert.Equal(t, tt.revokeFails, errors.Is(err, github.ErrUnexpectedStatus))
+			assert.Equal(t, "Bearer ghs_madeup", revoked)
 			assert.Contains(t, err.Error(), tt.wantDetail)
 			assert.NotContains(t, err.Error(), "ghs_madeup")
 		})

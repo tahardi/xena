@@ -9,7 +9,7 @@ entries:
   - name: github-app-key
     service: github
     owner: Xena GitHub App
-    scope: contents, pull requests, and issues on the installed repos
+    scope: contents, pull requests, checks, and workflows on the installed repos; no administration
     stored: secrets:github-app-key
     rotated: 2026-10-01
     rotation_days: 180
@@ -18,7 +18,7 @@ entries:
   - name: github-installation-token
     service: github
     owner: Xena GitHub App
-    scope: one-hour installation token for the VM
+    scope: one-hour VM token; contents and pull requests write, checks and metadata read on the installed repos
     stored: vm
     rotated: 2026-10-01
     rotation_days: 0
