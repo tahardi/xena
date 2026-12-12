@@ -166,7 +166,7 @@ boundaries:
   - id: vm-to-proxy
     between: [vm-session, proxy]
     crosses: CONNECT and plain HTTP requests
-    checks: Host and port checked against the allowlist and overlay, name resolved only after it passes, names under .test, .invalid, .localhost, and .example resolved only from /etc/hosts and never through DNS, IP literals and private, local, and metadata ranges refused, plus every address on the desktop's own interfaces and the on-link prefix each of its global IPv6 addresses sits in, read from the kernel at dial time and cached for a minute so a rotated ISP prefix needs no reinstall, failing closed when that read has never worked; the home router's public IPv4 is on no desktop interface and is not covered; exact checked address dialed
+    checks: Host and port checked against the allowlist and overlay, name resolved only after it passes, names under .test, .invalid, .localhost, and .example resolved only from /etc/hosts and never through DNS, IP literals and private, local, and metadata ranges refused, plus every address on the desktop's own interfaces and the on-link prefix each of its global IPv6 addresses sits in, never narrower than a /64, read from the kernel at dial time and cached for a minute so a rotated ISP prefix needs no reinstall, failing closed when that read has never worked; the home router's public IPv4 is on no desktop interface and is not covered; exact checked address dialed
   - id: proxy-to-prompt
     between: [proxy, prompt]
     crosses: Questions about unknown hosts

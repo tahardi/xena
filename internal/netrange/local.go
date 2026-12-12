@@ -8,7 +8,10 @@ import (
 	"time"
 )
 
-const localTTL = time.Minute
+const (
+	localTTL     = time.Minute
+	ipv6LinkBits = 64
+)
 
 type Local struct {
 	addrs func() ([]net.Addr, error)
@@ -73,8 +76,8 @@ func localPrefixes(addrs []net.Addr) []netip.Prefix {
 		prefixes = append(prefixes, netip.PrefixFrom(ip, ip.BitLen()))
 
 		ones, bits := ipNet.Mask.Size()
-		if ip.Is6() && ip.IsGlobalUnicast() && bits == ip.BitLen() && ones > 0 && ones < bits {
-			prefixes = append(prefixes, netip.PrefixFrom(ip, ones).Masked())
+		if ip.Is6() && ip.IsGlobalUnicast() && bits == ip.BitLen() && ones > 0 {
+			prefixes = append(prefixes, netip.PrefixFrom(ip, min(ones, ipv6LinkBits)).Masked())
 		}
 	}
 	return prefixes

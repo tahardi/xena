@@ -198,9 +198,20 @@ func TestLocal_Prefixes(t *testing.T) {
 		want  []netip.Prefix
 	}{
 		{
-			name:  "happy path - IPv6 address with no block",
+			name:  "happy path - single IPv6 lease refuses the whole /64",
 			addrs: []net.Addr{&net.IPNet{IP: net.ParseIP("2001:db8:1::5"), Mask: net.CIDRMask(128, 128)}},
-			want:  []netip.Prefix{netip.MustParsePrefix("2001:db8:1::5/128")},
+			want: []netip.Prefix{
+				netip.MustParsePrefix("2001:db8:1::5/128"),
+				netip.MustParsePrefix("2001:db8:1::/64"),
+			},
+		},
+		{
+			name:  "happy path - wider IPv6 block is kept",
+			addrs: []net.Addr{&net.IPNet{IP: net.ParseIP("2001:db8:1::5"), Mask: net.CIDRMask(56, 128)}},
+			want: []netip.Prefix{
+				netip.MustParsePrefix("2001:db8:1::5/128"),
+				netip.MustParsePrefix("2001:db8:1::/56"),
+			},
 		},
 		{
 			name:  "happy path - link-local address adds no block",
