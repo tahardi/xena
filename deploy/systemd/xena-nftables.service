@@ -1,7 +1,8 @@
 [Unit]
 Description=Xena nftables table
 Before=libvirtd.service xena-proxy.service
-After=network-pre.target
+After=network-pre.target nftables.service
+PartOf=nftables.service
 ConditionPathExists=/etc/nftables.d/xena.nft
 
 [Service]

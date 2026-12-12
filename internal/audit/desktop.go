@@ -21,6 +21,7 @@ func DesktopChecks(cfg Config, cmd Commander, p Paths, bridgeListener string) []
 		NewDocker(p.Root),
 		NewGroups(p.Root, p.User),
 		NewFirewall(cmd, p.Root),
+		NewVMFirewall(cmd),
 		NewAutoUpdates(cmd),
 		NewListeners(cmd, allowed),
 		NewWayland(cmd, p.Root, p.User, cfg.MinUbuntuVersion),
