@@ -67,7 +67,10 @@ func (g *githubServer) handle(w http.ResponseWriter, r *http.Request) {
 		}
 
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"token":"ghs_madeup","expires_at":"2026-11-07T13:00:00Z"}`))
+		_, _ = w.Write([]byte(
+			`{"token":"ghs_madeup","expires_at":"2026-11-07T13:00:00Z","permissions":` +
+				`{"checks":"read","contents":"write","metadata":"read","pull_requests":"write"}}`,
+		))
 	case r.Method == http.MethodDelete && r.URL.Path == "/installation/token" && auth == "Bearer ghs_madeup":
 		w.WriteHeader(g.revokeStatus)
 	case r.Method == http.MethodGet && r.URL.Path == "/app":

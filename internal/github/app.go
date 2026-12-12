@@ -1,6 +1,7 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/rsa"
@@ -11,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -23,10 +25,19 @@ const (
 )
 
 var (
-	ErrInvalidKey       = errors.New("invalid app key")
-	ErrUnexpectedStatus = errors.New("unexpected status")
-	ErrInvalidToken     = errors.New("invalid installation token")
+	ErrInvalidKey            = errors.New("invalid app key")
+	ErrUnexpectedStatus      = errors.New("unexpected status")
+	ErrInvalidToken          = errors.New("invalid installation token")
+	ErrPermissionsRefused    = errors.New("installation refused the requested permissions")
+	ErrUnexpectedPermissions = errors.New("token permissions are not the ones requested")
 )
+
+var tokenPermissions = map[string]string{
+	"checks":        "read",
+	"contents":      "write",
+	"metadata":      "read",
+	"pull_requests": "write",
+}
 
 type App struct {
 	ID             int64
@@ -47,9 +58,14 @@ type jwtClaims struct {
 	Issuer    string `json:"iss"`
 }
 
+type tokenRequest struct {
+	Permissions map[string]string `json:"permissions"`
+}
+
 type tokenResponse struct {
-	Token     string    `json:"token"`
-	ExpiresAt time.Time `json:"expires_at"`
+	Token       string            `json:"token"`
+	ExpiresAt   time.Time         `json:"expires_at"`
+	Permissions map[string]string `json:"permissions"`
 }
 
 func ParseKey(data []byte) (*rsa.PrivateKey, error) {
@@ -102,13 +118,22 @@ func (a App) JWT(now time.Time) (string, error) {
 }
 
 func (a App) InstallationToken(ctx context.Context) (Token, error) {
+	payload, err := json.Marshal(tokenRequest{Permissions: tokenPermissions})
+	if err != nil {
+		return Token{}, fmt.Errorf("encoding token permissions: %w", err)
+	}
+
 	path := fmt.Sprintf("/app/installations/%d/access_tokens", a.InstallationID)
-	resp, err := a.do(ctx, http.MethodPost, path)
+	resp, err := a.do(ctx, http.MethodPost, path, bytes.NewReader(payload))
 	if err != nil {
 		return Token{}, fmt.Errorf("requesting installation token: %w", err)
 	}
 
 	defer closeBody(resp)
+
+	if resp.StatusCode == http.StatusUnprocessableEntity {
+		return Token{}, fmt.Errorf("requesting installation token permissions: %w", ErrPermissionsRefused)
+	}
 
 	if resp.StatusCode != http.StatusCreated {
 		return Token{}, fmt.Errorf("requesting installation token: %w: %d", ErrUnexpectedStatus, resp.StatusCode)
@@ -123,12 +148,16 @@ func (a App) InstallationToken(ctx context.Context) (Token, error) {
 		return Token{}, fmt.Errorf("checking installation token: %w", ErrInvalidToken)
 	}
 
+	if err := checkPermissions(body.Permissions); err != nil {
+		return Token{}, err
+	}
+
 	return Token{Value: body.Token, ExpiresAt: body.ExpiresAt}, nil
 }
 
 func (a App) Suspend(ctx context.Context) error {
 	path := fmt.Sprintf("/app/installations/%d/suspended", a.InstallationID)
-	resp, err := a.do(ctx, http.MethodPut, path)
+	resp, err := a.do(ctx, http.MethodPut, path, nil)
 	if err != nil {
 		return fmt.Errorf("suspending installation: %w", err)
 	}
@@ -143,7 +172,7 @@ func (a App) Suspend(ctx context.Context) error {
 }
 
 func (a App) KeyAccepted(ctx context.Context) (bool, error) {
-	resp, err := a.do(ctx, http.MethodGet, "/app")
+	resp, err := a.do(ctx, http.MethodGet, "/app", nil)
 	if err != nil {
 		return false, fmt.Errorf("checking app key: %w", err)
 	}
@@ -160,11 +189,30 @@ func (a App) KeyAccepted(ctx context.Context) (bool, error) {
 	}
 }
 
-func (a App) do(ctx context.Context, method, path string) (*http.Response, error) {
+func (a App) do(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {
 	jwt, err := a.JWT(time.Now())
 	if err != nil {
 		return nil, err
 	}
 
-	return send(ctx, a.HTTP, method, a.API+path, jwt)
+	return send(ctx, a.HTTP, method, a.API+path, jwt, body)
+}
+
+func checkPermissions(got map[string]string) error {
+	for name, level := range got {
+		if want, ok := tokenPermissions[name]; !ok || want != level {
+			return fmt.Errorf(
+				"checking installation token permissions: %w: %s=%s",
+				ErrUnexpectedPermissions,
+				name,
+				level,
+			)
+		}
+	}
+
+	if len(got) != len(tokenPermissions) {
+		return fmt.Errorf("checking installation token permissions: %w", ErrUnexpectedPermissions)
+	}
+
+	return nil
 }

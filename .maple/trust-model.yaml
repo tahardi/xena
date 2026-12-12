@@ -51,7 +51,7 @@ components:
   - id: tokend
     what: The xena-tokend user service that mints GitHub App tokens and pushes them into the VM
     trusted_with: The GitHub App private key in memory after the daily touch, and minting one-hour installation tokens
-    limited_by: The nftables fence allowing only VM port 22, GitHub only through the proxy socket with its own api.github.com allowlist, an AppArmor profile allowing only age, ssh, notify-send and its own files, and the App's permissions
+    limited_by: The nftables fence allowing only VM port 22, GitHub only through the proxy socket with its own api.github.com allowlist, an AppArmor profile allowing only age, ssh, notify-send and its own files, and a minted token limited to contents and pull requests write with checks and metadata read
   - id: proxy
     what: The xena-proxy system service, the VM's only way out
     trusted_with: Deciding every outbound connection from the VM and writing the proxy log
@@ -226,7 +226,7 @@ users:
     access: API token rotated every 90 days
   - id: github-app
     who: The GitHub App installed on xena, dotclaude, and maple
-    can: Contents, pull requests, checks, and workflows, no administration
+    can: Contents and pull requests write, checks and metadata read, nothing else
     access: One-hour installation tokens minted by tokend
   - id: service-users
     who: System users with no login, xena-proxy and xena-watch

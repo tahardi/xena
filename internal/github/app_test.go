@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -22,6 +23,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tahardi/xena/internal/github"
+)
+
+const (
+	permissionsJSON = `{"checks":"read","contents":"write","metadata":"read","pull_requests":"write"}`
+	tokenJSON       = `{"token":"ghs_madeup","expires_at":"2026-10-24T13:00:00Z","permissions":` + permissionsJSON + `}`
 )
 
 type jwtClaims struct {
@@ -78,6 +84,13 @@ func newApp(t *testing.T, key *rsa.PrivateKey, handler http.HandlerFunc) github.
 	}
 }
 
+func assertNoBody(t *testing.T, r *http.Request) {
+	t.Helper()
+
+	assert.Zero(t, r.ContentLength)
+	assert.Empty(t, r.Header.Get("Content-Type"))
+}
+
 func requireBearerJWT(t *testing.T, key *rsa.PrivateKey, auth string) {
 	t.Helper()
 
@@ -131,7 +144,7 @@ func TestApp_InstallationToken(t *testing.T) {
 			auth = r.Header.Get("Authorization")
 
 			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"token":"ghs_madeup","expires_at":"2026-10-24T13:00:00Z"}`))
+			_, _ = w.Write([]byte(tokenJSON))
 		})
 
 		// when
@@ -142,6 +155,26 @@ func TestApp_InstallationToken(t *testing.T) {
 		requireBearerJWT(t, key, auth)
 		assert.Equal(t, "ghs_madeup", tok.Value)
 		assert.True(t, tok.ExpiresAt.Equal(time.Date(2026, 10, 24, 13, 0, 0, 0, time.UTC)))
+	})
+
+	t.Run("happy path - asks for four permissions", func(t *testing.T) {
+		// given
+		app := newApp(t, testKey(t), func(w http.ResponseWriter, r *http.Request) {
+			raw, err := io.ReadAll(r.Body)
+			assert.NoError(t, err)
+			assert.JSONEq(t, `{"permissions":`+permissionsJSON+`}`, string(raw))
+			assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
+
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(tokenJSON))
+		})
+
+		// when
+		tok, err := app.InstallationToken(context.Background())
+
+		// then
+		require.NoError(t, err)
+		assert.Equal(t, "ghs_madeup", tok.Value)
 	})
 
 	t.Run("error - unexpected status", func(t *testing.T) {
@@ -159,6 +192,60 @@ func TestApp_InstallationToken(t *testing.T) {
 		assert.Contains(t, err.Error(), "401")
 		assert.NotContains(t, err.Error(), "made-up-body")
 	})
+
+	t.Run("error - permissions refused", func(t *testing.T) {
+		// given
+		app := newApp(t, testKey(t), func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+		})
+
+		// when
+		_, err := app.InstallationToken(context.Background())
+
+		// then
+		require.ErrorIs(t, err, github.ErrPermissionsRefused)
+	})
+
+	unexpected := []struct {
+		name        string
+		permissions string
+		wantDetail  string
+	}{
+		{
+			name: "error - permissions beyond the request",
+			permissions: `,"permissions":{"checks":"read","contents":"write","metadata":"read",` +
+				`"pull_requests":"write","workflows":"write"}`,
+			wantDetail: "workflows=write",
+		},
+		{
+			name: "error - wider level than the request",
+			permissions: `,"permissions":{"checks":"write","contents":"write","metadata":"read",` +
+				`"pull_requests":"write"}`,
+			wantDetail: "checks=write",
+		},
+		{
+			name:        "error - fewer permissions than the request",
+			permissions: `,"permissions":{"contents":"write","metadata":"read","pull_requests":"write"}`,
+		},
+		{name: "error - no permissions in the response"},
+	}
+	for _, tt := range unexpected {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			app := newApp(t, testKey(t), func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(`{"token":"ghs_madeup","expires_at":"2026-10-24T13:00:00Z"` + tt.permissions + `}`))
+			})
+
+			// when
+			_, err := app.InstallationToken(context.Background())
+
+			// then
+			require.ErrorIs(t, err, github.ErrUnexpectedPermissions)
+			assert.Contains(t, err.Error(), tt.wantDetail)
+			assert.NotContains(t, err.Error(), "ghs_madeup")
+		})
+	}
 
 	t.Run("error - empty token", func(t *testing.T) {
 		// given
@@ -243,6 +330,7 @@ func TestApp_Suspend(t *testing.T) {
 		app := newApp(t, key, func(w http.ResponseWriter, r *http.Request) {
 			assert.Equal(t, http.MethodPut, r.Method)
 			assert.Equal(t, "/app/installations/67890/suspended", r.URL.Path)
+			assertNoBody(t, r)
 			auth = r.Header.Get("Authorization")
 
 			w.WriteHeader(http.StatusNoContent)
@@ -295,6 +383,7 @@ func TestApp_KeyAccepted(t *testing.T) {
 				called = true
 				assert.Equal(t, http.MethodGet, r.Method)
 				assert.Equal(t, "/app", r.URL.Path)
+				assertNoBody(t, r)
 				requireBearerJWT(t, key, r.Header.Get("Authorization"))
 
 				w.WriteHeader(tt.status)
