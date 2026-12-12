@@ -104,7 +104,12 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	stop := context.AfterFunc(ctx, func() { _ = srv.Shutdown(context.WithoutCancel(ctx)) })
 	defer stop()
 
-	err := srv.Serve(&sourceListener{Listener: ln, source: s.source, logger: s.logger})
+	err := srv.Serve(&sourceListener{
+		Listener: ln,
+		source:   s.source,
+		logger:   s.logger,
+		slots:    make(chan struct{}, maxConns),
+	})
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

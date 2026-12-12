@@ -166,7 +166,7 @@ boundaries:
   - id: vm-to-proxy
     between: [vm-session, proxy]
     crosses: CONNECT and plain HTTP requests
-    checks: Host and port checked against the allowlist and overlay, name resolved only after it passes, names under .test, .invalid, .localhost, and .example resolved only from /etc/hosts and never through DNS, IP literals and private, local, and metadata ranges refused, exact checked address dialed
+    checks: Host and port checked against the allowlist and overlay, name resolved only after it passes, names under .test, .invalid, .localhost, and .example resolved only from /etc/hosts and never through DNS, IP literals and private, local, and metadata ranges refused, exact checked address dialed, at most sixty-four connections open at once with any extra one closed right away and logged as refuse-conns
   - id: proxy-to-prompt
     between: [proxy, prompt]
     crosses: Questions about unknown hosts
