@@ -235,7 +235,7 @@ func TestSocketPrompter_Ask(t *testing.T) {
 		{
 			name:   "4097-byte reply ignored",
 			client: func(c *promptClient) { c.replySized(c.next().ID, "once", 4097) },
-			want:   proxy.AnswerTimeout,
+			want:   proxy.AnswerDeny,
 		},
 		{
 			name: "malformed reply ignored",
@@ -253,7 +253,7 @@ func TestSocketPrompter_Ask(t *testing.T) {
 				_, _ = io.WriteString(c.conn, strings.Repeat("a", 5000))
 				c.waitClosed()
 			},
-			want:       proxy.AnswerTimeout,
+			want:       proxy.AnswerDeny,
 			wantClosed: true,
 		},
 		{
@@ -613,6 +613,44 @@ func TestSocketPrompter_Ask(t *testing.T) {
 			return err == nil && answer == proxy.AnswerTimeout
 		}, 2*time.Second, 5*time.Millisecond)
 		require.Equal(t, "d.example.com", c.next().Host)
+		require.Zero(t, c.missed)
+	})
+
+	t.Run("error - lost client denies its questions and frees their slots", func(t *testing.T) {
+		// given
+		p, path := startPrompter(t, 5*time.Second)
+		lost := connectClient(t, p, path)
+		var wg sync.WaitGroup
+
+		results := []*askResult{
+			askAsync(t.Context(), &wg, p, "a.example.com", 443),
+			askAsync(t.Context(), &wg, p, "b.example.com", 443),
+			askAsync(t.Context(), &wg, p, "c.example.com", 443),
+		}
+		for range results {
+			lost.next()
+		}
+
+		// when
+		start := time.Now()
+		require.NoError(t, lost.conn.Close())
+		wg.Wait()
+		elapsed := time.Since(start)
+
+		c := connectClient(t, p, path)
+		fresh := askAsync(t.Context(), &wg, p, "d.example.com", 443)
+		c.reply(c.next().ID, "once")
+		wg.Wait()
+
+		// then
+		require.Less(t, elapsed, time.Second)
+		for _, result := range results {
+			require.NoError(t, result.err)
+			require.Equal(t, proxy.AnswerDeny, result.answer)
+		}
+		require.NoError(t, fresh.err)
+		require.Equal(t, proxy.AnswerOnce, fresh.answer)
+		require.Zero(t, lost.missed)
 		require.Zero(t, c.missed)
 	})
 

@@ -42,9 +42,15 @@ type SocketPrompter struct {
 	logger  *slog.Logger
 
 	mu      sync.Mutex
-	client  net.Conn
+	client  *promptConn
 	replies map[string]chan Answer
 	open    map[string]*openPrompt
+}
+
+type promptConn struct {
+	net.Conn
+
+	gone chan struct{}
 }
 
 type openPrompt struct {
@@ -88,8 +94,9 @@ func (p *SocketPrompter) Serve(ctx context.Context, ln net.Listener) error {
 			return fmt.Errorf("accepting prompt client: %w", err)
 		}
 
-		p.replaceClient(conn)
-		go p.readReplies(conn)
+		client := &promptConn{Conn: conn, gone: make(chan struct{})}
+		p.replaceClient(client)
+		go p.readReplies(client)
 	}
 }
 
@@ -122,7 +129,7 @@ func (p *SocketPrompter) Ask(ctx context.Context, host string, port int) (Answer
 	}
 }
 
-func (p *SocketPrompter) resolve(open *openPrompt, client net.Conn, host string) {
+func (p *SocketPrompter) resolve(open *openPrompt, client *promptConn, host string) {
 	answer, err := p.prompt(client, host, open.port)
 
 	p.mu.Lock()
@@ -134,7 +141,7 @@ func (p *SocketPrompter) resolve(open *openPrompt, client net.Conn, host string)
 	close(open.done)
 }
 
-func (p *SocketPrompter) prompt(client net.Conn, host string, port int) (Answer, error) {
+func (p *SocketPrompter) prompt(client *promptConn, host string, port int) (Answer, error) {
 	if client == nil {
 		p.logger.Warn("no prompt client connected", "host", host)
 		return AnswerDeny, nil
@@ -171,10 +178,13 @@ func (p *SocketPrompter) prompt(client net.Conn, host string, port int) (Answer,
 		return answer, nil
 	case <-timer.C:
 		return AnswerTimeout, nil
+	case <-client.gone:
+		p.logger.Warn("prompt client disconnected", "host", host)
+		return AnswerDeny, nil
 	}
 }
 
-func (p *SocketPrompter) replaceClient(conn net.Conn) {
+func (p *SocketPrompter) replaceClient(conn *promptConn) {
 	p.mu.Lock()
 	old := p.client
 	p.client = conn
@@ -185,7 +195,7 @@ func (p *SocketPrompter) replaceClient(conn net.Conn) {
 	}
 }
 
-func (p *SocketPrompter) readReplies(conn net.Conn) {
+func (p *SocketPrompter) readReplies(conn *promptConn) {
 	scanner := bufio.NewScanner(conn)
 	scanner.Buffer(make([]byte, maxReplyBytes+1), maxReplyBytes+1)
 
@@ -227,6 +237,7 @@ func (p *SocketPrompter) readReplies(conn net.Conn) {
 	}
 
 	_ = conn.Close()
+	close(conn.gone)
 }
 
 func NewID() string {
