@@ -55,11 +55,11 @@ components:
   - id: proxy
     what: The xena-proxy system service, the VM's only way out
     trusted_with: Deciding every outbound connection from the VM and writing the proxy log
-    limited_by: Its own system user and full systemd hardening, IPAddressDeny allowing only the VM address and the local resolver, no write access to allowlist.yaml, and no prompt of its own; it trusts any answer on the prompt socket from a member of the xena-prompt group, which includes every process running as Taylor
+    limited_by: Its own system user and full systemd hardening, IPAddressDeny allowing only the VM address and the local resolver, no write access to allowlist.yaml, and no prompt of its own; it keeps at most three open host questions at once and denies a further new host with no dialog, logged as refuse-prompts; it trusts any answer on the prompt socket from a member of the xena-prompt group, which includes every process running as Taylor
   - id: prompt
     what: The xena-prompt user service that shows host questions and alerts
     trusted_with: Showing Taylor host questions and alerts, and returning Taylor's answer
-    limited_by: Unix sockets only with no network address families, an AppArmor profile allowing only age, the YubiKey plugin, notify-send and zenity as children, reads of its own config, touch-check secret, identities and alert files, plus read-only access to the Vulkan driver and layer lists, NVIDIA app profiles, the name and command line of any process running as Taylor (AppArmor cannot narrow this to its own process), and snap desktop icons, its own writes only to /dev/null, /dev/tty, the pcscd socket and the prompt socket, plus the settings, cache and config writes the stock GTK, dconf, Wayland and graphics abstractions grant, read-only access to the CPU cache and topology layout, session bus calls limited to the notification service, listing activatable names, asking for the accessibility bus address, and reading desktop theme settings and properties from the portal, with silent deny rules for the screen reader bus, the portal app registry, the portal session monitor and its request and session calls, the network drive probe, and listing the root folder, asking for a touch before it answers allow always, and deny after a 60-second timeout
+    limited_by: Unix sockets only with no network address families, an AppArmor profile allowing only age, the YubiKey plugin, notify-send and zenity as children, reads of its own config, touch-check secret, identities and alert files, plus read-only access to the Vulkan driver and layer lists, NVIDIA app profiles, the name and command line of any process running as Taylor (AppArmor cannot narrow this to its own process), and snap desktop icons, its own writes only to /dev/null, /dev/tty, the pcscd socket and the prompt socket, plus the settings, cache and config writes the stock GTK, dconf, Wayland and graphics abstractions grant, read-only access to the CPU cache and topology layout, session bus calls limited to the notification service, listing activatable names, asking for the accessibility bus address, and reading desktop theme settings and properties from the portal, with silent deny rules for the screen reader bus, the portal app registry, the portal session monitor and its request and session calls, the network drive probe, and listing the root folder, asking for a touch before it answers allow always, a question that opens with Deny focused so Enter denies, and deny after a 60-second timeout
   - id: firewall
     what: The inet xena nftables table and the root cut, resume, and reapply services
     trusted_with: Dropping all VM traffic except to the proxy port, logging drops at up to 10 a second, and cutting the VM on command; drops from a cut address and broadcast or multicast drops are not logged
@@ -170,7 +170,7 @@ boundaries:
   - id: proxy-to-prompt
     between: [proxy, prompt]
     crosses: Questions about unknown hosts
-    checks: Unix socket mode 0660 for group xena-prompt, deny after 60 seconds; the prompt service asks for a touch before allow always, and the proxy does not check it
+    checks: Unix socket mode 0660 for group xena-prompt, deny after 60 seconds, at most three open questions, a further new host denied with no dialog, Deny focused by default; the prompt service asks for a touch before allow always, and the proxy does not check it
   - id: desktop-to-vm-ssh
     between: [tokend, vm-sshd]
     crosses: Commands and secrets from tokend, xena-cli, and maple

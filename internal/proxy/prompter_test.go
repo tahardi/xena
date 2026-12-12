@@ -374,6 +374,106 @@ func TestSocketPrompter_Ask(t *testing.T) {
 		}
 	})
 
+	t.Run("error - fourth new host refused with no dialog", func(t *testing.T) {
+		// given
+		p, path := startPrompter(t, time.Second)
+		c := connectClient(t, p, path)
+		var wg sync.WaitGroup
+
+		results := []*askResult{
+			askAsync(t.Context(), &wg, p, "a.example.com", 443),
+			askAsync(t.Context(), &wg, p, "b.example.com", 443),
+			askAsync(t.Context(), &wg, p, "c.example.com", 443),
+		}
+		lines := []promptLine{c.next(), c.next(), c.next()}
+
+		// when
+		got, err := p.Ask(t.Context(), "d.example.com", 443)
+		c.quiet(t, 100*time.Millisecond)
+
+		for _, line := range lines {
+			c.reply(line.ID, "once")
+		}
+		wg.Wait()
+
+		// then
+		require.NoError(t, err)
+		require.Equal(t, proxy.AnswerTooMany, got)
+		for _, result := range results {
+			require.NoError(t, result.err)
+			require.Equal(t, proxy.AnswerOnce, result.answer)
+		}
+		require.Zero(t, c.missed)
+	})
+
+	t.Run("happy path - answered host frees a slot", func(t *testing.T) {
+		// given
+		p, path := startPrompter(t, time.Second)
+		c := connectClient(t, p, path)
+		var first, rest sync.WaitGroup
+
+		denied := askAsync(t.Context(), &first, p, "a.example.com", 443)
+		deniedLine := c.next()
+
+		others := []*askResult{
+			askAsync(t.Context(), &rest, p, "b.example.com", 443),
+			askAsync(t.Context(), &rest, p, "c.example.com", 443),
+		}
+		lines := []promptLine{c.next(), c.next()}
+
+		// when
+		c.reply(deniedLine.ID, "deny")
+		first.Wait()
+
+		next := askAsync(t.Context(), &rest, p, "d.example.com", 443)
+		freed := c.next()
+
+		for _, line := range append(lines, freed) {
+			c.reply(line.ID, "once")
+		}
+		rest.Wait()
+
+		// then
+		require.NoError(t, denied.err)
+		require.Equal(t, proxy.AnswerDeny, denied.answer)
+		require.Equal(t, "d.example.com", freed.Host)
+		for _, result := range append(others, next) {
+			require.NoError(t, result.err)
+			require.Equal(t, proxy.AnswerOnce, result.answer)
+		}
+		require.Zero(t, c.missed)
+	})
+
+	t.Run("happy path - extra request for an open host is not refused", func(t *testing.T) {
+		// given
+		p, path := startPrompter(t, time.Second)
+		c := connectClient(t, p, path)
+		var wg sync.WaitGroup
+
+		results := []*askResult{
+			askAsync(t.Context(), &wg, p, "a.example.com", 443),
+			askAsync(t.Context(), &wg, p, "b.example.com", 443),
+			askAsync(t.Context(), &wg, p, "c.example.com", 443),
+		}
+		lines := []promptLine{c.next(), c.next(), c.next()}
+
+		// when
+		extra := askAsync(t.Context(), &wg, p, "a.example.com", 443)
+		c.quiet(t, 100*time.Millisecond)
+
+		for _, line := range lines {
+			c.reply(line.ID, "once")
+		}
+		wg.Wait()
+
+		// then
+		for _, result := range append(results, extra) {
+			require.NoError(t, result.err)
+			require.Equal(t, proxy.AnswerOnce, result.answer)
+		}
+		require.Zero(t, c.missed)
+	})
+
 	t.Run("happy path - late reply ignored", func(t *testing.T) {
 		// given
 		p, path := startPrompter(t, promptTimeout)

@@ -20,15 +20,17 @@ const (
 	AnswerAlways  Answer = "always"
 	AnswerDeny    Answer = "deny"
 	AnswerTimeout Answer = "timeout"
+	AnswerTooMany Answer = "too-many"
 )
 
 const (
-	maxReplyBytes = 4096
-	drainTimeout  = 100 * time.Millisecond
-	versionMask   = 0x0f
-	version4      = 0x40
-	variantMask   = 0x3f
-	variantRFC    = 0x80
+	maxOpenPrompts = 3
+	maxReplyBytes  = 4096
+	drainTimeout   = 100 * time.Millisecond
+	versionMask    = 0x0f
+	version4       = 0x40
+	variantMask    = 0x3f
+	variantRFC     = 0x80
 )
 
 type Prompter interface {
@@ -106,6 +108,12 @@ func (p *SocketPrompter) Ask(ctx context.Context, host string, port int) (Answer
 				return open.answer, nil
 			}
 			continue
+		}
+
+		if len(p.open) >= maxOpenPrompts {
+			p.mu.Unlock()
+			p.logger.Warn("refusing new host prompt", "host", host, "open", maxOpenPrompts)
+			return AnswerTooMany, nil
 		}
 
 		open := &openPrompt{port: port, done: make(chan struct{})}
@@ -190,7 +198,7 @@ func (p *SocketPrompter) readReplies(conn net.Conn) {
 
 		switch reply.Answer {
 		case AnswerOnce, AnswerAlways, AnswerDeny:
-		case AnswerTimeout:
+		case AnswerTimeout, AnswerTooMany:
 			continue
 		default:
 			continue

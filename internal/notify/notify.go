@@ -43,6 +43,7 @@ func (d Desktop) Ask(ctx context.Context, host string, port int) (string, error)
 		"--title=Xena",
 		"--text=VM wants a new host:\n"+hostPort(host, port),
 		"--no-markup",
+		"--default-cancel",
 		"--ok-label=Allow once",
 		"--cancel-label=Deny",
 		"--extra-button="+alwaysLabel,

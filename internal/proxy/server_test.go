@@ -540,6 +540,18 @@ func TestServer_ServeHTTP(t *testing.T) {
 			},
 		},
 		{
+			name:       "unlisted prompt cap",
+			connect:    "new.example.net:443",
+			resolve:    addrs("192.0.2.10"),
+			answer:     proxy.AnswerTooMany,
+			wantStatus: http.StatusForbidden,
+			want:       logs.ProxyEntry{Host: "new.example.net", Port: 443, Decision: logs.DecisionRefusePrompts},
+			check: func(r *require.Assertions, f *proxyFixture) {
+				r.Empty(f.resolver.Calls())
+				r.NoFileExists(filepath.Join(f.stateDir, "overlay.yaml"))
+			},
+		},
+		{
 			name:       "resolves private",
 			connect:    "example.com:443",
 			resolve:    addrs("10.0.0.5"),

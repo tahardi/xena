@@ -52,6 +52,7 @@ func TestDesktop_Ask(t *testing.T) {
 				"--title=Xena",
 				"--text=VM wants a new host:\nexample.com:443",
 				"--no-markup",
+				"--default-cancel",
 				"--ok-label=Allow once",
 				"--cancel-label=Deny",
 				"--extra-button=Allow always",

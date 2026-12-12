@@ -198,6 +198,9 @@ func (s *Server) decide(ctx context.Context, entry *logs.ProxyEntry) int {
 	case AnswerTimeout:
 		entry.Decision = logs.DecisionTimeout
 		return http.StatusForbidden
+	case AnswerTooMany:
+		entry.Decision = logs.DecisionRefusePrompts
+		return http.StatusForbidden
 	case AnswerDeny:
 		entry.Decision = logs.DecisionDeny
 		return http.StatusForbidden
