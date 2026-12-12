@@ -630,6 +630,12 @@ func TestRenderSeed(t *testing.T) {
 		require.Equal(t, "0644", profile.Permissions)
 		require.Contains(t, profile.decoded, "profile bwrap /usr/bin/bwrap flags=(unconfined) {")
 		require.Contains(t, profile.decoded, "  userns,")
+		require.Contains(t, script, "ln -sf /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/")
+		require.Less(
+			t,
+			strings.Index(script, "ln -sf /etc/apparmor.d/bwrap-userns-restrict"),
+			strings.Index(script, "apparmor_parser -r /etc/apparmor.d/bwrap"),
+		)
 		require.Contains(t, script, "apparmor_parser -r /etc/apparmor.d/bwrap")
 	})
 
