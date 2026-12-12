@@ -72,7 +72,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 
 	prompter := proxy.NewSocketPrompter(time.Duration(vm.PromptTimeoutSeconds)*time.Second, logger)
-	local := netrange.NewLocal(net.InterfaceAddrs, time.Now)
+	local := netrange.NewLocal(loggedAddrs(net.InterfaceAddrs, logger), time.Now)
 
 	server := proxy.NewServer(
 		vmAddr,

@@ -149,6 +149,29 @@ func TestLocal_Prefixes(t *testing.T) {
 		require.True(t, refused)
 	})
 
+	t.Run("happy path - recovers right after a failed first read", func(t *testing.T) {
+		// given
+		fake := newFakeInterfaces()
+		fake.err = errInterfaces
+		local := netrange.NewLocal(fake.Addrs, fake.Now)
+
+		_, err := local.Prefixes()
+		require.ErrorIs(t, err, errInterfaces)
+
+		fake.err = nil
+
+		// when
+		public, publicErr := local.Refused(netip.MustParseAddr("93.184.216.34"))
+		own, ownErr := local.Refused(netip.MustParseAddr("203.0.113.5"))
+
+		// then
+		require.NoError(t, publicErr)
+		require.NoError(t, ownErr)
+		require.False(t, public)
+		require.True(t, own)
+		require.Equal(t, 2, fake.reads)
+	})
+
 	t.Run("error - later read fails keeps the cached set", func(t *testing.T) {
 		// given
 		fake := newFakeInterfaces()
@@ -168,4 +191,46 @@ func TestLocal_Prefixes(t *testing.T) {
 		require.True(t, got)
 		require.Equal(t, 2, fake.reads)
 	})
+
+	entries := []struct {
+		name  string
+		addrs []net.Addr
+		want  []netip.Prefix
+	}{
+		{
+			name:  "happy path - IPv6 address with no block",
+			addrs: []net.Addr{&net.IPNet{IP: net.ParseIP("2001:db8:1::5"), Mask: net.CIDRMask(128, 128)}},
+			want:  []netip.Prefix{netip.MustParsePrefix("2001:db8:1::5/128")},
+		},
+		{
+			name:  "happy path - link-local address adds no block",
+			addrs: []net.Addr{&net.IPNet{IP: net.ParseIP("fe80::5"), Mask: net.CIDRMask(64, 128)}},
+			want:  []netip.Prefix{netip.MustParsePrefix("fe80::5/128")},
+		},
+		{
+			name: "happy path - skips bad entries and keeps later ones",
+			addrs: []net.Addr{
+				&net.TCPAddr{IP: net.ParseIP("198.51.100.1")},
+				&net.IPNet{IP: net.IP{1, 2, 3}, Mask: net.CIDRMask(24, 32)},
+				&net.IPNet{IP: net.ParseIP("203.0.113.5"), Mask: net.CIDRMask(24, 32)},
+			},
+			want: []netip.Prefix{netip.MustParsePrefix("203.0.113.5/32")},
+		},
+	}
+
+	for _, tt := range entries {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			fake := newFakeInterfaces()
+			fake.addrs = tt.addrs
+			local := netrange.NewLocal(fake.Addrs, fake.Now)
+
+			// when
+			got, err := local.Prefixes()
+
+			// then
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
 }
