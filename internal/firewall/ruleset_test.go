@@ -321,6 +321,15 @@ func TestRuleset(t *testing.T) {
 			want: []string{"Before=libvirtd.service xena-proxy.service\n"},
 		},
 		{
+			name: "happy path - table follows the desktop firewall through stop, start and restart",
+			path: "../../deploy/systemd/xena-nftables.service",
+			want: []string{
+				"After=network-pre.target nftables.service\n",
+				"PartOf=nftables.service\n",
+				"WantedBy=multi-user.target nftables.service\n",
+			},
+		},
+		{
 			name: "happy path - fence unit",
 			path: "../../deploy/systemd/xena-tokend-fence@.service",
 			want: []string{
