@@ -877,6 +877,7 @@ func TestServer_ServeHTTP(t *testing.T) {
 
 		status, _ = f.connect(t, "new.example.net:443", ping)
 		require.Equal(t, http.StatusOK, status)
+		require.Eventually(t, func() bool { return len(f.entries()) == 2 }, time.Second, 5*time.Millisecond)
 
 		status, _ = f.connect(t, "new.example.net:8443", ping)
 		require.Equal(t, http.StatusForbidden, status)
@@ -927,6 +928,31 @@ func TestServer_ServeHTTP(t *testing.T) {
 		// then
 		require.Equal(t, http.StatusOK, status)
 		require.Equal(t, logs.DecisionAllowOnce, f.entry(t).Decision)
+	})
+
+	t.Run("happy path - ended connections free their places", func(t *testing.T) {
+		// given
+		const overCap = 70
+		f := newProxyFixture(t, 0)
+		f.resolver.answers["example.com"] = addrs("192.0.2.10")
+		f.start(t)
+
+		for range overCap {
+			// when
+			status, got := f.connect(t, "example.com:443", ping)
+
+			// then
+			require.Equal(t, http.StatusOK, status)
+			require.Equal(t, ping, got)
+		}
+
+		for range overCap {
+			// when
+			status, _ := f.connect(t, "example.com:8443", nil)
+
+			// then
+			require.Equal(t, http.StatusForbidden, status)
+		}
 	})
 
 	t.Run("error - log write fails", func(t *testing.T) {
