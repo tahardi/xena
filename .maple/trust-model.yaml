@@ -62,8 +62,12 @@ components:
     limited_by: Unix sockets only with no network address families, an AppArmor profile allowing only age, the YubiKey plugin, notify-send and zenity as children, reads of its own config, touch-check secret, identities and alert files, plus read-only access to the Vulkan driver and layer lists, NVIDIA app profiles, the name and command line of any process running as Taylor (AppArmor cannot narrow this to its own process), and snap desktop icons, its own writes only to /dev/null, /dev/tty, the pcscd socket and the prompt socket, plus the settings, cache and config writes the stock GTK, dconf, Wayland and graphics abstractions grant, read-only access to the CPU cache and topology layout, session bus calls limited to the notification service, listing activatable names, asking for the accessibility bus address, and reading desktop theme settings and properties from the portal, with silent deny rules for the screen reader bus, the portal app registry, the portal session monitor and its request and session calls, the network drive probe, and listing the root folder, asking for a touch before it answers allow always, and deny after a 60-second timeout
   - id: firewall
     what: The inet xena nftables table and the root cut, resume, and reapply services
-    trusted_with: Dropping all VM traffic except to the proxy port, logging drops at up to 10 a second, and cutting the VM on command; drops from a cut address and broadcast or multicast drops are not logged
-    limited_by: Root only, loaded at boot before libvirt and the proxy, and checked by xena audit
+    trusted_with: Dropping all VM traffic except to the proxy port, logging drops at up to 10 a second, cutting the VM on command, and forwarding new TCP from the iPhone address in vm.yaml to one VM port per xena expose, with an nftables timeout of at most max_hours; drops from a cut address and broadcast or multicast drops are not logged
+    limited_by: Root only, loaded at boot before libvirt and the proxy, and checked by xena audit; expose and unexpose run only as the xena-expose@ and xena-unexpose@ root oneshot units behind polkit admin authentication every time, the unit instance must be PORT-HOURS digits, port 22 is refused, a cut empties the exposed map, the qemu hook empties it when xena-dev stops, and the iPhone is recognised only by its LAN source address on any interface; xena audit does not check the exposed map
+  - id: qemu-hook
+    what: The /etc/libvirt/hooks/qemu script libvirtd runs as root on every VM event
+    trusted_with: Running xena firewall unexpose-all as root when xena-dev is released
+    limited_by: Installed root-owned from the signed tag, ignores the domain XML on stdin, acts only on the xena-dev release event, and a failure is only logged to the journal with no alert, leaving exposures open until their timeout; libvirtd finds a new hook only when it starts
   - id: harden
     what: "The deploy/desktop/harden.sh script Taylor runs by hand, which writes /etc/nftables.conf with its own inet host_filter table and does the rest of the desktop hardening: purging Docker, dropping Taylor from the docker and libvirt groups, enabling the nftables service, disabling ufw, putting libvirt behind polkit, turning on unattended upgrades, moving Taylor's gh login into the keyring, linking the desktop Claude settings, and pinning Claude Code"
     trusted_with: Setting the desktop's own firewall table and the rest of the desktop hardening; its system steps run as root
@@ -150,8 +154,8 @@ attackers:
     who: Anyone who can open a PR or comment on the public tahardi/xena repo
     reaches: [ci]
   - id: lan-device
-    who: Any device on the home network; xena expose is not built, so no VM port is open to it
-    reaches: [firewall, harden]
+    who: Any device on the home network; while a port is exposed, any device using the iPhone's address reaches that VM port
+    reaches: [firewall, harden, vm-session]
   - id: thief
     who: Someone who steals the desktop, its disk, or a backup drive
     reaches: [secrets-store, vm-session, backup]
@@ -159,6 +163,10 @@ attackers:
     who: Anthropic, GitHub, and Atlassian, as services that see session content, code, and card text
     reaches: [vm-session]
 boundaries:
+  - id: iphone-to-vm
+    between: [firewall, vm-session]
+    crosses: TCP from the iPhone address to one exposed VM port, and the VM's replies, which a hijacked session fully controls
+    checks: Source address and port matched against the timed exposed map, forwarded only for DNAT'd connections in the forwarded set, the VM cannot open connections to the LAN, and a cut drops the VM's replies
   - id: vm-to-desktop-net
     between: [vm-session, firewall]
     crosses: All VM packets
