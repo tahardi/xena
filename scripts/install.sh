@@ -81,6 +81,12 @@ check_not_cut() {
 	fi
 }
 
+check_setfacl() {
+	if ! setfacl --version >/dev/null 2>&1; then
+		refuse "refusing install: setfacl not found, install the acl package"
+	fi
+}
+
 resolve_tag() {
 	local tag=$1
 
@@ -314,6 +320,10 @@ create_dirs() {
 	make_dir 2750 "$user:xena-watch" /var/lib/xena-desktop
 	make_dir 0755 root /var/lib/xena-expose
 	make_dir 0755 root /var/lib/xena
+	make_dir 0750 xena-proxy:xena-proxy /var/lib/xena-proxy
+
+	as_root runuser -u xena-proxy -- setfacl -R -m "u:$user:rX" "$destdir/var/lib/xena-proxy"
+	as_root runuser -u xena-proxy -- setfacl -m "d:u:$user:rx" "$destdir/var/lib/xena-proxy"
 
 	printf 'd /run/xena-guard 0750 %s xena-watch -\n' "$user" >"$build_dir/xena-guard.conf"
 	install_file 0644 "$build_dir/xena-guard.conf" /etc/tmpfiles.d/xena-guard.conf
@@ -455,6 +465,7 @@ install_tag() {
 
 	check_not_root
 	check_not_cut
+	check_setfacl
 	tag=$(resolve_tag "${1:-}")
 	verify_tag "$tag"
 
@@ -535,6 +546,7 @@ trace() {
 
 	check_not_root
 	check_not_cut
+	check_setfacl
 	check_vm_stopped
 
 	if [[ -n "$(git -C "$repo_dir" status --porcelain)" ]]; then
