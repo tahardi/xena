@@ -7,7 +7,7 @@ import (
 )
 
 func RevokeToken(ctx context.Context, api, token string, c *http.Client) error {
-	resp, err := send(ctx, c, http.MethodDelete, api+"/installation/token", token)
+	resp, err := send(ctx, c, http.MethodDelete, api+"/installation/token", token, nil)
 	if err != nil {
 		return fmt.Errorf("revoking token: %w", err)
 	}
