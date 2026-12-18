@@ -28,7 +28,7 @@ const (
 	clearCall  = sshCfg + "rm -f /home/dev/.config/xena/github-token"
 	daemonCall = "systemctl --user restart xena-tokend.service"
 	activeCall = "systemctl --user is-active xena-tokend.service"
-	hupCall    = "systemctl --user kill -s HUP xena-tokend.service"
+	hupCall    = "systemctl --user kill --kill-whom=main -s HUP xena-tokend.service"
 	tokenCall  = sshCfg + "test -s /home/dev/.config/xena/github-token"
 	healthCall = "agent health"
 	jiraPut    = "agent secret-put jira-token"
@@ -225,6 +225,11 @@ func TestProvisioner_Provision(t *testing.T) {
 
 	inactive := response{Match: activeCall, Err: errFake}
 	coldStart := slices.Concat(happy()[:5], []response{inactive, {Match: daemonCall}}, happy()[7:])
+	starting := slices.Concat(
+		happy()[:5],
+		[]response{{Match: activeCall, Out: "activating\n"}, {Match: daemonCall}},
+		happy()[7:],
+	)
 	coldRestartFails := slices.Concat(
 		happy()[:5],
 		[]response{inactive, {Match: daemonCall, Err: errFake}, {Match: exitCall}},
@@ -363,6 +368,12 @@ func TestProvisioner_Provision(t *testing.T) {
 		{
 			name:          "happy path - restarts the token service when it is not running",
 			responses:     coldStart,
+			wantLines:     coldStartLines,
+			wantFreshGone: true,
+		},
+		{
+			name:          "happy path - restarts the token service while it is still starting",
+			responses:     starting,
 			wantLines:     coldStartLines,
 			wantFreshGone: true,
 		},

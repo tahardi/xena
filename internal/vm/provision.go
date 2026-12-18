@@ -225,12 +225,16 @@ func (p *Provisioner) refreshTokenDaemon(ctx context.Context) error {
 
 	state, err := p.run(ctx, nil, "systemctl", "--user", "is-active", unit)
 	if err == nil && strings.TrimSpace(string(state)) == "active" {
-		if _, err := p.run(ctx, nil, "systemctl", "--user", "kill", "-s", "HUP", unit); err != nil {
+		p.logger.Info("signalling the running token daemon to push a token")
+
+		if _, err := p.run(ctx, nil, "systemctl", "--user", "kill", "--kill-whom=main", "-s", "HUP", unit); err != nil {
 			return fmt.Errorf("pushing github token: %w", err)
 		}
 
 		return nil
 	}
+
+	p.logger.Info("restarting the token daemon because it is not running", "state", strings.TrimSpace(string(state)))
 
 	_, _ = fmt.Fprintln(p.out, waitText)
 

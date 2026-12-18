@@ -83,6 +83,7 @@ func (l *Loop) Run(ctx context.Context) error {
 			return nil
 		case <-time.After(wait):
 		case <-l.Wake:
+			l.Logger.Info("woken to push a token now")
 		}
 	}
 }

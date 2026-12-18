@@ -433,6 +433,7 @@ func TestLoop_Run(t *testing.T) {
 	tests := []struct {
 		name        string
 		pushErr     error
+		unlockErr   error
 		react       func(calls int, wake chan<- struct{}, cancel func())
 		wantPushes  int
 		wantUnlocks int
@@ -459,6 +460,13 @@ func TestLoop_Run(t *testing.T) {
 			wantUnlocks: 1,
 		},
 		{
+			name:        "happy path - wake retries the unlock while locked",
+			unlockErr:   errUnlock,
+			react:       cancelOnFirst,
+			wantPushes:  1,
+			wantUnlocks: 2,
+		},
+		{
 			name: "happy path - keeps waiting when nothing wakes it",
 			react: func(_ int, _ chan<- struct{}, cancel func()) {
 				time.AfterFunc(50*time.Millisecond, cancel)
@@ -483,6 +491,11 @@ func TestLoop_Run(t *testing.T) {
 			loop := &tokend.Loop{
 				Unlock: func(_ context.Context) (tokend.Minter, error) {
 					unlocks++
+					if unlocks == 1 && tt.unlockErr != nil {
+						wake <- struct{}{}
+						return nil, tt.unlockErr
+					}
+
 					return minter, nil
 				},
 				Runner: runner,
