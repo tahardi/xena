@@ -46,6 +46,8 @@ const (
 	wantDaemon  = "touch your YubiKey to unlock the GitHub token service"
 	wantWaiting = "starting the GitHub token service: take your finger off the YubiKey and touch it when the " +
 		"desktop notification asks; if a touch does nothing, wait for the next notification"
+	wantWaking = "asking the running GitHub token service for a token: if it asks for a touch, take your finger " +
+		"off the YubiKey and touch it when the desktop notification asks"
 	wantLogin = "Log in to Claude in the VM: type /login, choose your Claude subscription, open the link on this " +
 		"desktop, check that the consent screen names Claude Code, paste the code, then type /exit."
 )
@@ -596,6 +598,8 @@ func TestProvisioner_Provision(t *testing.T) {
 			require.NotContains(t, out.String(), wantDaemon)
 			restarts := len(slices.DeleteFunc(slices.Clone(lines), func(l string) bool { return l != daemonCall }))
 			require.Equal(t, restarts, strings.Count(out.String(), wantWaiting))
+			signals := len(slices.DeleteFunc(slices.Clone(lines), func(l string) bool { return l != hupCall }))
+			require.Equal(t, signals, strings.Count(out.String(), wantWaking))
 
 			if slices.Contains(lines, daemonCall) {
 				require.Contains(t, outAt[daemonCall], wantWaiting)

@@ -37,6 +37,8 @@ const (
 		"then type /exit."
 	waitText = "starting the GitHub token service: take your finger off the YubiKey and touch it when the " +
 		"desktop notification asks; if a touch does nothing, wait for the next notification"
+	wakeText = "asking the running GitHub token service for a token: if it asks for a touch, take your finger " +
+		"off the YubiKey and touch it when the desktop notification asks"
 )
 
 var (
@@ -226,6 +228,8 @@ func (p *Provisioner) refreshTokenDaemon(ctx context.Context) error {
 	state, err := p.run(ctx, nil, "systemctl", "--user", "is-active", unit)
 	if err == nil && strings.TrimSpace(string(state)) == "active" {
 		p.logger.Info("signalling the running token daemon to push a token")
+
+		_, _ = fmt.Fprintln(p.out, wakeText)
 
 		if _, err := p.run(ctx, nil, "systemctl", "--user", "kill", "--kill-whom=main", "-s", "HUP", unit); err != nil {
 			return fmt.Errorf("pushing github token: %w", err)
