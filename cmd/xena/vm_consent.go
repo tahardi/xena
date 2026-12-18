@@ -1,0 +1,85 @@
+package main
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+)
+
+var errDeclined = errors.New("declining the vm command")
+
+var consentLines = map[string][]string{
+	"build": {
+		"use admin access to create the vm and its encrypted disk",
+		"touch your YubiKey to unlock the new disk with a secret from the store",
+		"touch your YubiKey to read the Jira bot token",
+		"restart the GitHub token service, which asks for a touch",
+		"open an SSH session to the vm, which asks for a touch",
+		"clone the configured repos into the vm",
+	},
+	"rebuild": {
+		"use admin access to stop and destroy the vm and its disk",
+		"use admin access to create a new vm and its encrypted disk",
+		"touch your YubiKey to unlock the new disk with a secret from the store",
+		"touch your YubiKey to read the Jira bot token",
+		"restart the GitHub token service, which asks for a touch",
+		"open an SSH session to the vm, which asks for a touch",
+		"clone the configured repos into the vm",
+	},
+	"provision": {
+		"use admin access to check the vm is running",
+		"touch your YubiKey to read the Jira bot token",
+		"restart the GitHub token service, which asks for a touch",
+		"open an SSH session to the vm, which asks for a touch",
+		"clone the configured repos into the vm",
+	},
+	"start": {
+		"use admin access to start the vm",
+		"touch your YubiKey to unlock the vm disk with a secret from the store",
+	},
+	"stop": {
+		"use admin access to shut the vm down, forcing it off after five minutes",
+	},
+	"destroy": {
+		"use admin access to remove the vm, its disk, and its pinned host key",
+	},
+	"snapshot": {
+		"use admin access to check the vm is off, then take a disk snapshot",
+		"touch your YubiKey to unlock the vm disk with a secret from the store",
+	},
+	"restore": {
+		"use admin access to check the vm is off, then revert its disk to a snapshot",
+		"touch your YubiKey to unlock the vm disk with a secret from the store",
+		"restart the GitHub token service, which asks for a touch",
+	},
+	"update": {
+		"use admin access to write this checkout's vm setup files through the guest agent",
+		"reload the vm services that read those files",
+	},
+}
+
+func consent(out io.Writer, in io.Reader, sub string) error {
+	lines, ok := consentLines[sub]
+	if !ok {
+		return nil
+	}
+
+	_, _ = fmt.Fprintf(out, "xena vm %s will:\n", sub)
+	for _, line := range lines {
+		_, _ = fmt.Fprintf(out, "- %s\n", line)
+	}
+	_, _ = fmt.Fprint(out, "type y to continue: ")
+
+	answer, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("reading your answer: %w", err)
+	}
+
+	if strings.TrimSpace(answer) != "y" {
+		return errDeclined
+	}
+
+	return nil
+}

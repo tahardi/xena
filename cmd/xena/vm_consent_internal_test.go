@@ -1,0 +1,81 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+var errFakeRead = errors.New("reading stdin")
+
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) {
+	return 0, errFakeRead
+}
+
+func TestConsent(t *testing.T) {
+	tests := []struct {
+		name          string
+		sub           string
+		in            io.Reader
+		wantFirstLine string
+		wantContains  []string
+		wantEmpty     bool
+		wantErr       error
+		wantErrPrefix string
+	}{
+		{
+			name:          "happy path - rebuild answered yes",
+			sub:           "rebuild",
+			in:            strings.NewReader("y\n"),
+			wantFirstLine: "xena vm rebuild will:",
+			wantContains:  []string{"stop and destroy the vm and its disk", "touch your YubiKey"},
+		},
+		{name: "happy path - check prints nothing", sub: "check", in: strings.NewReader(""), wantEmpty: true},
+		{name: "error - rebuild answered no", sub: "rebuild", in: strings.NewReader("n\n"), wantErr: errDeclined},
+		{name: "error - rebuild answered empty", sub: "rebuild", in: strings.NewReader("\n"), wantErr: errDeclined},
+		{
+			name:          "error - reader fails",
+			sub:           "rebuild",
+			in:            failingReader{},
+			wantErr:       errFakeRead,
+			wantErrPrefix: "reading your answer: ",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			var out bytes.Buffer
+
+			// when
+			err := consent(&out, tt.in, tt.sub)
+
+			// then
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				if tt.wantErrPrefix != "" {
+					require.True(t, strings.HasPrefix(err.Error(), tt.wantErrPrefix), err.Error())
+				}
+				return
+			}
+
+			require.NoError(t, err)
+			if tt.wantEmpty {
+				assert.Empty(t, out.String())
+				return
+			}
+
+			assert.Equal(t, tt.wantFirstLine, strings.SplitN(out.String(), "\n", 2)[0])
+			for _, want := range tt.wantContains {
+				assert.Contains(t, out.String(), want)
+			}
+		})
+	}
+}
