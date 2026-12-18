@@ -47,12 +47,16 @@ func (m *Machine) installInstructions(ctx context.Context, commit string, out io
 		return fmt.Errorf("%w: %s", ErrNotRunning, state)
 	}
 
+	m.logger.Info("checking vm guest agent", "name", m.config.Name)
+
 	if err = m.checkGuestAgent(ctx); err != nil {
 		return err
 	}
 
 	env := updateEnv(m.config)
 	if commit == mainInstructions {
+		m.logger.Info("installing vm instructions", "commit", mainInstructions)
+
 		if err = m.guestExec(ctx, env, dotclaudeDir+"/install.sh", "vm"); err != nil {
 			return err
 		}
@@ -63,12 +67,16 @@ func (m *Machine) installInstructions(ctx context.Context, commit string, out io
 
 	err = m.guestExec(ctx, env, "/usr/bin/test", "-d", betaDotclaudeDir+"/.git")
 	if errors.Is(err, errGuestExecFailed) {
+		m.logger.Info("cloning beta dotclaude", "dir", betaDotclaudeDir)
+
 		err = m.guestExec(ctx, env, gitPath, "clone", dotclaudeURL, betaDotclaudeDir)
 	}
 
 	if err != nil {
 		return err
 	}
+
+	m.logger.Info("installing vm instructions", "commit", commit)
 
 	steps := [][]string{
 		{gitPath, "-C", betaDotclaudeDir, "fetch", "origin"},
