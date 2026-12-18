@@ -324,7 +324,7 @@ func TestMachine_CheckRecipe(t *testing.T) {
 		{
 			name:    "error - no stamp",
 			stamp:   func(Recipe) *Recipe { return nil },
-			want:    "not recorded, rebuild with make vm to record it",
+			want:    "not recorded, rebuild with make vm-rebuild to record it",
 			wantErr: ErrStale,
 		},
 		{

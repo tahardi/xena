@@ -51,6 +51,10 @@ vm-restore: agent
 vm: agent
 	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm build
 
+.PHONY: vm-rebuild
+vm-rebuild: agent
+	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm rebuild
+
 .PHONY: vm-provision
 vm-provision: agent
 	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm provision

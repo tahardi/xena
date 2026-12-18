@@ -400,7 +400,7 @@ func (m *Machine) Build(ctx context.Context, client *http.Client, now time.Time)
 	}
 
 	if _, err = os.Stat(m.DiskPath()); err == nil {
-		return nil, fmt.Errorf("building vm: %w: %s; run xena vm destroy first", ErrDiskExists, m.DiskPath())
+		return nil, fmt.Errorf("building vm: %w: %s; run make vm-rebuild to replace it", ErrDiskExists, m.DiskPath())
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("checking vm disk: %w", err)
 	}

@@ -310,7 +310,7 @@ func (p *Provisioner) login(ctx context.Context) error {
 	}
 
 	if _, err := os.Stat(freshPath()); err != nil {
-		return fmt.Errorf("logging in to claude: %w: run xena vm destroy, then make vm", ErrUsedVM)
+		return fmt.Errorf("logging in to claude: %w: run make vm-rebuild", ErrUsedVM)
 	}
 
 	_, _ = fmt.Fprintln(p.out, loginText)

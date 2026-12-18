@@ -21,7 +21,7 @@ import (
 const (
 	updateBuiltAt = "2026-11-02T00:00:00Z"
 	stageDir      = "/run/xena-update"
-	rebuildSteps  = "xena vm stop\nxena vm destroy\nmake vm\n"
+	rebuildSteps  = "make vm-rebuild\n"
 )
 
 var wantReloads = []string{

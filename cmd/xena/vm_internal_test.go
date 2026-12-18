@@ -25,6 +25,7 @@ func TestRunVM(t *testing.T) {
 		args          []string
 		wantErr       error
 		wantErrPrefix string
+		vmIn          string
 		setup         func(t *testing.T, configDir string)
 	}{
 		{name: "error - no subcommand", args: nil, wantErr: errUnknownCommand},
@@ -40,6 +41,19 @@ func TestRunVM(t *testing.T) {
 		{
 			name:          "error - provision without vm config",
 			args:          []string{"provision"},
+			wantErrPrefix: "loading vm config: ",
+		},
+		{
+			name:          "error - rebuild takes no arguments",
+			args:          []string{"rebuild", "extra"},
+			wantErr:       errUnexpectedArgument,
+			wantErrPrefix: "checking arguments: ",
+		},
+		{name: "error - rebuild declined", args: []string{"rebuild"}, vmIn: "n\n", wantErr: errDeclined},
+		{
+			name:          "error - rebuild without vm config",
+			args:          []string{"rebuild"},
+			vmIn:          "y\n",
 			wantErrPrefix: "loading vm config: ",
 		},
 		{name: "error - start without vm config", args: []string{"start"}, wantErrPrefix: "loading vm config: "},
@@ -89,6 +103,13 @@ func TestRunVM(t *testing.T) {
 			// given
 			configDir := t.TempDir()
 			t.Setenv("XENA_REPO_CONFIG_DIR", configDir)
+
+			answer := tt.vmIn
+			if answer == "" {
+				answer = "y\n"
+			}
+			vmIn = strings.NewReader(answer)
+			t.Cleanup(func() { vmIn = os.Stdin })
 
 			if tt.setup != nil {
 				tt.setup(t, configDir)

@@ -29,6 +29,8 @@ var (
 	errUnexpectedArgument  = errors.New("unexpected argument")
 )
 
+var vmIn io.Reader = os.Stdin
+
 func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
 		return fmt.Errorf("%w: vm", errUnknownCommand)
@@ -41,7 +43,7 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 	case "copy":
 		return runVMCopy(ctx, defaultVMShellDeps(logger), vmSSHConfigPath(), args[1:])
 	case "build", "start", "stop", "destroy":
-	case "provision", "check", "update", "logs":
+	case "provision", "rebuild", "check", "update", "logs":
 		if len(args) != 1 {
 			return fmt.Errorf("checking arguments: %w: %s", errUnexpectedArgument, args[1])
 		}
@@ -51,6 +53,10 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 		}
 	default:
 		return fmt.Errorf("%w: vm %s", errUnknownCommand, sub)
+	}
+
+	if err := consent(os.Stderr, vmIn, sub); err != nil {
+		return err
 	}
 
 	cfg, err := config.LoadVM(filepath.Join(config.RepoConfigDir(), "vm.yaml"))
@@ -69,6 +75,8 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 		err = buildVM(ctx, m, cfg, logger)
 	case "provision":
 		err = provisionVM(ctx, m, cfg, logger)
+	case "rebuild":
+		err = rebuildVM(ctx, m, cfg, logger)
 	case "start":
 		err = m.Start(ctx)
 	case "stop":
@@ -152,6 +160,20 @@ func buildVM(ctx context.Context, m *vm.Machine, cfg config.VM, logger *slog.Log
 	phases = append(phases, vm.Phase{Name: "provision", Took: time.Since(provisionStart)})
 
 	return writeBuildTimes(os.Stdout, time.Since(start), phases)
+}
+
+func rebuildVM(ctx context.Context, m *vm.Machine, cfg config.VM, logger *slog.Logger) error {
+	syncBeforeStop(ctx, m, newStopPuller(logger), os.Stderr, stopSyncTimeout)
+
+	if err := m.Stop(ctx); err != nil {
+		return err
+	}
+
+	if err := m.Destroy(ctx); err != nil {
+		return err
+	}
+
+	return buildVM(ctx, m, cfg, logger)
 }
 
 func provisionVM(ctx context.Context, m *vm.Machine, cfg config.VM, logger *slog.Logger) error {

@@ -12,7 +12,7 @@ import (
 const (
 	manualRotate = "Rotate by hand now: the Jira bot token (xena rotate jira-bot-token) and the VM Claude login " +
 		"(/logout, then /login in a VM session)."
-	snapshotWarning = "A snapshot can hold a compromise. Rebuild with make vm for a clean reset."
+	snapshotWarning = "A snapshot can hold a compromise. Rebuild with make vm-rebuild for a clean reset."
 	tokendTouch     = "xena-tokend restarted and asks for its own touch now (to unlock the GitHub token service). " +
 		"Touch for it before you start the VM."
 )

@@ -23,7 +23,7 @@ const (
 	npmPath        = "/usr/local/bin/npm"
 	gitPath        = "/usr/bin/git"
 	dotclaudeDir   = "/usr/local/share/dotclaude"
-	rebuildHowTo   = "xena vm stop\nxena vm destroy\nmake vm\n"
+	rebuildHowTo   = "make vm-rebuild\n"
 )
 
 var (
