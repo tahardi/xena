@@ -205,6 +205,7 @@ func seedFuncs(d SeedData) template.FuncMap {
 			return string(content), nil
 		},
 		"guardFiles": guardFiles,
+		"mirror":     func() string { return aptMirror },
 		"b64": func(s string) string {
 			return base64.StdEncoding.EncodeToString([]byte(s))
 		},

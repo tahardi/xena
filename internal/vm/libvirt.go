@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/digitalocean/go-libvirt"
@@ -36,6 +37,7 @@ type hypervisor interface {
 	UndefineDomain(ctx context.Context, name string) error
 	UpdateDevice(ctx context.Context, name, xml string) error
 	AgentCommand(ctx context.Context, name, command string) (string, error)
+	StreamConsole(ctx context.Context, name string, w io.Writer) error
 	Close() error
 }
 
@@ -68,6 +70,12 @@ func (c *libvirtConn) DomainState(ctx context.Context, name string) (string, err
 	}
 
 	return "unknown", nil
+}
+
+func (c *libvirtConn) StreamConsole(ctx context.Context, name string, w io.Writer) error {
+	return c.onDomain(ctx, name, func(client *libvirt.Libvirt, dom libvirt.Domain) error {
+		return client.DomainOpenConsole(dom, libvirt.OptString{}, w, 0)
+	})
 }
 
 func (c *libvirtConn) DefineDomain(ctx context.Context, xml string) error {

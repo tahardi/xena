@@ -158,6 +158,7 @@ type Machine struct {
 	logger         *slog.Logger
 	run            execFunc
 	virt           hypervisor
+	console        *consoleLog
 }
 
 func NewMachine(
@@ -296,6 +297,7 @@ func (m *Machine) WaitReady(ctx context.Context) error {
 		return fmt.Errorf("waiting for guest agent: %w", err)
 	}
 
+	m.console.stop()
 	m.logger.Info("guest agent is up, waiting for cloud-init to finish", "name", m.config.Name)
 
 	var offset int
@@ -424,7 +426,7 @@ func (m *Machine) Build(ctx context.Context, client *http.Client, now time.Time)
 
 	record("base image")
 
-	prepared, err := m.prepareImage(ctx, base, now)
+	prepared, err := m.prepareImage(ctx, client, base, now)
 	if err != nil {
 		return nil, err
 	}
@@ -833,7 +835,7 @@ func (m *Machine) whileRunning(ctx context.Context, err error) error {
 	if state != StateRunning {
 		return stopError{err: fmt.Errorf(
 			"%w (%s): the vm stops itself when its guest agent cannot start, most often because a package "+
-				"download failed; see journalctl -u xena-proxy for mirror errors",
+				"download failed; the vm console lines above show why",
 			ErrPoweredOff,
 			state,
 		)}

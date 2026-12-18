@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -96,6 +97,7 @@ func TestMachine_prepareImage(t *testing.T) {
 		oldSHA        bool
 		oldClaude     bool
 		cut           bool
+		mirrorErr     error
 		responses     func(t *testing.T, sources *string) []response
 		wantPrepare   bool
 		wantErr       error
@@ -155,6 +157,13 @@ func TestMachine_prepareImage(t *testing.T) {
 				readyCalls(),
 				[]string{agentCall(outputOpen), stateCall, lv + "destroy xena-dev", lv + "undefine xena-dev"},
 			),
+		},
+		{
+			name:          "error - mirror not answering",
+			mirrorErr:     errFake,
+			responses:     func(*testing.T, *string) []response { return nil },
+			wantErr:       ErrMirror,
+			wantErrSubstr: "preparing image: checking apt mirror http://mirrors.edge.kernel.org/ubuntu: ",
 		},
 		{
 			name: "error - copying the base image fails",
@@ -242,8 +251,10 @@ func TestMachine_prepareImage(t *testing.T) {
 
 			want := preparedPath(t, m, now)
 
+			client := &http.Client{Transport: &mirrorTransport{status: http.StatusOK, err: tt.mirrorErr}}
+
 			// when
-			got, err := m.prepareImage(context.Background(), base, now)
+			got, err := m.prepareImage(context.Background(), client, base, now)
 
 			// then
 			prepareSeed := filepath.Join(m.dir, "prepare-seed.iso")

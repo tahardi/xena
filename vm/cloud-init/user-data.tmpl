@@ -11,7 +11,7 @@ apt:
   https_proxy: http://{{.BridgeAddress}}:{{.ProxyPort}}
   primary:
     - arches: [default]
-      uri: http://mirrors.edge.kernel.org/ubuntu
+      uri: {{mirror}}
 package_update: false
 write_files:
   - path: /etc/ssh/sshd_config.d/10-xena.conf

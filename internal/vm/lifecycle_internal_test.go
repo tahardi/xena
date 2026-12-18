@@ -180,6 +180,10 @@ func (f fakeHypervisor) AgentCommand(ctx context.Context, name, command string) 
 	return string(out), err
 }
 
+func (fakeHypervisor) StreamConsole(context.Context, string, io.Writer) error {
+	return nil
+}
+
 func (fakeHypervisor) Close() error {
 	return nil
 }
@@ -1169,7 +1173,7 @@ func TestMachine_Build(t *testing.T) {
 			}
 
 			// when
-			phases, err := m.Build(context.Background(), http.DefaultClient, now)
+			phases, err := m.Build(context.Background(), &http.Client{Transport: &mirrorTransport{status: http.StatusOK}}, now)
 
 			// then
 			if tt.wantErr != nil || tt.wantErrPrefix != "" {
