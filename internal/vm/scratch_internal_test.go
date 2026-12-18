@@ -66,6 +66,8 @@ func TestMachine_BuildScratch(t *testing.T) {
 		state         string
 		cloudInitFail bool
 		noDir         bool
+		cut           bool
+		stateErr      bool
 		wantErr       error
 		wantErrPrefix string
 	}{
@@ -78,6 +80,8 @@ func TestMachine_BuildScratch(t *testing.T) {
 			wantErr:       ErrCloudInit,
 		},
 		{name: "error - vm dir missing", noDir: true, wantErrPrefix: "checking vm dir: "},
+		{name: "error - network cut", state: "undefined", cut: true, wantErr: ErrCut},
+		{name: "error - replacing scratch vm", stateErr: true, wantErrPrefix: "replacing scratch vm: "},
 	}
 
 	for _, tt := range tests {
@@ -96,6 +100,9 @@ func TestMachine_BuildScratch(t *testing.T) {
 			var m *Machine
 
 			head := []response{{Match: stateCall, Out: tt.state + "\n"}}
+			if tt.stateErr {
+				head = []response{{Match: stateCall, Err: errFake}}
+			}
 			if tt.state == "running" {
 				head = append(head, response{Match: lv + "destroy xena-dev"}, response{Match: lv + "undefine xena-dev"})
 			}
@@ -155,6 +162,12 @@ func TestMachine_BuildScratch(t *testing.T) {
 				m.dir = filepath.Join(t.TempDir(), "missing")
 			}
 
+			if tt.cut {
+				cut := filepath.Join(t.TempDir(), "cut")
+				t.Setenv("XENA_CUT_MARKER", cut)
+				require.NoError(t, os.WriteFile(cut, nil, 0o600))
+			}
+
 			// when
 			err := m.BuildScratch(context.Background(), &http.Client{}, now)
 
@@ -169,6 +182,18 @@ func TestMachine_BuildScratch(t *testing.T) {
 			if tt.noDir {
 				requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
 				require.Empty(t, fake.lines())
+				return
+			}
+
+			if tt.stateErr {
+				requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
+				require.Equal(t, linesForScratch([]string{stateCall}), fake.lines())
+				return
+			}
+
+			if tt.cut {
+				requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
+				require.Equal(t, lv+"define", fake.lines()[len(fake.lines())-1])
 				return
 			}
 

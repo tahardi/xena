@@ -60,6 +60,8 @@ func (m *Machine) BuildScratch(ctx context.Context, client *http.Client, now tim
 		return fmt.Errorf("starting scratch vm: %w", err)
 	}
 
+	m.logger.Info("scratch vm is on, waiting for first-boot setup", "name", m.config.Name)
+
 	if err = m.WaitReady(ctx); err != nil {
 		if errors.Is(err, ErrCloudInit) {
 			return errors.Join(err, m.PinHostKey(ctx))
@@ -71,6 +73,8 @@ func (m *Machine) BuildScratch(ctx context.Context, client *http.Client, now tim
 	if err = m.PinHostKey(ctx); err != nil {
 		return err
 	}
+
+	m.logger.Info("scratch vm host key pinned", "path", m.knownHosts)
 
 	return m.EjectSeed(ctx)
 }

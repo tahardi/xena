@@ -145,18 +145,28 @@ func newMachine(cfg config.VM, logger *slog.Logger) (*vm.Machine, error) {
 		return nil, err
 	}
 
+	keys := touchKeyPaths(home)
+
 	return vm.NewMachine(
 		cfg,
 		config.VMDir(),
 		filepath.Join(config.ConfigDir(), "known_hosts"),
-		filepath.Join(home, ".ssh", "id_ed25519_sk.pub"),
-		filepath.Join(home, ".ssh", "id_ed25519_sk_backup.pub"),
-		filepath.Join(home, ".ssh", "id_ed25519_sk_carry.pub"),
+		keys[0],
+		keys[1],
+		keys[2],
 		store,
 		newTokendRotator(os.Stderr),
 		vmPollEvery,
 		logger,
 	), nil
+}
+
+func touchKeyPaths(home string) [3]string {
+	return [3]string{
+		filepath.Join(home, ".ssh", "id_ed25519_sk.pub"),
+		filepath.Join(home, ".ssh", "id_ed25519_sk_backup.pub"),
+		filepath.Join(home, ".ssh", "id_ed25519_sk_carry.pub"),
+	}
 }
 
 func buildVM(ctx context.Context, m *vm.Machine, cfg config.VM, logger *slog.Logger) error {

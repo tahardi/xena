@@ -123,7 +123,14 @@ func TestWriteSSHConfig(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "nested")
 
 		// when
-		err := WriteSSHConfig(filepath.Join(dir, "ssh_config"), SSHHost, "192.168.150.10", "/h/key", "/c/known_hosts", "/c")
+		err := WriteSSHConfig(
+			filepath.Join(dir, "ssh_config"),
+			SSHHost,
+			"192.168.150.10",
+			"/h/key",
+			"/c/known_hosts",
+			"/c",
+		)
 
 		// then
 		require.NoError(t, err)

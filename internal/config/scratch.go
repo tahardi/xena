@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-const scratchMinDiskGiB = 20
+const PreparedDiskGiB = 20
 
 var ErrInvalidScratch = errors.New("invalid scratch vm")
 
@@ -27,7 +27,7 @@ func (c VM) ScratchVM() (VM, error) {
 		{"mac matches work vm", !strings.EqualFold(s.MAC, c.Network.MAC)},
 		{"no cpus", s.CPUs > 0},
 		{"no memory", s.MemoryMiB > 0},
-		{fmt.Sprintf("disk under %d GiB", scratchMinDiskGiB), s.DiskGiB >= scratchMinDiskGiB},
+		{fmt.Sprintf("disk under %d GiB", PreparedDiskGiB), s.DiskGiB >= PreparedDiskGiB},
 	}
 	for _, check := range checks {
 		if !check.valid {

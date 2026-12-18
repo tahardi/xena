@@ -1,8 +1,9 @@
 package display
 
+import "github.com/tahardi/xena/internal/vm"
+
 const (
 	remoteSocket = "/run/xena-display/vnc.sock"
-	host         = "xena-dev"
 	viewer       = "/usr/bin/xtigervncviewer"
 )
 
@@ -19,7 +20,7 @@ func SSHArgs(sshConfig, local string) []string {
 		"-o", "ExitOnForwardFailure=yes",
 		"-o", "StreamLocalBindUnlink=yes",
 		"-L", local + ":" + remoteSocket,
-		host,
+		vm.SSHHost,
 	}
 }
 

@@ -42,9 +42,11 @@ func TestVM_ScratchVM(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "happy path - swaps in scratch values", edit: func(*VM) {}},
+		{name: "happy path - disk at the minimum", edit: func(c *VM) { c.Scratch.DiskGiB = PreparedDiskGiB }},
 		{name: "error - missing name", edit: func(c *VM) { c.Scratch.Name = "" }, wantErr: true},
 		{name: "error - name matches work vm", edit: func(c *VM) { c.Scratch.Name = "xena-dev" }, wantErr: true},
 		{name: "error - address not ipv4", edit: func(c *VM) { c.Scratch.Address = "scratch" }, wantErr: true},
+		{name: "error - address is ipv6", edit: func(c *VM) { c.Scratch.Address = "fd00::11" }, wantErr: true},
 		{
 			name:    "error - address matches work vm",
 			edit:    func(c *VM) { c.Scratch.Address = "192.168.150.10" },
@@ -83,15 +85,17 @@ func TestVM_ScratchVM(t *testing.T) {
 
 			require.NoError(t, err)
 
-			want := scratchWorkVM()
+			want := work
 			want.Name = "xena-scratch"
 			want.CPUs = 4
 			want.MemoryMiB = 8192
-			want.DiskGiB = 40
+			want.DiskGiB = work.Scratch.DiskGiB
+			want.Network = work.Network
 			want.Network.VMAddress = "192.168.150.11"
 			want.Network.MAC = "52:54:00:78:65:6f"
 			require.Equal(t, want, got)
 			require.Equal(t, "xena-dev", work.Name)
+			require.Equal(t, "192.168.150.10", work.Network.VMAddress)
 		})
 	}
 }

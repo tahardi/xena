@@ -25,13 +25,14 @@ func runScratch(ctx context.Context, cfg config.VM, verb string, logger *slog.Lo
 	}
 
 	knownHosts := filepath.Join(config.ConfigDir(), "scratch_known_hosts")
+	keys := touchKeyPaths(home)
 	m := vm.NewMachine(
 		scratch,
 		config.VMDir(),
 		knownHosts,
-		filepath.Join(home, ".ssh", "id_ed25519_sk.pub"),
-		filepath.Join(home, ".ssh", "id_ed25519_sk_backup.pub"),
-		filepath.Join(home, ".ssh", "id_ed25519_sk_carry.pub"),
+		keys[0],
+		keys[1],
+		keys[2],
 		nil,
 		nil,
 		vmPollEvery,

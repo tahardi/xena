@@ -9,12 +9,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
+
+	"github.com/tahardi/xena/internal/config"
 )
 
 const (
 	preparedMaxAge = 7 * 24 * time.Hour
-	preparedSize   = "20G"
 )
 
 func (m *Machine) prepareImage(ctx context.Context, client *http.Client, base string, now time.Time) (string, error) {
@@ -80,7 +82,7 @@ func (m *Machine) makePreparedImage(ctx context.Context, base, prepared string, 
 }
 
 func (m *Machine) bootPreparedImage(ctx context.Context, base, tmp string, seed Seed) error {
-	if err := m.copyPlainImage(ctx, base, tmp, preparedSize); err != nil {
+	if err := m.copyPlainImage(ctx, base, tmp, strconv.Itoa(config.PreparedDiskGiB)+"G"); err != nil {
 		return err
 	}
 
