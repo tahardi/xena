@@ -55,6 +55,14 @@ vm: agent
 vm-provision: agent
 	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm provision
 
+.PHONY: bump-claude
+bump-claude:
+	./scripts/bump.sh claude
+
+.PHONY: bump-dotclaude
+bump-dotclaude:
+	./scripts/bump.sh dotclaude
+
 .PHONY: vm-update
 vm-update: agent
 	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm update
@@ -139,6 +147,7 @@ test-shell:
 .PHONY: test-scripts
 test-scripts:
 	@./scripts/install_test.sh
+	@./scripts/bump_test.sh
 	@./scripts/try_test.sh
 	@./scripts/trace_exercise_test.sh
 	@./scripts/trace_report_test.sh

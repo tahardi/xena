@@ -446,6 +446,26 @@ remove_dropped_network() {
 	as_root rm -rf "$dir"
 }
 
+restart_changed_network() {
+	local live inactive
+
+	live=$(as_root virsh -c qemu:///system net-dumpxml xena)
+	inactive=$(as_root virsh -c qemu:///system net-dumpxml --inactive xena)
+
+	if [[ "$(printf '%s\n' "$live" | sed "s/ connections='[0-9]*'//")" == "$inactive" ]]; then
+		return
+	fi
+
+	if [[ "$live" == *"connections="* ]]; then
+		warn "skipping restart of libvirt network xena: a VM is attached, run xena vm stop then make install again"
+		return
+	fi
+
+	echo "restarting libvirt network xena to apply its new definition"
+	as_root virsh -c qemu:///system net-destroy xena
+	as_root virsh -c qemu:///system net-start xena
+}
+
 define_network() {
 	local xml="$destdir/usr/local/share/xena/libvirt/xena-net.xml"
 
@@ -458,6 +478,8 @@ define_network() {
 
 	if ! as_root virsh -c qemu:///system net-list --name | grep -xF xena >/dev/null; then
 		as_root virsh -c qemu:///system net-start xena
+	else
+		restart_changed_network
 	fi
 }
 
