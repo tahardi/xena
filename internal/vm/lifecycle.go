@@ -278,6 +278,10 @@ func (m *Machine) Destroy(ctx context.Context) error {
 		}
 	}
 
+	if err = os.RemoveAll(snapshotRecipesDir()); err != nil {
+		return fmt.Errorf("removing snapshot recipes: %w", err)
+	}
+
 	return nil
 }
 
@@ -645,15 +649,26 @@ func (m *Machine) makeAutomationKey(ctx context.Context) (string, error) {
 	return readPublicKey(path + ".pub")
 }
 
-func (m *Machine) makeSeedISO(ctx context.Context, automationKey string, now time.Time) error {
+func (m *Machine) readTouchKeys() ([3]string, error) {
 	paths := [...]string{m.interactiveKey, m.backupKey, m.carryKey}
+
 	var keys [len(paths)]string
 	for i, path := range paths {
 		key, err := readPublicKey(path)
 		if err != nil {
-			return err
+			return keys, err
 		}
+
 		keys[i] = key
+	}
+
+	return keys, nil
+}
+
+func (m *Machine) makeSeedISO(ctx context.Context, automationKey string, now time.Time) error {
+	keys, err := m.readTouchKeys()
+	if err != nil {
+		return err
 	}
 
 	seed, err := RenderSeed(NewSeedData(m.config, keys[0], keys[1], keys[2], automationKey, now))

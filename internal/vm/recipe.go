@@ -122,14 +122,9 @@ func ReadRecipe(path string) (Recipe, error) {
 }
 
 func (m *Machine) Recipe() (Recipe, error) {
-	paths := [...]string{m.interactiveKey, m.backupKey, m.carryKey}
-	var keys [len(paths)]string
-	for i, path := range paths {
-		key, err := readPublicKey(path)
-		if err != nil {
-			return Recipe{}, fmt.Errorf("reading ssh key: %w", err)
-		}
-		keys[i] = key
+	keys, err := m.readTouchKeys()
+	if err != nil {
+		return Recipe{}, fmt.Errorf("reading ssh key: %w", err)
 	}
 
 	return NewRecipe(m.config, keys[0], keys[1], keys[2])

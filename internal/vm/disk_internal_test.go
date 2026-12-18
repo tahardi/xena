@@ -216,7 +216,10 @@ func TestMachine_Snapshot(t *testing.T) {
 			stateDir := t.TempDir()
 			t.Setenv("XENA_STATE_DIR", stateDir)
 			stamp := Recipe{Version: recipeVersion, Parts: map[string]string{"image": "aa"}}
-			if !tt.noRecipe {
+			saved := filepath.Join(stateDir, "vm-recipes", tt.snapshot+".json")
+			if tt.noRecipe {
+				require.NoError(t, WriteRecipe(saved, stamp))
+			} else {
 				require.NoError(t, WriteRecipe(RecipePath(), stamp))
 			}
 
@@ -226,10 +229,11 @@ func TestMachine_Snapshot(t *testing.T) {
 			// then
 			requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
 
-			saved := filepath.Join(stateDir, "vm-recipes", tt.snapshot+".json")
-			if tt.wantErr != nil || tt.wantErrPrefix != "" || tt.noRecipe {
+			switch {
+			case tt.noRecipe:
 				require.NoFileExists(t, saved)
-			} else {
+			case tt.wantErr != nil || tt.wantErrPrefix != "":
+			default:
 				got, readErr := ReadRecipe(saved)
 				require.NoError(t, readErr)
 				require.Equal(t, stamp, got)

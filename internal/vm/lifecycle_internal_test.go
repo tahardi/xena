@@ -744,9 +744,12 @@ func TestMachine_Destroy(t *testing.T) {
 			fake := newFakeExec(t, tt.responses)
 			t.Setenv("XENA_STATE_DIR", t.TempDir())
 			m := newTestMachine(t, fake, &fakeSecrets{}, &fakeRotator{})
-			require.NoError(t, WriteRecipe(RecipePath(), Recipe{Version: recipeVersion}))
+			saved := filepath.Join(config.StateDir(), "vm-recipes", "before-upgrade.json")
+			for _, path := range []string{RecipePath(), saved} {
+				require.NoError(t, WriteRecipe(path, Recipe{Version: recipeVersion}))
+			}
 
-			files := []string{m.DiskPath(), m.SeedPath(), m.knownHosts, RecipePath()}
+			files := []string{m.DiskPath(), m.SeedPath(), m.knownHosts, RecipePath(), saved}
 			for _, file := range files {
 				require.NoError(t, os.WriteFile(file, nil, 0o600))
 			}
@@ -907,6 +910,7 @@ func TestMachine_Build(t *testing.T) {
 		diskExists    bool
 		diskHidden    bool
 		noDir         bool
+		noKey         bool
 		fresh         bool
 		wantCalls     []string
 		wantErr       error
@@ -936,6 +940,12 @@ func TestMachine_Build(t *testing.T) {
 			name:          "error - vm dir missing",
 			noDir:         true,
 			wantErrPrefix: "checking vm dir: ",
+		},
+		{
+			name:          "error - key missing",
+			noKey:         true,
+			wantCalls:     []string{stateCall},
+			wantErrPrefix: "building vm: reading ssh key: ",
 		},
 	}
 
@@ -1019,6 +1029,10 @@ func TestMachine_Build(t *testing.T) {
 
 			if tt.noDir {
 				m.dir = filepath.Join(t.TempDir(), "missing")
+			}
+
+			if tt.noKey {
+				require.NoError(t, os.Remove(keyFiles["carry"]))
 			}
 
 			if tt.diskHidden {

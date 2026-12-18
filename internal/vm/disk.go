@@ -146,8 +146,12 @@ func (m *Machine) imageOpts() string {
 	return "driver=qcow2,file.filename=" + strings.ReplaceAll(m.DiskPath(), ",", ",,") + ",encrypt.key-secret=sec0"
 }
 
+func snapshotRecipesDir() string {
+	return filepath.Join(config.StateDir(), "vm-recipes")
+}
+
 func snapshotRecipePath(name string) string {
-	return filepath.Join(config.StateDir(), "vm-recipes", name+".json")
+	return filepath.Join(snapshotRecipesDir(), name+".json")
 }
 
 func copyRecipe(from, to string) error {

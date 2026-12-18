@@ -77,6 +77,16 @@ func TestNewRecipe(t *testing.T) {
 			want:   []string{"machine"},
 		},
 		{
+			name:   "happy path - memory",
+			change: func(c *config.VM, _ *[3]string) { c.MemoryMiB++ },
+			want:   []string{"machine"},
+		},
+		{
+			name:   "happy path - vm name",
+			change: func(c *config.VM, _ *[3]string) { c.Name = "xena-other" },
+			want:   []string{"network"},
+		},
+		{
 			name:   "happy path - vm address",
 			change: func(c *config.VM, _ *[3]string) { c.Network.VMAddress = "192.168.150.11" },
 			want:   []string{"network"},
@@ -87,6 +97,25 @@ func TestNewRecipe(t *testing.T) {
 				keys[0] = skType + " " + ed25519Blob(t, skType, nil) + " other"
 			},
 			want: []string{"keys"},
+		},
+		{
+			name: "happy path - backup key",
+			change: func(_ *config.VM, keys *[3]string) {
+				keys[1] = skType + " " + ed25519Blob(t, skType, nil) + " other"
+			},
+			want: []string{"keys"},
+		},
+		{
+			name: "happy path - carry key",
+			change: func(_ *config.VM, keys *[3]string) {
+				keys[2] = skType + " " + ed25519Blob(t, skType, nil) + " other"
+			},
+			want: []string{"keys"},
+		},
+		{
+			name:   "happy path - git name",
+			change: func(c *config.VM, _ *[3]string) { c.Git.Name = "other" },
+			want:   []string{"git"},
 		},
 		{
 			name:   "happy path - git email",
@@ -112,6 +141,20 @@ func TestNewRecipe(t *testing.T) {
 			name:   "happy path - repo order",
 			change: func(c *config.VM, _ *[3]string) { slices.Reverse(c.Repos) },
 			want:   []string{"repos"},
+		},
+		{
+			name:   "happy path - repo added",
+			change: func(c *config.VM, _ *[3]string) { c.Repos = append(c.Repos, "tahardi/other") },
+			want:   []string{"repos"},
+		},
+		{
+			name: "happy path - settings outside the recipe",
+			change: func(c *config.VM, _ *[3]string) {
+				c.PromptTimeoutSeconds++
+				c.Grant.MaxHours++
+				c.Expose.IPhoneAddress = "192.168.1.51"
+				c.Image.URL = "https://example.com/other.img"
+			},
 		},
 	}
 
@@ -250,6 +293,7 @@ func TestMachine_CheckRecipe(t *testing.T) {
 		name          string
 		stamp         func(r Recipe) *Recipe
 		noKey         bool
+		notJSON       bool
 		want          string
 		wantErr       error
 		wantErrPrefix string
@@ -268,6 +312,13 @@ func TestMachine_CheckRecipe(t *testing.T) {
 			},
 			want:    "update in place: vm/agent/xena-agent; rebuild: image",
 			wantErr: ErrStale,
+		},
+		{
+			name:          "error - stamp not json",
+			stamp:         func(Recipe) *Recipe { return nil },
+			notJSON:       true,
+			want:          "unknown",
+			wantErrPrefix: "checking vm recipe: parsing vm recipe: ",
 		},
 		{
 			name:    "error - no stamp",
@@ -300,6 +351,10 @@ func TestMachine_CheckRecipe(t *testing.T) {
 
 			if stamp := tt.stamp(current); stamp != nil {
 				require.NoError(t, WriteRecipe(RecipePath(), *stamp))
+			}
+
+			if tt.notJSON {
+				require.NoError(t, os.WriteFile(RecipePath(), []byte("not json"), 0o600))
 			}
 
 			if tt.noKey {
