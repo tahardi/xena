@@ -78,11 +78,23 @@ func execResponses(status string) []response {
 	}
 }
 
-func filePassResponses(files []writeFile, failInstall bool) []response {
+func filePassResponses(files []writeFile, failAt string) []response {
+	failed := execExits(1, "install: cannot create regular file")
+
 	responses := []response{{Match: agentCall(infoCall), Out: guestInfo("", "")}}
 	responses = append(responses, execResponses(execExitsZero)...)
 
 	for i, file := range files {
+		status := execExitsZero
+		if failAt == "install" {
+			status = failed
+		}
+
+		if file.Owner != defaultOwner {
+			responses = append(responses, execResponses(status)...)
+			continue
+		}
+
 		open := `{"execute":"guest-file-open","arguments":{"path":"` + stageDir + "/" + strconv.Itoa(i) + `"`
 		responses = append(responses, response{Match: agentCall(open), Out: `{"return":7}`})
 
@@ -91,15 +103,16 @@ func filePassResponses(files []writeFile, failInstall bool) []response {
 		}
 
 		responses = append(responses, response{Match: agentCall(writeClose), Out: `{"return":{}}`})
-
-		status := execExitsZero
-		if failInstall {
-			status = execExits(1, "install: cannot create regular file")
-		}
 		responses = append(responses, execResponses(status)...)
 	}
 
-	for range len(wantReloads) + 1 {
+	reload := execExitsZero
+	if failAt == "reload" {
+		reload = failed
+	}
+
+	responses = append(responses, execResponses(reload)...)
+	for range len(wantReloads) {
 		responses = append(responses, execResponses(execExitsZero)...)
 	}
 
@@ -109,8 +122,17 @@ func filePassResponses(files []writeFile, failInstall bool) []response {
 func wantFilePass(files []writeFile) []string {
 	want := []string{"guest-info", "exec /usr/bin/install -d -m 0700 " + stageDir}
 	for i, file := range files {
-		stage := stageDir + "/" + strconv.Itoa(i)
 		owner, group, _ := strings.Cut(file.Owner, ":")
+		if file.Owner != defaultOwner {
+			want = append(
+				want,
+				"exec /usr/sbin/runuser -u "+owner+" -g "+group+" -- /usr/bin/install -D -m "+file.Permissions+
+					" /dev/stdin "+file.Path,
+			)
+			continue
+		}
+
+		stage := stageDir + "/" + strconv.Itoa(i)
 		want = append(want, "open "+stage)
 		if len(file.Content) > 0 {
 			want = append(want, "write")
@@ -171,6 +193,7 @@ func TestMachine_Update(t *testing.T) {
 		state         string
 		stamp         func(r Recipe) *Recipe
 		cut           bool
+		noBuildTime   bool
 		responses     func(files []writeFile) []response
 		wantPass      bool
 		wantCalls     []string
@@ -201,7 +224,7 @@ func TestMachine_Update(t *testing.T) {
 				r.Parts[filesDir+"/motd-rebuild"] = "old"
 				return &r
 			},
-			responses: func(files []writeFile) []response { return filePassResponses(files, false) },
+			responses: func(files []writeFile) []response { return filePassResponses(files, "") },
 			wantPass:  true,
 			wantOut:   []string{"updated files\n"},
 			wantStamp: true,
@@ -213,7 +236,7 @@ func TestMachine_Update(t *testing.T) {
 				r.Parts["vm/agent/xena-agent"] = "old"
 				return &r
 			},
-			responses: func(files []writeFile) []response { return filePassResponses(files, false) },
+			responses: func(files []writeFile) []response { return filePassResponses(files, "") },
 			wantPass:  true,
 			wantOut:   []string{"updated files\n"},
 			wantStamp: true,
@@ -225,10 +248,69 @@ func TestMachine_Update(t *testing.T) {
 				r.Parts["keys"] = "old"
 				return &r
 			},
-			responses: func(files []writeFile) []response { return filePassResponses(files, false) },
+			responses: func(files []writeFile) []response { return filePassResponses(files, "") },
 			wantPass:  true,
 			wantOut:   []string{"updated files\n"},
 			wantStamp: true,
+		},
+		{
+			name:    "happy path - no vm and no stamp",
+			state:   stateUndef,
+			stamp:   func(Recipe) *Recipe { return nil },
+			wantOut: []string{"no vm to update\n"},
+		},
+		{
+			name:      "happy path - vm off and up to date",
+			state:     stateShutOff,
+			stamp:     func(r Recipe) *Recipe { return &r },
+			wantOut:   []string{"the vm is up to date\n"},
+			wantStamp: true,
+		},
+		{
+			name:  "happy path - guard changed",
+			state: StateRunning,
+			stamp: func(r Recipe) *Recipe {
+				r.Parts["vm/guard/net-lan.sh"] = "old"
+				return &r
+			},
+			responses: func(files []writeFile) []response { return filePassResponses(files, "") },
+			wantPass:  true,
+			wantOut:   []string{"updated files\n"},
+			wantStamp: true,
+		},
+		{
+			name:  "happy path - git changed",
+			state: StateRunning,
+			stamp: func(r Recipe) *Recipe {
+				r.Parts["git"] = "old"
+				return &r
+			},
+			responses: func(files []writeFile) []response { return filePassResponses(files, "") },
+			wantPass:  true,
+			wantOut:   []string{"updated files\n"},
+			wantStamp: true,
+		},
+		{
+			name:  "error - reload fails",
+			state: StateRunning,
+			stamp: func(r Recipe) *Recipe {
+				r.Parts[filesDir+"/motd-rebuild"] = "old"
+				return &r
+			},
+			responses: func(files []writeFile) []response { return filePassResponses(files, "reload") },
+			wantErr:   errGuestExecFailed,
+			wantErrPrefix: "updating vm: running /usr/bin/systemctl in vm: command failed in vm: exit 1: " +
+				"install: cannot create regular file",
+		},
+		{
+			name:  "error - no build time",
+			state: StateRunning,
+			stamp: func(r Recipe) *Recipe {
+				r.Parts[filesDir+"/motd-rebuild"] = "old"
+				return &r
+			},
+			noBuildTime:   true,
+			wantErrPrefix: "updating vm: reading build time: ",
 		},
 		{
 			name:  "error - rebuild part changed",
@@ -299,7 +381,7 @@ func TestMachine_Update(t *testing.T) {
 				r.Parts[filesDir+"/motd-rebuild"] = "old"
 				return &r
 			},
-			responses: func(files []writeFile) []response { return filePassResponses(files, true) },
+			responses: func(files []writeFile) []response { return filePassResponses(files, "install") },
 			wantErr:   errGuestExecFailed,
 			wantErrPrefix: "updating vm: running /usr/bin/install in vm: command failed in vm: exit 1: " +
 				"install: cannot create regular file",
@@ -324,6 +406,10 @@ func TestMachine_Update(t *testing.T) {
 			stamp := tt.stamp(Recipe{Version: current.Version, Parts: maps.Clone(current.Parts)})
 			if stamp != nil {
 				require.NoError(t, WriteRecipe(RecipePath(), *stamp))
+			}
+
+			if tt.noBuildTime {
+				require.NoError(t, os.Remove(filepath.Join(config.StateDir(), "vm-built-at")))
 			}
 
 			if tt.cut {
@@ -352,6 +438,8 @@ func TestMachine_Update(t *testing.T) {
 				require.Equal(t, wantFilePass(files), calls)
 			case tt.wantCalls != nil:
 				require.Equal(t, tt.wantCalls, calls)
+			case tt.wantErr == nil && tt.wantErrPrefix != "":
+				require.Empty(t, calls)
 			case !errors.Is(tt.wantErr, errGuestExecFailed):
 				require.Empty(t, calls)
 			}
@@ -368,6 +456,38 @@ func TestMachine_Update(t *testing.T) {
 			} else {
 				require.NotEqual(t, current, got)
 			}
+		})
+	}
+}
+
+func TestFilePassPart(t *testing.T) {
+	tests := []struct {
+		part string
+		want bool
+	}{
+		{part: "keys", want: true},
+		{part: "git", want: true},
+		{part: "vm/agent/xena-agent", want: true},
+		{part: "vm/guard/net-lan.sh", want: true},
+		{part: filesDir + "/npmrc", want: true},
+		{part: filesDir + "/firstboot.sh", want: false},
+		{part: "claude", want: false},
+		{part: "dotclaude", want: false},
+		{part: "repos", want: false},
+		{part: "disk", want: false},
+		{part: cloudInitDir + "/user-data.tmpl", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run("happy path - "+tt.part, func(t *testing.T) {
+			// given
+			part := tt.part
+
+			// when
+			got := filePassPart(part)
+
+			// then
+			require.Equal(t, tt.want, got)
 		})
 	}
 }

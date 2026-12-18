@@ -13,7 +13,10 @@ const (
 	defaultPermissions = "0644"
 )
 
-var errAppendFile = errors.New("append entries cannot be replayed")
+var (
+	errAppendFile      = errors.New("append entries cannot be replayed")
+	errUnknownEncoding = errors.New("unknown encoding")
+)
 
 type writeFile struct {
 	Path, Owner, Permissions string
@@ -44,13 +47,17 @@ func parseWriteFiles(userData []byte) ([]writeFile, error) {
 		}
 
 		content := []byte(entry.Content)
-		if entry.Encoding == "b64" {
+		switch entry.Encoding {
+		case "":
+		case "b64", "base64":
 			decoded, err := base64.StdEncoding.DecodeString(entry.Content)
 			if err != nil {
 				return nil, fmt.Errorf("decoding %s: %w", entry.Path, err)
 			}
 
 			content = decoded
+		default:
+			return nil, fmt.Errorf("parsing write_files: %w: %s: %s", errUnknownEncoding, entry.Encoding, entry.Path)
 		}
 
 		file := writeFile{Path: entry.Path, Owner: entry.Owner, Permissions: entry.Permissions, Content: content}

@@ -310,7 +310,7 @@ func TestMachine_CheckRecipe(t *testing.T) {
 				r.Parts["image"] = "old"
 				return &r
 			},
-			want:    "update in place: vm/agent/xena-agent; rebuild: image",
+			want:    "update in place with make vm-update: vm/agent/xena-agent; rebuild: image",
 			wantErr: ErrStale,
 		},
 		{

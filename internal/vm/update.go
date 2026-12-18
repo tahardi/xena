@@ -17,6 +17,7 @@ import (
 const (
 	updateStageDir = "/run/xena-update"
 	installPath    = "/usr/bin/install"
+	runuserPath    = "/usr/sbin/runuser"
 	rebuildHowTo   = "xena vm stop\nxena vm destroy\nmake vm\n"
 )
 
@@ -111,6 +112,8 @@ func (m *Machine) updateFiles(ctx context.Context) error {
 		return err
 	}
 
+	m.logger.Info("checking vm guest agent", "name", m.config.Name)
+
 	if err = m.checkGuestAgent(ctx); err != nil {
 		return err
 	}
@@ -142,18 +145,15 @@ func (m *Machine) applyFiles(ctx context.Context, files []writeFile) error {
 		return err
 	}
 
-	for i, file := range files {
-		stage := updateStageDir + "/" + strconv.Itoa(i)
-		if err := m.writeGuestFile(ctx, stage, file.Content); err != nil {
-			return err
-		}
+	m.logger.Info("writing vm files", "count", len(files))
 
-		owner, group, _ := strings.Cut(file.Owner, ":")
-		err := m.guestExec(ctx, nil, installPath, "-D", "-o", owner, "-g", group, "-m", file.Permissions, stage, file.Path)
-		if err != nil {
+	for i, file := range files {
+		if err := m.applyFile(ctx, updateStageDir+"/"+strconv.Itoa(i), file); err != nil {
 			return err
 		}
 	}
+
+	m.logger.Info("reloading vm services", "count", len(fileReloads))
 
 	for _, reload := range fileReloads {
 		if err := m.guestExec(ctx, nil, reload[0], reload[1:]...); err != nil {
@@ -162,6 +162,34 @@ func (m *Machine) applyFiles(ctx context.Context, files []writeFile) error {
 	}
 
 	return m.guestExec(ctx, nil, "/usr/bin/rm", "-rf", updateStageDir)
+}
+
+func (m *Machine) applyFile(ctx context.Context, stage string, file writeFile) error {
+	owner, group, _ := strings.Cut(file.Owner, ":")
+	if file.Owner != defaultOwner {
+		return m.guestExecInput(
+			ctx,
+			file.Content,
+			runuserPath,
+			"-u",
+			owner,
+			"-g",
+			group,
+			"--",
+			installPath,
+			"-D",
+			"-m",
+			file.Permissions,
+			"/dev/stdin",
+			file.Path,
+		)
+	}
+
+	if err := m.writeGuestFile(ctx, stage, file.Content); err != nil {
+		return err
+	}
+
+	return m.guestExec(ctx, nil, installPath, "-D", "-o", owner, "-g", group, "-m", file.Permissions, stage, file.Path)
 }
 
 func blockingParts(changes []Change) []string {

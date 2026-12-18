@@ -62,6 +62,21 @@ func execExits(code int, stderr string) string {
 	return string(out)
 }
 
+func execExitsStdout(code int, stdout string) string {
+	out, err := json.Marshal(map[string]any{
+		"return": map[string]any{
+			"exited":   true,
+			"exitcode": code,
+			"out-data": base64.StdEncoding.EncodeToString([]byte(stdout)),
+		},
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	return string(out)
+}
+
 func writtenChunks(t *testing.T, fake *fakeExec) [][]byte {
 	t.Helper()
 
@@ -73,6 +88,7 @@ func writtenChunks(t *testing.T, fake *fakeExec) [][]byte {
 
 		var command struct {
 			Arguments struct {
+				// The guest agent protocol names this field buf-b64.
 				BufB64 string `json:"buf-b64"` //nolint:tagliatelle
 			} `json:"arguments"`
 		}
@@ -122,6 +138,30 @@ func TestMachine_writeGuestFile(t *testing.T) {
 				{Match: agentCall(writeClose), Out: `{"return":{}}`},
 			},
 			wantChunks: []string{big[:guestWriteSize], "b"},
+		},
+		{
+			name:    "happy path - empty content",
+			content: "",
+			responses: []response{
+				{Match: agentCall(writeOpen), Out: `{"return":7}`},
+				{Match: agentCall(writeClose), Out: `{"return":{}}`},
+			},
+			wantCalls: []string{agentCall(writeOpen), agentCall(writeClose)},
+		},
+		{
+			name:    "error - close fails",
+			content: "hello\n",
+			responses: []response{
+				{Match: agentCall(writeOpen), Out: `{"return":7}`},
+				{Match: agentCall(writeCall), Out: `{"return":{"count":6,"eof":false}}`},
+				{Match: agentCall(writeClose), Err: errFake},
+			},
+			wantCalls: []string{
+				agentCall(writeOpen),
+				agentCall(writeCall + `"buf-b64":"aGVsbG8K"}}`),
+				agentCall(writeClose),
+			},
+			wantErrPrefix: "writing /run/x in vm: ",
 		},
 		{
 			name:          "error - open fails",
@@ -216,6 +256,17 @@ func TestMachine_guestExec(t *testing.T) {
 			wantErrPrefix: "running /usr/bin/true in vm: ",
 		},
 		{
+			name: "error - non-zero exit with only stdout",
+			responses: []response{
+				{Match: agentCall(execCall), Out: execStarted},
+				{Match: agentCall(execStatus), Out: execExitsStdout(2, "out first\nout last\n")},
+			},
+			wantStatus:    1,
+			wantErr:       errGuestExecFailed,
+			wantContains:  "exit 2: out last",
+			wantErrPrefix: "running /usr/bin/true in vm: ",
+		},
+		{
 			name: "error - start fails",
 			responses: []response{
 				{Match: agentCall(execCall), Err: errFake},
@@ -273,6 +324,29 @@ func TestMachine_guestExec(t *testing.T) {
 		require.ErrorIs(t, err, ErrTimeout)
 		require.Len(t, fake.lines(), guestExecAttempts+1)
 	})
+}
+
+func TestMachine_guestExecInput(t *testing.T) {
+	// given
+	fake := newFakeExec(t, []response{
+		{Match: agentCall(execCall), Out: execStarted},
+		{Match: agentCall(execStatus), Out: execExitsZero},
+	})
+	m := newTestMachine(t, fake, &fakeSecrets{}, &fakeRotator{})
+
+	// when
+	err := m.guestExecInput(context.Background(), []byte("hello\n"), "/usr/bin/true", "-a")
+
+	// then
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		[]string{
+			agentCall(execCall + `,"arg":["-a"],"input-data":"aGVsbG8K","capture-output":true}}`),
+			agentCall(execStatus),
+		},
+		fake.lines(),
+	)
 }
 
 func TestMachine_checkGuestAgent(t *testing.T) {

@@ -26,13 +26,30 @@ func renderTestSeed(t *testing.T) Seed {
 func TestParseWriteFiles(t *testing.T) {
 	appendEntry := "write_files:\n  - path: /etc/x\n    encoding: b64\n    content: eA==\n    append: true\n"
 	badBase64 := "write_files:\n  - path: /etc/x\n    encoding: b64\n    content: '!!!'\n"
+	gzipEntry := "write_files:\n  - path: /etc/x\n    encoding: gz+b64\n    content: eA==\n"
+	plain := "write_files:\n  - path: /etc/x\n    content: hello\n  - path: /etc/y\n    encoding: base64\n    content: eA==\n"
 
 	tests := []struct {
 		name          string
 		userData      []byte
+		want          []writeFile
 		wantErr       error
 		wantErrPrefix string
 	}{
+		{
+			name:     "happy path - plain content and defaults",
+			userData: []byte(plain),
+			want: []writeFile{
+				{Path: "/etc/x", Owner: "root:root", Permissions: "0644", Content: []byte("hello")},
+				{Path: "/etc/y", Owner: "root:root", Permissions: "0644", Content: []byte("x")},
+			},
+		},
+		{
+			name:          "error - unknown encoding",
+			userData:      []byte(gzipEntry),
+			wantErr:       errUnknownEncoding,
+			wantErrPrefix: "parsing write_files: ",
+		},
 		{
 			name:          "error - append entry",
 			userData:      []byte(appendEntry),
@@ -61,7 +78,7 @@ func TestParseWriteFiles(t *testing.T) {
 
 			// then
 			requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
-			require.Nil(t, files)
+			require.Equal(t, tt.want, files)
 		})
 	}
 

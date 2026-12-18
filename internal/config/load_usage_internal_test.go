@@ -58,8 +58,7 @@ func TestLoadIsOnlyYAMLReader(t *testing.T) {
 
 func yamlReaders(root fs.FS) ([]string, error) {
 	skipDirs := map[string]bool{"internal/config": true, "modfiles": true, ".git": true}
-	// The rendered cloud-init seed is not a versioned config file, so config.Load cannot read it.
-	allowed := map[string]bool{"internal/vm/writefiles.go": true}
+	seedYAMLReaders := map[string]bool{"internal/vm/writefiles.go": true}
 
 	var offenders []string
 	err := fs.WalkDir(root, ".", func(path string, d fs.DirEntry, err error) error {
@@ -71,7 +70,7 @@ func yamlReaders(root fs.FS) ([]string, error) {
 			return fs.SkipDir
 		}
 
-		if d.IsDir() || allowed[path] || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if d.IsDir() || seedYAMLReaders[path] || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
 
