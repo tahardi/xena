@@ -21,6 +21,7 @@ const (
 	recipeVersion  = 1
 	recipeFile     = "vm-recipe.json"
 	prepareTmpl    = cloudInitDir + "/prepare-user-data.tmpl"
+	prepareScript  = filesDir + "/prepare.sh"
 	notRecorded    = "not recorded, rebuild with make vm to record it"
 	recipeUpToDate = "up to date"
 	recipeUnknown  = "unknown"
@@ -67,7 +68,7 @@ func NewRecipe(c config.VM, interactiveKey, backupKey, carryKey string) (Recipe,
 	}
 
 	err = fs.WalkDir(xena.VMFiles, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || path == prepareTmpl {
+		if err != nil || d.IsDir() || path == prepareTmpl || path == prepareScript {
 			return err
 		}
 
