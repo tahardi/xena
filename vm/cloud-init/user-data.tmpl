@@ -29,7 +29,6 @@ write_files:
     permissions: "0644"
     encoding: b64
     content: {{ b64 (render "environment") }}
-    append: true
   - path: /etc/apt/apt.conf.d/20auto-upgrades
     owner: root:root
     permissions: "0644"

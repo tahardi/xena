@@ -4,13 +4,32 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
 	"strings"
 )
 
 const (
-	guestReadSize = 4096
-	guestTailSize = 8192
-	tailLines     = 40
+	guestReadSize     = 4096
+	guestTailSize     = 8192
+	guestWriteSize    = 1 << 20
+	guestExecAttempts = 360
+	tailLines         = 40
+)
+
+var (
+	errGuestExecFailed      = errors.New("command failed in vm")
+	errGuestCommandDisabled = errors.New("guest agent command is disabled")
+	errGuestExecRunning     = errors.New("command still running in vm")
+
+	guestUpdateCommands = []string{
+		"guest-file-open",
+		"guest-file-write",
+		"guest-file-close",
+		"guest-exec",
+		"guest-exec-status",
+	}
 )
 
 type agentCommand struct {
@@ -35,6 +54,42 @@ type fileHandleArgs struct {
 type fileChunk struct {
 	// The guest agent protocol names this field buf-b64.
 	BufB64 string `json:"buf-b64"` //nolint:tagliatelle
+}
+
+type fileWriteArgs struct {
+	Handle int `json:"handle"`
+	// The guest agent protocol names this field buf-b64.
+	BufB64 string `json:"buf-b64"` //nolint:tagliatelle
+}
+
+type execArgs struct {
+	Path string   `json:"path"`
+	Arg  []string `json:"arg,omitempty"`
+	Env  []string `json:"env,omitempty"`
+	// The guest agent protocol names this field capture-output.
+	CaptureOutput bool `json:"capture-output"` //nolint:tagliatelle
+}
+
+type execPID struct {
+	PID int `json:"pid"`
+}
+
+type execState struct {
+	Exited   bool `json:"exited"`
+	ExitCode int  `json:"exitcode"`
+	// The guest agent protocol names these fields out-data and err-data.
+	OutData string `json:"out-data"` //nolint:tagliatelle
+	ErrData string `json:"err-data"` //nolint:tagliatelle
+}
+
+type guestCommand struct {
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
+}
+
+type agentInfo struct {
+	// The guest agent protocol names this field supported_commands.
+	Commands []guestCommand `json:"supported_commands"` //nolint:tagliatelle
 }
 
 type fileSeekArgs struct {
@@ -65,10 +120,100 @@ func (m *Machine) readGuestFile(ctx context.Context, path string) ([]byte, error
 }
 
 func (m *Machine) openGuestFile(ctx context.Context, path string) (int, error) {
+	return m.openGuestFileMode(ctx, path, "r")
+}
+
+func (m *Machine) openGuestFileMode(ctx context.Context, path, mode string) (int, error) {
 	var handle int
-	err := m.agent(ctx, "guest-file-open", fileOpenArgs{Path: path, Mode: "r"}, &handle)
+	err := m.agent(ctx, "guest-file-open", fileOpenArgs{Path: path, Mode: mode}, &handle)
 
 	return handle, err
+}
+
+func (m *Machine) writeGuestFile(ctx context.Context, path string, data []byte) error {
+	handle, err := m.openGuestFileMode(ctx, path, "w")
+	if err != nil {
+		return fmt.Errorf("opening %s in vm: %w", path, err)
+	}
+
+	for start := 0; start < len(data) && err == nil; start += guestWriteSize {
+		chunk := data[start:min(start+guestWriteSize, len(data))]
+		args := fileWriteArgs{Handle: handle, BufB64: base64.StdEncoding.EncodeToString(chunk)}
+		err = m.agent(ctx, "guest-file-write", args, nil)
+	}
+
+	closeErr := m.closeGuestFile(ctx, handle)
+	if err = errors.Join(err, closeErr); err != nil {
+		return fmt.Errorf("writing %s in vm: %w", path, err)
+	}
+
+	return nil
+}
+
+func (m *Machine) guestExec(ctx context.Context, env []string, path string, args ...string) error {
+	var started execPID
+	err := m.agent(ctx, "guest-exec", execArgs{Path: path, Arg: args, Env: env, CaptureOutput: true}, &started)
+	if err != nil {
+		return fmt.Errorf("running %s in vm: %w", path, err)
+	}
+
+	var status execState
+	err = m.poll(ctx, path+" in vm", guestExecAttempts, func() error {
+		status = execState{}
+		if err := m.agent(ctx, "guest-exec-status", started, &status); err != nil {
+			return err
+		}
+
+		if !status.Exited {
+			return errGuestExecRunning
+		}
+
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("running %s in vm: %w", path, err)
+	}
+
+	if status.ExitCode != 0 {
+		return fmt.Errorf(
+			"running %s in vm: %w: exit %d: %s",
+			path,
+			errGuestExecFailed,
+			status.ExitCode,
+			lastLine(decodeOutput(status)),
+		)
+	}
+
+	return nil
+}
+
+func decodeOutput(status execState) []byte {
+	for _, data := range []string{status.ErrData, status.OutData} {
+		decoded, err := base64.StdEncoding.DecodeString(data)
+		if err == nil && strings.TrimSpace(string(decoded)) != "" {
+			return decoded
+		}
+	}
+
+	return nil
+}
+
+func (m *Machine) checkGuestAgent(ctx context.Context) error {
+	var info agentInfo
+	if err := m.agent(ctx, "guest-info", nil, &info); err != nil {
+		return fmt.Errorf("checking guest agent: %w", err)
+	}
+
+	for _, name := range guestUpdateCommands {
+		enabled := slices.ContainsFunc(info.Commands, func(c guestCommand) bool {
+			return c.Name == name && c.Enabled
+		})
+		if !enabled {
+			return fmt.Errorf("checking guest agent: %w: %s", errGuestCommandDisabled, name)
+		}
+	}
+
+	return nil
 }
 
 func (m *Machine) closeGuestFile(ctx context.Context, handle int) error {

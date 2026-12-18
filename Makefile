@@ -54,6 +54,10 @@ vm: agent
 vm-provision: agent
 	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm provision
 
+.PHONY: vm-update
+vm-update: agent
+	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm update
+
 .PHONY: tidy
 tidy:
 	@go mod tidy

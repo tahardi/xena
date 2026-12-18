@@ -37,7 +37,7 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 	sub := args[0]
 	switch sub {
 	case "build", "start", "stop", "destroy":
-	case "provision", "check":
+	case "provision", "check", "update":
 		if len(args) != 1 {
 			return fmt.Errorf("checking arguments: %w: %s", errUnexpectedArgument, args[1])
 		}
@@ -79,6 +79,10 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 	case "check":
 		detail, checkErr := m.CheckRecipe()
 		err = printVMRecipe(os.Stdout, detail, checkErr)
+	case "update":
+		if updateErr := m.Update(ctx, os.Stdout); updateErr != nil {
+			err = escapedError{err: updateErr}
+		}
 	}
 	if err != nil {
 		return err
