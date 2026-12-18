@@ -90,9 +90,35 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 		Runner: runner,
 		Now:    time.Now,
 		Logger: logger,
+		Wake:   wakeOnHangup(ctx),
 	}
 
 	return loop.Run(ctx)
+}
+
+func wakeOnHangup(ctx context.Context) <-chan struct{} {
+	hangup := make(chan os.Signal, 1)
+	signal.Notify(hangup, syscall.SIGHUP)
+
+	wake := make(chan struct{}, 1)
+	go func() {
+		defer signal.Stop(hangup)
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-hangup:
+			}
+
+			select {
+			case wake <- struct{}{}:
+			default:
+			}
+		}
+	}()
+
+	return wake
 }
 
 func runDry(ctx context.Context, cfg github.AppConfig, logger *slog.Logger) error {

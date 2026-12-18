@@ -428,12 +428,44 @@ func TestLoop_Step(t *testing.T) {
 }
 
 func TestLoop_Run(t *testing.T) {
+	cancelOnFirst := func(_ int, _ chan<- struct{}, cancel func()) { cancel() }
+
 	tests := []struct {
-		name    string
-		pushErr error
+		name        string
+		pushErr     error
+		react       func(calls int, wake chan<- struct{}, cancel func())
+		wantPushes  int
+		wantUnlocks int
 	}{
-		{name: "happy path - stops on cancel"},
-		{name: "happy path - stops on cancel after failed step", pushErr: errPush},
+		{name: "happy path - stops on cancel", react: cancelOnFirst, wantPushes: 1, wantUnlocks: 1},
+		{
+			name:        "happy path - stops on cancel after failed step",
+			pushErr:     errPush,
+			react:       cancelOnFirst,
+			wantPushes:  1,
+			wantUnlocks: 1,
+		},
+		{
+			name: "happy path - steps again when the wake channel fires",
+			react: func(calls int, wake chan<- struct{}, cancel func()) {
+				if calls == 1 {
+					wake <- struct{}{}
+					return
+				}
+
+				cancel()
+			},
+			wantPushes:  2,
+			wantUnlocks: 1,
+		},
+		{
+			name: "happy path - keeps waiting when nothing wakes it",
+			react: func(_ int, _ chan<- struct{}, cancel func()) {
+				time.AfterFunc(50*time.Millisecond, cancel)
+			},
+			wantPushes:  1,
+			wantUnlocks: 1,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -443,12 +475,20 @@ func TestLoop_Run(t *testing.T) {
 
 			now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 			minter := &fakeMinter{token: github.Token{Value: "ghs_madeup", ExpiresAt: now.Add(time.Hour)}}
-			runner := &fakeRunner{err: tt.pushErr, onCall: cancel}
+			wake := make(chan struct{}, 1)
+			runner := &fakeRunner{err: tt.pushErr}
+			runner.onCall = func() { tt.react(len(runner.calls), wake, cancel) }
+
+			unlocks := 0
 			loop := &tokend.Loop{
-				Unlock: func(_ context.Context) (tokend.Minter, error) { return minter, nil },
+				Unlock: func(_ context.Context) (tokend.Minter, error) {
+					unlocks++
+					return minter, nil
+				},
 				Runner: runner,
 				Now:    func() time.Time { return now },
 				Logger: slog.New(slog.DiscardHandler),
+				Wake:   wake,
 			}
 
 			// when
@@ -456,7 +496,8 @@ func TestLoop_Run(t *testing.T) {
 
 			// then
 			require.NoError(t, err)
-			assert.Len(t, runner.calls, 1)
+			assert.Len(t, runner.calls, tt.wantPushes)
+			assert.Equal(t, tt.wantUnlocks, unlocks)
 		})
 	}
 }

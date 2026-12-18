@@ -186,22 +186,22 @@ func (p *Provisioner) checkClaudeCode(ctx context.Context) error {
 }
 
 func (p *Provisioner) pushGitHubToken(ctx context.Context) error {
-	p.logger.Info("restarting the token daemon to push a fresh github token")
+	p.logger.Info("asking the token daemon to push a fresh github token")
 
 	if _, err := p.remote(ctx, "rm -f "+githubToken); err != nil {
 		return fmt.Errorf("pushing github token: %w", err)
 	}
 
-	if err := p.restartTokenDaemon(ctx); err != nil {
+	if err := p.refreshTokenDaemon(ctx); err != nil {
 		return err
 	}
 
 	var lastErr error
 	for i := range tokenAttempts {
 		if i == tokenAttempts/2 {
-			p.logger.Info("github token not pushed yet, restarting the token daemon once more")
+			p.logger.Info("github token not pushed yet, asking the token daemon once more")
 
-			if err := p.restartTokenDaemon(ctx); err != nil {
+			if err := p.refreshTokenDaemon(ctx); err != nil {
 				return err
 			}
 		}
@@ -220,10 +220,21 @@ func (p *Provisioner) pushGitHubToken(ctx context.Context) error {
 	return fmt.Errorf("pushing github token: %w: last error: %w", ErrTimeout, lastErr)
 }
 
-func (p *Provisioner) restartTokenDaemon(ctx context.Context) error {
+func (p *Provisioner) refreshTokenDaemon(ctx context.Context) error {
+	unit := config.TokendUnit()
+
+	state, err := p.run(ctx, nil, "systemctl", "--user", "is-active", unit)
+	if err == nil && strings.TrimSpace(string(state)) == "active" {
+		if _, err := p.run(ctx, nil, "systemctl", "--user", "kill", "-s", "HUP", unit); err != nil {
+			return fmt.Errorf("pushing github token: %w", err)
+		}
+
+		return nil
+	}
+
 	_, _ = fmt.Fprintln(p.out, waitText)
 
-	if _, err := p.run(ctx, nil, "systemctl", "--user", "restart", "xena-tokend.service"); err != nil {
+	if _, err := p.run(ctx, nil, "systemctl", "--user", "restart", unit); err != nil {
 		return fmt.Errorf("pushing github token: %w", err)
 	}
 
