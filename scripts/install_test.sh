@@ -545,13 +545,17 @@ test_install_restarts_changed_network() {
 }
 
 test_install_keeps_unchanged_network() {
-	FAKE_NETS=xena \
+	local out err="$work/err"
+
+	out=$(FAKE_NETS=xena \
 		FAKE_NET_XML_LIVE="<network connections='1'><bridge name='xena0'/></network>" \
 		FAKE_NET_XML_INACTIVE="<network><bridge name='xena0'/></network>" \
-		run_install v0.1.0 >/dev/null
+		run_install v0.1.0 2>"$err")
 
 	assert_no_log_match '^virsh .*net-destroy'
 	assert_no_log_match '^virsh .*net-start'
+	! grep -qF "restarting libvirt network xena" <<<"$out" || fail "unexpected restart message"
+	! grep -qF "skipping restart of libvirt network xena" "$err" || fail "unexpected attached VM warning"
 }
 
 test_install_skips_restart_with_attached_vm() {

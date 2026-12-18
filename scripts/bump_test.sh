@@ -121,6 +121,12 @@ test_bump_claude_refuses_bad_version() {
 	assert_unchanged
 }
 
+test_bump_claude_refuses_non_json() {
+	FAKE_DIST_TAGS='<html>' assert_refused 'reading the latest Claude Code version: got "<html>", want X.Y.Z' claude
+
+	assert_unchanged
+}
+
 test_bump_claude_refuses_registry_failure() {
 	FAKE_CURL_FAIL=1 assert_refused \
 		'fetching the latest Claude Code version from registry.npmjs.org failed' claude
@@ -140,6 +146,16 @@ test_bump_dotclaude_sets_main_commit() {
 test_bump_dotclaude_refuses_unreachable_repo() {
 	XENA_DOTCLAUDE_URL="$work/missing.git" assert_refused \
 		"reading dotclaude main from $work/missing.git failed" dotclaude
+
+	assert_unchanged
+}
+
+test_bump_dotclaude_refuses_repo_without_main() {
+	git init -q --bare -b main "$work/nomain.git"
+	git -C "$work/dotclaude" push -q "$work/nomain.git" main:other
+
+	XENA_DOTCLAUDE_URL="$work/nomain.git" assert_refused \
+		"reading dotclaude main from $work/nomain.git: got \"\", want a 40-character commit" dotclaude
 
 	assert_unchanged
 }
@@ -198,9 +214,11 @@ tests=(
 	test_bump_claude_sets_latest_version
 	test_bump_claude_keeps_current_version
 	test_bump_claude_refuses_bad_version
+	test_bump_claude_refuses_non_json
 	test_bump_claude_refuses_registry_failure
 	test_bump_dotclaude_sets_main_commit
 	test_bump_dotclaude_refuses_unreachable_repo
+	test_bump_dotclaude_refuses_repo_without_main
 	test_bump_refuses_missing_key
 	test_bump_usage
 )
