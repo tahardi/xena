@@ -18,6 +18,8 @@ network:
   vm_address: 192.168.150.10
 proxy_port: 3128
 prompt_timeout_seconds: 60
+scratch:
+  address: 192.168.150.11
 `
 	validAllowlist = `version: 1
 hosts:
@@ -76,6 +78,20 @@ prompt_timeout_seconds: 60
 `,
 			allowlist:  validAllowlist,
 			wantErrMsg: "validating proxy port",
+		},
+		{
+			name: "bad scratch address",
+			vm: `version: 1
+network:
+  bridge_address: 192.168.150.1
+  vm_address: 192.168.150.10
+proxy_port: 3128
+prompt_timeout_seconds: 60
+scratch:
+  address: not-an-ip
+`,
+			allowlist:  validAllowlist,
+			wantErrMsg: "parsing scratch address",
 		},
 		{
 			name:       "missing allowlist",

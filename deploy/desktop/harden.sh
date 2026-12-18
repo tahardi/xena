@@ -26,7 +26,7 @@ fi
 source "$here/../../scripts/vm_config.sh"
 
 values=$(read_vm_config "$vm_config") || exit 1
-read -r claude_version bridge vm_address proxy_port _ _ <<<"$values"
+read -r claude_version bridge vm_address proxy_port _ _ scratch_address _ <<<"$values"
 
 polkit_rules=$here/../polkit/50-xena.rules
 polkit_dest=usr/share/polkit-1/rules.d/50-xena.rules
@@ -70,7 +70,7 @@ table inet host_filter {
 		iifname "lo" accept
 		ct state established,related accept
 		ct state invalid drop
-		iifname "$bridge" ip saddr $vm_address tcp dport $proxy_port accept
+		iifname "$bridge" ip saddr { $vm_address, $scratch_address } tcp dport $proxy_port accept
 		meta l4proto ipv6-icmp icmpv6 type {
 			destination-unreachable,
 			packet-too-big,

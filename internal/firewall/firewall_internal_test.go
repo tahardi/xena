@@ -14,9 +14,10 @@ import (
 )
 
 const (
-	nftPath  = "/usr/sbin/nft"
-	vmAddr   = "192.168.150.10"
-	fromAddr = "192.0.2.5"
+	nftPath     = "/usr/sbin/nft"
+	vmAddr      = "192.168.150.10"
+	scratchAddr = "192.168.150.11"
+	fromAddr    = "192.0.2.5"
 
 	exposedFixture = `{"nftables":[{"metainfo":{"json_schema_version":1}},` +
 		`{"map":{"family":"inet","name":"exposed","table":"xena","type":["ipv4_addr","inet_service"],` +
@@ -51,8 +52,14 @@ var (
 		"flush", "map", "inet", "xena", "exposed", ";",
 		"flush", "set", "inet", "xena", "forwarded",
 	}
-	resumeArgv   = []string{"destroy", "element", "inet", "xena", "cut", "{ 192.168.150.10 }"}
-	unexposeArgv = []string{
+	cutBothArgv = []string{
+		"add", "element", "inet", "xena", "cut", "{ 192.168.150.10, 192.168.150.11 }", ";",
+		"flush", "map", "inet", "xena", "exposed", ";",
+		"flush", "set", "inet", "xena", "forwarded",
+	}
+	resumeArgv     = []string{"destroy", "element", "inet", "xena", "cut", "{ 192.168.150.10 }"}
+	resumeBothArgv = []string{"destroy", "element", "inet", "xena", "cut", "{ 192.168.150.10, 192.168.150.11 }"}
+	unexposeArgv   = []string{
 		"destroy", "element", "inet", "xena", "exposed", "{ 192.0.2.5 . 8081 }", ";",
 		"destroy", "element", "inet", "xena", "forwarded", "{ 192.0.2.5 . 8081 }",
 	}
@@ -113,23 +120,34 @@ func assertCalls(t *testing.T, fake *fakeNft, want [][]string) {
 func TestFirewall_Cut(t *testing.T) {
 	tests := []struct {
 		name       string
-		addr       string
+		addrs      []string
 		steps      []fakeStep
 		want       [][]string
 		wantIs     error
 		wantPrefix string
 	}{
 		{
-			name: "happy path - adds address and flushes forwards in one call",
-			addr: vmAddr,
-			want: [][]string{cutArgv},
+			name:  "happy path - adds address and flushes forwards in one call",
+			addrs: []string{vmAddr},
+			want:  [][]string{cutArgv},
 		},
-		{name: "error - not an address", addr: "not-an-ip", wantIs: ErrInvalidAddress},
-		{name: "error - ipv6 address", addr: "2001:db8::1", wantIs: ErrInvalidAddress},
-		{name: "error - ipv4 mapped ipv6 address", addr: "::ffff:192.168.150.10", wantIs: ErrInvalidAddress},
+		{
+			name:  "happy path - cuts every address",
+			addrs: []string{vmAddr, scratchAddr},
+			want:  [][]string{cutBothArgv},
+		},
+		{name: "error - not an address", addrs: []string{"not-an-ip"}, wantIs: ErrInvalidAddress},
+		{name: "error - ipv6 address", addrs: []string{"2001:db8::1"}, wantIs: ErrInvalidAddress},
+		{
+			name:   "error - ipv4 mapped ipv6 address",
+			addrs:  []string{"::ffff:192.168.150.10"},
+			wantIs: ErrInvalidAddress,
+		},
+		{name: "error - one invalid address", addrs: []string{vmAddr, "not-an-ip"}, wantIs: ErrInvalidAddress},
+		{name: "error - no addresses", addrs: nil, wantIs: ErrInvalidAddress},
 		{
 			name:       "error - nft fails",
-			addr:       vmAddr,
+			addrs:      []string{vmAddr},
 			steps:      []fakeStep{{err: errNft}},
 			want:       [][]string{cutArgv},
 			wantIs:     errNft,
@@ -142,7 +160,7 @@ func TestFirewall_Cut(t *testing.T) {
 			f, fake := newFake(tt.steps...)
 
 			// when
-			err := f.Cut(t.Context(), tt.addr)
+			err := f.Cut(t.Context(), tt.addrs)
 
 			// then
 			assertCalls(t, fake, tt.want)
@@ -203,26 +221,33 @@ func TestFirewall_IsCut(t *testing.T) {
 func TestFirewall_Resume(t *testing.T) {
 	tests := []struct {
 		name       string
-		addr       string
+		addrs      []string
 		steps      []fakeStep
 		want       [][]string
 		wantIs     error
 		wantPrefix string
 	}{
 		{
-			name: "happy path - destroys the address whether or not it is listed",
-			addr: vmAddr,
-			want: [][]string{resumeArgv},
+			name:  "happy path - destroys the address whether or not it is listed",
+			addrs: []string{vmAddr},
+			want:  [][]string{resumeArgv},
+		},
+		{
+			name:  "happy path - resumes every address",
+			addrs: []string{vmAddr, scratchAddr},
+			want:  [][]string{resumeBothArgv},
 		},
 		{
 			name:       "error - nft fails",
-			addr:       vmAddr,
+			addrs:      []string{vmAddr},
 			steps:      []fakeStep{{err: errNft}},
 			want:       [][]string{resumeArgv},
 			wantIs:     errNft,
 			wantPrefix: "resuming vm network: ",
 		},
-		{name: "error - invalid address", addr: "not-an-ip", wantIs: ErrInvalidAddress},
+		{name: "error - invalid address", addrs: []string{"not-an-ip"}, wantIs: ErrInvalidAddress},
+		{name: "error - one invalid address", addrs: []string{vmAddr, "not-an-ip"}, wantIs: ErrInvalidAddress},
+		{name: "error - no addresses", addrs: nil, wantIs: ErrInvalidAddress},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -230,7 +255,7 @@ func TestFirewall_Resume(t *testing.T) {
 			f, fake := newFake(tt.steps...)
 
 			// when
-			err := f.Resume(t.Context(), tt.addr)
+			err := f.Resume(t.Context(), tt.addrs)
 
 			// then
 			assertCalls(t, fake, tt.want)

@@ -43,7 +43,7 @@ var hopHeaders = []string{
 }
 
 type Server struct {
-	source      netip.Addr
+	sources     []netip.Addr
 	base        allowlist.Allowlist
 	overlayPath string
 	resolver    Resolver
@@ -57,7 +57,7 @@ type Server struct {
 }
 
 func NewServer(
-	source netip.Addr,
+	sources []netip.Addr,
 	base allowlist.Allowlist,
 	overlayPath string,
 	resolver Resolver,
@@ -67,7 +67,7 @@ func NewServer(
 	logger *slog.Logger,
 ) *Server {
 	return &Server{
-		source:      source,
+		sources:     sources,
 		base:        base,
 		overlayPath: overlayPath,
 		resolver:    resolver,
@@ -104,7 +104,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	stop := context.AfterFunc(ctx, func() { _ = srv.Shutdown(context.WithoutCancel(ctx)) })
 	defer stop()
 
-	err := srv.Serve(&sourceListener{Listener: ln, source: s.source, logger: s.logger})
+	err := srv.Serve(&sourceListener{Listener: ln, sources: s.sources, logger: s.logger})
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

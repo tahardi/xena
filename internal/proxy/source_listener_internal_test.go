@@ -18,27 +18,33 @@ func TestSourceListener_Accept(t *testing.T) {
 	tests := []struct {
 		name     string
 		network  string
-		source   netip.Addr
+		sources  []netip.Addr
 		survives bool
 	}{
-		{name: "happy path - unix peer", network: "unix", source: netip.Addr{}, survives: true},
+		{name: "happy path - unix peer", network: "unix", sources: nil, survives: true},
 		{
 			name:     "happy path - matching tcp peer",
 			network:  "tcp",
-			source:   netip.MustParseAddr("127.0.0.1"),
+			sources:  []netip.Addr{netip.MustParseAddr("127.0.0.1")},
+			survives: true,
+		},
+		{
+			name:     "happy path - matching second listed tcp peer",
+			network:  "tcp",
+			sources:  []netip.Addr{netip.MustParseAddr("192.168.150.10"), netip.MustParseAddr("127.0.0.1")},
 			survives: true,
 		},
 		{
 			name:     "error - wrong tcp peer",
 			network:  "tcp",
-			source:   netip.MustParseAddr("192.168.150.10"),
+			sources:  []netip.Addr{netip.MustParseAddr("192.168.150.10")},
 			survives: false,
 		},
-		{name: "error - tcp peer with zero source", network: "tcp", source: netip.Addr{}, survives: false},
+		{name: "error - tcp peer with no sources", network: "tcp", sources: nil, survives: false},
 		{
 			name:     "error - unix peer with real source",
 			network:  "unix",
-			source:   netip.MustParseAddr("127.0.0.1"),
+			sources:  []netip.Addr{netip.MustParseAddr("127.0.0.1")},
 			survives: false,
 		},
 	}
@@ -54,7 +60,7 @@ func TestSourceListener_Accept(t *testing.T) {
 			require.NoError(t, err)
 			defer ln.Close()
 
-			listener := &sourceListener{Listener: ln, source: tt.source, logger: slog.New(slog.DiscardHandler)}
+			listener := &sourceListener{Listener: ln, sources: tt.sources, logger: slog.New(slog.DiscardHandler)}
 
 			// when
 			client, err := (&net.Dialer{}).DialContext(t.Context(), tt.network, ln.Addr().String())

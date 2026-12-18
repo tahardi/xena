@@ -113,7 +113,9 @@ setup() {
 		'  prefix: 24' \
 		'proxy_port: 3128' \
 		'prompt_timeout_seconds: 60' \
-		'claude_code_version: "2.1.314"' >"$work/config/vm.yaml"
+		'claude_code_version: "2.1.314"' \
+		'scratch:' \
+		'  address: 192.168.150.11' >"$work/config/vm.yaml"
 	printf '%s\n' 'version: 1' 'hosts:' '  - host: "*.githubusercontent.com"' '  - host: api.anthropic.com' \
 		'  - host: archive.ubuntu.com' '    ports: [80, 443]' >"$work/config/allowlist.yaml"
 	mkdir -p "$work/user-config"

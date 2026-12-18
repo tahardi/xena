@@ -224,7 +224,7 @@ func (f *proxyFixture) start(t *testing.T) {
 	require.NoError(t, os.WriteFile(hostsPath, nil, 0o600))
 
 	s := proxy.NewServer(
-		netip.MustParseAddr("127.0.0.1"),
+		[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
 		base,
 		filepath.Join(f.stateDir, "overlay.yaml"),
 		proxy.NewHostsOnlyResolver(f.resolver, hostsPath),
@@ -1048,7 +1048,7 @@ func TestServer_ServeHTTP(t *testing.T) {
 		require.NoError(t, err)
 
 		s := proxy.NewServer(
-			netip.MustParseAddr("127.0.0.1"),
+			[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
 			base,
 			"",
 			f.resolver,
@@ -1092,7 +1092,7 @@ func TestServer_ServeHTTP(t *testing.T) {
 		require.NoError(t, err)
 
 		s := proxy.NewServer(
-			netip.MustParseAddr("127.0.0.1"),
+			[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
 			base,
 			filepath.Join(t.TempDir(), "overlay.yaml"),
 			&fakeResolver{},

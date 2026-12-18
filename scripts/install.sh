@@ -157,10 +157,10 @@ build() {
 }
 
 render_vm_config() {
-	local values bridge vm_address port bridge_address prefix file left files=()
+	local values bridge vm_address port bridge_address prefix scratch_address file left files=()
 
 	values=$(read_vm_config "$build_dir/config/vm.yaml") || exit 1
-	read -r _ bridge vm_address port bridge_address prefix <<<"$values"
+	read -r _ bridge vm_address port bridge_address prefix scratch_address _ <<<"$values"
 
 	for file in deploy/nftables/xena.nft deploy/libvirt/xena-net.xml deploy/systemd/xena-proxy.service; do
 		if [[ -f "$build_dir/$file" ]]; then
@@ -178,6 +178,7 @@ render_vm_config() {
 			-e "s/@BRIDGE@/$bridge/g" \
 			-e "s/@BRIDGE_ADDRESS@/$bridge_address/g" \
 			-e "s/@VM_ADDRESS@/$vm_address/g" \
+			-e "s/@SCRATCH_ADDRESS@/$scratch_address/g" \
 			-e "s/@PREFIX@/$prefix/g" \
 			-e "s/@PROXY_PORT@/$port/g" \
 			"${files[@]}"

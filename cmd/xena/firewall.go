@@ -40,23 +40,29 @@ func runFirewall(ctx context.Context, args []string, logger *slog.Logger) error 
 		return err
 	}
 
-	return applyFirewall(ctx, firewall.NewFirewall(nftPath), args[0], vm.Network.VMAddress, logger)
+	return applyFirewall(
+		ctx,
+		firewall.NewFirewall(nftPath),
+		args[0],
+		[]string{vm.Network.VMAddress, vm.Scratch.Address},
+		logger,
+	)
 }
 
 func applyFirewall(
 	ctx context.Context,
 	fw *firewall.Firewall,
 	verb string,
-	vmAddr string,
+	vmAddrs []string,
 	logger *slog.Logger,
 ) error {
 	switch verb {
 	case firewallCut:
-		return cutNetwork(ctx, fw, vmAddr, logger)
+		return cutNetwork(ctx, fw, vmAddrs, logger)
 	case firewallReapply:
-		return reapplyCut(ctx, fw, vmAddr, logger)
+		return reapplyCut(ctx, fw, vmAddrs, logger)
 	default:
-		return resumeNetwork(ctx, fw, vmAddr, logger)
+		return resumeNetwork(ctx, fw, vmAddrs, logger)
 	}
 }
 
@@ -73,8 +79,8 @@ func markerExists() (bool, error) {
 	return true, nil
 }
 
-func cutNetwork(ctx context.Context, fw *firewall.Firewall, vmAddr string, logger *slog.Logger) error {
-	if err := fw.Cut(ctx, vmAddr); err != nil {
+func cutNetwork(ctx context.Context, fw *firewall.Firewall, vmAddrs []string, logger *slog.Logger) error {
+	if err := fw.Cut(ctx, vmAddrs); err != nil {
 		return err
 	}
 
@@ -90,8 +96,8 @@ func cutNetwork(ctx context.Context, fw *firewall.Firewall, vmAddr string, logge
 	return nil
 }
 
-func reapplyCut(ctx context.Context, fw *firewall.Firewall, vmAddr string, logger *slog.Logger) error {
-	if err := fw.Cut(ctx, vmAddr); err != nil {
+func reapplyCut(ctx context.Context, fw *firewall.Firewall, vmAddrs []string, logger *slog.Logger) error {
+	if err := fw.Cut(ctx, vmAddrs); err != nil {
 		return err
 	}
 
@@ -100,8 +106,8 @@ func reapplyCut(ctx context.Context, fw *firewall.Firewall, vmAddr string, logge
 	return nil
 }
 
-func resumeNetwork(ctx context.Context, fw *firewall.Firewall, vmAddr string, logger *slog.Logger) error {
-	if err := fw.Resume(ctx, vmAddr); err != nil {
+func resumeNetwork(ctx context.Context, fw *firewall.Firewall, vmAddrs []string, logger *slog.Logger) error {
+	if err := fw.Resume(ctx, vmAddrs); err != nil {
 		return err
 	}
 

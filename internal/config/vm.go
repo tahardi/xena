@@ -21,6 +21,7 @@ type VM struct {
 	DotclaudeRef         string    `yaml:"dotclaude_ref"`
 	Repos                []string  `yaml:"repos"`
 	Git                  VMGit     `yaml:"git"`
+	Scratch              VMScratch `yaml:"scratch"`
 }
 
 type VMImage struct {
@@ -45,6 +46,15 @@ type VMExpose struct {
 	IPhoneAddress string `yaml:"iphone_address"`
 	DefaultHours  int    `yaml:"default_hours"`
 	MaxHours      int    `yaml:"max_hours"`
+}
+
+type VMScratch struct {
+	Name      string `yaml:"name"`
+	CPUs      int    `yaml:"cpus"`
+	MemoryMiB int    `yaml:"memory_mib"`
+	DiskGiB   int    `yaml:"disk_gib"`
+	Address   string `yaml:"address"`
+	MAC       string `yaml:"mac"`
 }
 
 type VMGit struct {

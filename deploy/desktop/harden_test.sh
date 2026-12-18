@@ -36,6 +36,9 @@ network:
   vm_address: 192.168.150.10
   prefix: 24
 proxy_port: 3128
+scratch:
+  name: xena-scratch
+  address: 192.168.150.11
 YAML
 
 	cat >"$root/dotclaude/settings/desktop.json" <<'JSON'
@@ -174,7 +177,8 @@ test_system_requires_root() {
 
 	local out
 
-	if out=$(env XENA_ROOT= PATH="$fake/bin:$PATH" FAKE="$fake" "$script" 2>&1); then
+	if out=$(env XENA_ROOT= XENA_VM_CONFIG="$root/vm.yaml" \
+		PATH="$fake/bin:$PATH" FAKE="$fake" "$script" 2>&1); then
 		fail "${FUNCNAME[0]}" "ran without root"
 		return
 	fi
@@ -294,14 +298,16 @@ test_user_and_check_refuse_root() {
 
 	local out
 
-	if out=$(env XENA_ROOT= PATH="$fake/bin:$PATH" FAKE="$fake" "$script" --user 2>&1); then
+	if out=$(env XENA_ROOT= XENA_VM_CONFIG="$root/vm.yaml" \
+		PATH="$fake/bin:$PATH" FAKE="$fake" "$script" --user 2>&1); then
 		fail "${FUNCNAME[0]}" "--user ran as root"
 		return
 	fi
 
 	grep -q 'running user steps: run without sudo' <<<"$out" || { fail "${FUNCNAME[0]}" "wrong error: $out"; return; }
 
-	if out=$(env XENA_ROOT= PATH="$fake/bin:$PATH" FAKE="$fake" "$script" --check 2>&1); then
+	if out=$(env XENA_ROOT= XENA_VM_CONFIG="$root/vm.yaml" \
+		PATH="$fake/bin:$PATH" FAKE="$fake" "$script" --check 2>&1); then
 		fail "${FUNCNAME[0]}" "--check ran as root"
 		return
 	fi
@@ -432,7 +438,8 @@ test_system_refuses_plain_root() {
 
 	local out
 
-	if out=$(env -u SUDO_USER XENA_ROOT= PATH="$fake/bin:$PATH" FAKE="$fake" "$script" 2>&1); then
+	if out=$(env -u SUDO_USER XENA_ROOT= XENA_VM_CONFIG="$root/vm.yaml" \
+		PATH="$fake/bin:$PATH" FAKE="$fake" "$script" 2>&1); then
 		fail "${FUNCNAME[0]}" "ran as root with no SUDO_USER"
 		return
 	fi
@@ -460,7 +467,9 @@ test_system_uses_vm_config_values() {
 
 	harden >/dev/null
 
-	grep -qx '[[:space:]]*iifname "xenatest" ip saddr 192.168.150.20 tcp dport 3129 accept' "$root/etc/nftables.conf" ||
+	local want='[[:space:]]*iifname "xenatest" ip saddr { 192.168.150.20, 192.168.150.11 } tcp dport 3129 accept'
+
+	grep -qx "$want" "$root/etc/nftables.conf" ||
 		{ fail "${FUNCNAME[0]}" "rule does not match vm.yaml"; return; }
 	if grep -q 3128 "$root/etc/nftables.conf"; then
 		fail "${FUNCNAME[0]}" "old port kept"
@@ -512,7 +521,10 @@ test_stops_on_bad_network_values() {
 		's/prefix: 24/prefix: 0/' \
 		's/prefix: 24/prefix: 33/' \
 		's/prefix: 24/prefix: "24"/' \
-		'/^network:/,/prefix:/d'; do
+		'/^network:/,/prefix:/d' \
+		's/^  address: .*/  address: "::1"/' \
+		's/^  address: .*/  address: 192.168.150.10/' \
+		'/^scratch:/,/^  address:/d'; do
 		setup
 		sed -i "$edit" "$root/vm.yaml"
 
@@ -536,12 +548,14 @@ test_stops_on_bad_network_values() {
 test_accepts_boundary_values() {
 	local edit want
 
+	local addrs='ip saddr { 192.168.150.10, 192.168.150.11 }'
+
 	for edit in \
-		's/bridge: xena0/bridge: abcdefghijklmno/|iifname "abcdefghijklmno" ip saddr 192.168.150.10 tcp dport 3128 accept' \
-		's/proxy_port: 3128/proxy_port: 1/|iifname "xena0" ip saddr 192.168.150.10 tcp dport 1 accept' \
-		's/proxy_port: 3128/proxy_port: 65535/|iifname "xena0" ip saddr 192.168.150.10 tcp dport 65535 accept' \
-		's/prefix: 24/prefix: 1/|iifname "xena0" ip saddr 192.168.150.10 tcp dport 3128 accept' \
-		's/prefix: 24/prefix: 32/|iifname "xena0" ip saddr 192.168.150.10 tcp dport 3128 accept'; do
+		"s/bridge: xena0/bridge: abcdefghijklmno/|iifname \"abcdefghijklmno\" $addrs tcp dport 3128 accept" \
+		"s/proxy_port: 3128/proxy_port: 1/|iifname \"xena0\" $addrs tcp dport 1 accept" \
+		"s/proxy_port: 3128/proxy_port: 65535/|iifname \"xena0\" $addrs tcp dport 65535 accept" \
+		"s/prefix: 24/prefix: 1/|iifname \"xena0\" $addrs tcp dport 3128 accept" \
+		"s/prefix: 24/prefix: 32/|iifname \"xena0\" $addrs tcp dport 3128 accept"; do
 		setup
 		want=${edit#*|}
 		sed -i "${edit%%|*}" "$root/vm.yaml"
