@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -24,10 +25,16 @@ var uuidV4 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-
 
 const promptTimeout = 200 * time.Millisecond
 
+var (
+	vmSource      = netip.MustParseAddr("192.168.150.10")
+	scratchSource = netip.MustParseAddr("192.168.150.11")
+)
+
 type promptLine struct {
-	ID   string `json:"id"`
-	Host string `json:"host"`
-	Port int    `json:"port"`
+	ID     string `json:"id"`
+	Source string `json:"source"`
+	Host   string `json:"host"`
+	Port   int    `json:"port"`
 }
 
 type promptClient struct {
@@ -87,9 +94,16 @@ func connectClient(t *testing.T, p *proxy.SocketPrompter, path string) *promptCl
 	return c
 }
 
-func askAsync(ctx context.Context, wg *sync.WaitGroup, p *proxy.SocketPrompter, host string, port int) *askResult {
+func askAsync(
+	ctx context.Context,
+	wg *sync.WaitGroup,
+	p *proxy.SocketPrompter,
+	source netip.Addr,
+	host string,
+	port int,
+) *askResult {
 	result := &askResult{}
-	wg.Go(func() { result.answer, result.err = p.Ask(ctx, host, port) })
+	wg.Go(func() { result.answer, result.err = p.Ask(ctx, source, host, port) })
 	return result
 }
 
@@ -256,7 +270,7 @@ func TestSocketPrompter_Ask(t *testing.T) {
 
 			// when
 			start := time.Now()
-			got, err := p.Ask(ctx, "example.com", 443)
+			got, err := p.Ask(ctx, vmSource, "example.com", 443)
 			elapsed := time.Since(start)
 			wg.Wait()
 
@@ -288,7 +302,8 @@ func TestSocketPrompter_Ask(t *testing.T) {
 
 				var keys map[string]any
 				require.NoError(t, json.Unmarshal([]byte(c.received[0]), &keys))
-				require.Len(t, keys, 3)
+				require.Len(t, keys, 4)
+				require.Equal(t, "192.168.150.10", keys["source"])
 				require.Equal(t, "example.com", keys["host"])
 				require.InDelta(t, 443, keys["port"], 0)
 				require.Regexp(t, uuidV4, keys["id"])
@@ -304,9 +319,9 @@ func TestSocketPrompter_Ask(t *testing.T) {
 
 		// when
 		results := []*askResult{
-			askAsync(t.Context(), &wg, p, "example.com", 443),
-			askAsync(t.Context(), &wg, p, "example.com", 443),
-			askAsync(t.Context(), &wg, p, "example.com", 443),
+			askAsync(t.Context(), &wg, p, vmSource, "example.com", 443),
+			askAsync(t.Context(), &wg, p, vmSource, "example.com", 443),
+			askAsync(t.Context(), &wg, p, vmSource, "example.com", 443),
 		}
 
 		line := c.next()
@@ -321,6 +336,33 @@ func TestSocketPrompter_Ask(t *testing.T) {
 		}
 	})
 
+	t.Run("happy path - same host other source waits", func(t *testing.T) {
+		// given
+		p, path := startPrompter(t, time.Second)
+		c := connectClient(t, p, path)
+		var wg sync.WaitGroup
+
+		// when
+		first := askAsync(t.Context(), &wg, p, vmSource, "example.com", 443)
+		vmLine := c.next()
+
+		second := askAsync(t.Context(), &wg, p, scratchSource, "example.com", 443)
+		c.quiet(t, 100*time.Millisecond)
+		c.reply(vmLine.ID, "once")
+
+		scratchLine := c.next()
+		c.reply(scratchLine.ID, "deny")
+		wg.Wait()
+
+		// then
+		require.Equal(t, "192.168.150.10", vmLine.Source)
+		require.Equal(t, "192.168.150.11", scratchLine.Source)
+		require.NoError(t, first.err)
+		require.NoError(t, second.err)
+		require.Equal(t, proxy.AnswerOnce, first.answer)
+		require.Equal(t, proxy.AnswerDeny, second.answer)
+	})
+
 	t.Run("happy path - same host other port waits", func(t *testing.T) {
 		// given
 		p, path := startPrompter(t, time.Second)
@@ -328,10 +370,10 @@ func TestSocketPrompter_Ask(t *testing.T) {
 		var wg sync.WaitGroup
 
 		// when
-		first := askAsync(t.Context(), &wg, p, "example.com", 443)
+		first := askAsync(t.Context(), &wg, p, vmSource, "example.com", 443)
 		line443 := c.next()
 
-		second := askAsync(t.Context(), &wg, p, "example.com", 8443)
+		second := askAsync(t.Context(), &wg, p, vmSource, "example.com", 8443)
 		c.quiet(t, 100*time.Millisecond)
 		c.reply(line443.ID, "deny")
 
@@ -356,8 +398,8 @@ func TestSocketPrompter_Ask(t *testing.T) {
 
 		// when
 		results := []*askResult{
-			askAsync(t.Context(), &wg, p, "a.example.com", 443),
-			askAsync(t.Context(), &wg, p, "b.example.com", 443),
+			askAsync(t.Context(), &wg, p, vmSource, "a.example.com", 443),
+			askAsync(t.Context(), &wg, p, vmSource, "b.example.com", 443),
 		}
 		lines := []promptLine{c.next(), c.next()}
 
@@ -380,14 +422,14 @@ func TestSocketPrompter_Ask(t *testing.T) {
 		c := connectClient(t, p, path)
 		var wg sync.WaitGroup
 
-		first := askAsync(t.Context(), &wg, p, "example.com", 443)
+		first := askAsync(t.Context(), &wg, p, vmSource, "example.com", 443)
 		old := c.next()
 		wg.Wait()
 
 		// when
 		c.reply(old.ID, "once")
 
-		second := askAsync(t.Context(), &wg, p, "example.com", 443)
+		second := askAsync(t.Context(), &wg, p, vmSource, "example.com", 443)
 		line := c.next()
 		c.reply(line.ID, "deny")
 		wg.Wait()
@@ -409,7 +451,7 @@ func TestSocketPrompter_Ask(t *testing.T) {
 
 		// when
 		start := time.Now()
-		got, err := p.Ask(t.Context(), "example.com", 443)
+		got, err := p.Ask(t.Context(), vmSource, "example.com", 443)
 
 		// then
 		require.NoError(t, err)
@@ -424,9 +466,9 @@ func TestSocketPrompter_Ask(t *testing.T) {
 		openerCtx, cancelOpener := context.WithCancel(t.Context())
 		var wg sync.WaitGroup
 
-		opener := askAsync(openerCtx, &wg, p, "example.com", 443)
+		opener := askAsync(openerCtx, &wg, p, vmSource, "example.com", 443)
 		first := c.next()
-		waiter := askAsync(t.Context(), &wg, p, "example.com", 443)
+		waiter := askAsync(t.Context(), &wg, p, vmSource, "example.com", 443)
 		c.quiet(t, 50*time.Millisecond)
 
 		// when
@@ -477,7 +519,7 @@ func TestSocketPrompter_Ask(t *testing.T) {
 		require.ErrorIs(t, oldClient.closeErr, io.EOF)
 
 		var wg sync.WaitGroup
-		result := askAsync(t.Context(), &wg, p, "example.com", 443)
+		result := askAsync(t.Context(), &wg, p, vmSource, "example.com", 443)
 		newClient.reply(newClient.next().ID, "once")
 		wg.Wait()
 

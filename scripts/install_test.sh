@@ -129,7 +129,7 @@ commit_file() {
 }
 
 vm_yaml() {
-	local bridge=$1 bridge_address=$2 vm_address=$3 prefix=$4 port=$5
+	local bridge=$1 bridge_address=$2 vm_address=$3 prefix=$4 port=$5 scratch_address=$6
 
 	printf '%s\n' \
 		'version: 1' \
@@ -139,7 +139,9 @@ vm_yaml() {
 		"  bridge_address: $bridge_address" \
 		"  vm_address: $vm_address" \
 		"  prefix: $prefix" \
-		"proxy_port: $port"
+		"proxy_port: $port" \
+		'scratch:' \
+		"  address: $scratch_address"
 }
 
 signed_tag() {
@@ -174,9 +176,9 @@ setup() {
 
 	commit_file go.mod "module example.com/xena"
 	commit_file config/watch.yaml "interval: 5s"
-	commit_file config/vm.yaml "$(vm_yaml xena0 192.168.150.1 192.168.150.10 24 3128)"
+	commit_file config/vm.yaml "$(vm_yaml xena0 192.168.150.1 192.168.150.10 24 3128 192.168.150.11)"
 	commit_file deploy/nftables/xena.nft \
-		$'table inet xena {\n\tchain input_vm {\n\t\tiifname "@BRIDGE@" ip saddr @VM_ADDRESS@ tcp dport @PROXY_PORT@ accept\n\t}\n}'
+		$'table inet xena {\n\tchain input_vm {\n\t\tiifname "@BRIDGE@" ip saddr { @VM_ADDRESS@, @SCRATCH_ADDRESS@ } tcp dport @PROXY_PORT@ accept\n\t}\n}'
 	commit_file deploy/polkit/50-xena.rules "polkit.addRule(function () {});"
 	commit_file deploy/sysusers/xena.conf "u xena-proxy -"
 	commit_file deploy/libvirt/hooks/qemu "#!/bin/sh"
@@ -187,7 +189,7 @@ setup() {
 	commit_file deploy/apparmor/xena-display "profile xena-display {}"
 	commit_file deploy/journald/xena.conf $'[Journal]\nMaxRetentionSec=90day'
 	commit_file deploy/systemd/xena-proxy.service \
-		$'[Service]\nExecStart=/bin/true\nIPAddressAllow=@VM_ADDRESS@/32 127.0.0.53/32\n\n[Install]\nWantedBy=multi-user.target'
+		$'[Service]\nExecStart=/bin/true\nIPAddressAllow=@VM_ADDRESS@/32 @SCRATCH_ADDRESS@/32 127.0.0.53/32\n\n[Install]\nWantedBy=multi-user.target'
 	commit_file deploy/systemd/xena-cut.service $'[Service]\nType=oneshot\nExecStart=/bin/true'
 	commit_file 'deploy/systemd/xena-tokend-fence@.service' $'[Service]\nType=oneshot\nExecStart=/bin/true'
 	commit_file deploy/systemd/xena-nftables.service $'[Service]\nExecStart=/bin/true\n\n[Install]\nWantedBy=multi-user.target'
@@ -817,11 +819,20 @@ test_install_refuses_incomplete_vm_config() {
 	assert_refused "reading vm config" v0.5.0
 }
 
+test_install_refuses_scratch_address_matching_vm() {
+	commit_file config/vm.yaml "$(vm_yaml xena0 192.168.150.1 192.168.150.10 24 3128 192.168.150.10)"
+	git -C "$clone" commit -q -m same
+	git -C "$clone" push -q origin main
+	signed_tag "$work/key" v0.5.0
+
+	assert_refused "reading vm config" v0.5.0
+}
+
 test_install_renders_vm_config_values() {
 	local table="$root/etc/nftables.d/xena.nft" xml="$root/usr/local/share/xena/libvirt/xena-net.xml"
 	local unit="$root/etc/systemd/system/xena-proxy.service"
 
-	commit_file config/vm.yaml "$(vm_yaml xenatest 192.168.151.1 192.168.151.20 25 3129)"
+	commit_file config/vm.yaml "$(vm_yaml xenatest 192.168.151.1 192.168.151.20 25 3129 192.168.151.21)"
 	git -C "$clone" commit -q -m values
 	git -C "$clone" push -q origin main
 	signed_tag "$work/key" v0.5.0
@@ -829,10 +840,12 @@ test_install_renders_vm_config_values() {
 	run_install v0.5.0 >/dev/null
 
 	grep -qF 'iifname "xenatest"' "$table" || fail "table missing bridge"
-	grep -qF 'ip saddr 192.168.151.20 tcp dport 3129' "$table" || fail "table missing vm address or port"
+	grep -qF 'ip saddr { 192.168.151.20, 192.168.151.21 } tcp dport 3129' "$table" ||
+		fail "table missing vm address, scratch address or port"
 	grep -qF "name='xenatest'" "$xml" || fail "network missing bridge"
 	grep -qF "address='192.168.151.1' prefix='25'" "$xml" || fail "network missing address or prefix"
-	grep -qF 'IPAddressAllow=192.168.151.20/32' "$unit" || fail "proxy unit missing vm address"
+	grep -qF 'IPAddressAllow=192.168.151.20/32 192.168.151.21/32' "$unit" ||
+		fail "proxy unit missing vm or scratch address"
 }
 
 test_install_refuses_unknown_placeholder() {
@@ -1680,6 +1693,7 @@ tests=(
 	test_install_build_failure_cleans_up
 	test_install_refuses_incomplete_vm_config
 	test_install_renders_vm_config_values
+	test_install_refuses_scratch_address_matching_vm
 	test_install_refuses_unknown_placeholder
 	test_install_builds_agent_first
 	test_install_clears_go_environment

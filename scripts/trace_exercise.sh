@@ -190,7 +190,7 @@ drive_proxy() {
 	local values bridge vm_address prefix timeout allowed plain
 
 	values=$(read_vm_config "$repo_config/vm.yaml") || exit 1
-	read -r _ bridge vm_address port bridge_address prefix <<<"$values"
+	read -r _ bridge vm_address port bridge_address prefix _ <<<"$values"
 	timeout=$(sed -n 's/^prompt_timeout_seconds: *\([0-9]*\)$/\1/p' "$repo_config/vm.yaml")
 	curl_time=$((${timeout:-60} + 30))
 	allowed=$(sed -n 's/^  - host: \([a-z0-9.-]*\)$/\1/p' "$repo_config/allowlist.yaml" | head -n 1)

@@ -16,8 +16,17 @@ import (
 
 func TestWriter_Write(t *testing.T) {
 	day := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
-	entry := ProxyEntry{Time: day, Host: "example.com", Port: 443, Decision: DecisionAllow, BytesOut: 10, BytesIn: 20}
-	want := `{"time":"2026-10-24T12:00:00Z","level":"INFO","msg":"proxy","host":"example.com","port":443,` +
+	entry := ProxyEntry{
+		Time:     day,
+		Source:   "192.168.150.11",
+		Host:     "example.com",
+		Port:     443,
+		Decision: DecisionAllow,
+		BytesOut: 10,
+		BytesIn:  20,
+	}
+	want := `{"time":"2026-10-24T12:00:00Z","level":"INFO","msg":"proxy","source":"192.168.150.11",` +
+		`"host":"example.com","port":443,` +
 		`"decision":"allow","bytes_out":10,"bytes_in":20}` + "\n"
 
 	t.Run("happy path - appends slog lines to the daily file", func(t *testing.T) {
