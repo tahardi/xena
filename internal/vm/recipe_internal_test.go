@@ -125,12 +125,12 @@ func TestNewRecipe(t *testing.T) {
 		{
 			name:   "happy path - claude version",
 			change: func(c *config.VM, _ *[3]string) { c.ClaudeCodeVersion = "9.9.9" },
-			want:   []string{"claude", "image"},
+			want:   []string{"claude"},
 		},
 		{
 			name:   "happy path - npm version",
 			change: func(c *config.VM, _ *[3]string) { c.NpmVersion = "9.9.9" },
-			want:   []string{"claude", "image"},
+			want:   []string{"claude"},
 		},
 		{
 			name:   "happy path - dotclaude ref",

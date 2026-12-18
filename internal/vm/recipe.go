@@ -24,6 +24,8 @@ const (
 	notRecorded    = "not recorded, rebuild with make vm to record it"
 	recipeUpToDate = "up to date"
 	recipeUnknown  = "unknown"
+
+	imageClaudeVersion = "0.0.0"
 )
 
 var ErrStale = errors.New("vm is out of date")
@@ -34,7 +36,11 @@ type Recipe struct {
 }
 
 func NewRecipe(c config.VM, interactiveKey, backupKey, carryKey string) (Recipe, error) {
-	seed, err := RenderPrepareSeed(NewSeedData(c, "", "", "", "", time.Time{}))
+	data := NewSeedData(c, "", "", "", "", time.Time{})
+	data.ClaudeCodeVersion = imageClaudeVersion
+	data.NpmVersion = imageClaudeVersion
+
+	seed, err := RenderPrepareSeed(data)
 	if err != nil {
 		return Recipe{}, fmt.Errorf("making vm recipe: %w", err)
 	}
