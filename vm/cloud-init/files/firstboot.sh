@@ -5,7 +5,10 @@ proxy="http://{{.BridgeAddress}}:{{.ProxyPort}}"
 export HTTP_PROXY="$proxy" HTTPS_PROXY="$proxy" http_proxy="$proxy" https_proxy="$proxy"
 export HOME=/root
 
-systemctl start qemu-guest-agent
+systemctl start qemu-guest-agent || {
+	poweroff
+	exit 1
+}
 
 sysctl --system
 install -d -m 0755 /etc/apparmor.d/disable

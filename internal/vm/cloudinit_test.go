@@ -122,6 +122,20 @@ func parseUserData(t *testing.T, seed vm.Seed) (map[string]any, map[string]seedF
 	return doc, files
 }
 
+func anyStrings(t *testing.T, values []any) []string {
+	t.Helper()
+
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		text, ok := value.(string)
+		require.True(t, ok)
+
+		out = append(out, text)
+	}
+
+	return out
+}
+
 func keyMirror() []any {
 	return []any{map[string]any{"arches": []any{"default"}, "uri": "http://mirrors.edge.kernel.org/ubuntu"}}
 }
@@ -542,7 +556,7 @@ func TestRenderSeed(t *testing.T) {
 			require.NotContains(t, script.decoded, line)
 		}
 		require.Equal(t, []any{[]any{firstboot}}, doc["runcmd"])
-		require.Contains(t, script.decoded, "systemctl start qemu-guest-agent")
+		require.Contains(t, script.decoded, "systemctl start qemu-guest-agent || {\n\tpoweroff\n\texit 1\n}\n")
 
 		home := strings.Index(script.decoded, "export HOME=/root")
 		checkout := strings.Index(script.decoded, "checkout --detach")
@@ -777,20 +791,22 @@ func TestRenderPrepareSeed(t *testing.T) {
 		require.Equal(t, []any{}, doc["users"])
 		require.Equal(t, true, doc["disable_root"])
 		require.Equal(t, false, doc["ssh_pwauth"])
-		require.Equal(t, want, doc["packages"])
+		require.Equal(t, []any{"qemu-guest-agent"}, doc["packages"])
 		require.Equal(t, keyMirror(), apt["primary"])
 		require.Equal(t, proxyURL, apt["http_proxy"])
 		require.Equal(t, proxyURL, apt["https_proxy"])
 		require.Equal(
 			t,
 			[]any{
-				"systemctl start qemu-guest-agent",
+				"systemctl start qemu-guest-agent || poweroff",
 				"/usr/local/lib/xena/prepare.sh",
-				"apt-get clean",
-				"truncate -s 0 /etc/machine-id",
 			},
 			doc["runcmd"],
 		)
+		_, files := parseUserData(t, seed)
+		script := files["/usr/local/lib/xena/prepare.sh"].decoded
+		require.Contains(t, script, "apt-get install -y -o Dpkg::Options::=--force-confold \\\n\t"+strings.Join(anyStrings(t, want), " \\\n\t")+"\n")
+		require.Less(t, strings.Index(script, "apt-get install -y"), strings.Index(script, "npm install"))
 		require.Contains(t, string(seed.MetaData), "instance-id: prepare-1792800000\n")
 		require.Contains(t, string(seed.NetworkConfig), "192.168.150.10/24")
 	})
@@ -814,6 +830,7 @@ func TestRenderPrepareSeed(t *testing.T) {
 			`ln -sf /usr/share/docker.io/contrib/dockerd-rootless.sh "$rootless_bin/dockerd-rootless.sh"`,
 			`ln -sf /usr/bin/docker "$rootless_bin/docker"`,
 		}
+		cleanup := "rm -rf /root/.npm\napt-get clean\ntruncate -s 0 /etc/machine-id\n"
 
 		// when
 		seed, err := vm.RenderPrepareSeed(data)
@@ -836,6 +853,8 @@ func TestRenderPrepareSeed(t *testing.T) {
 		for _, line := range contains {
 			require.Contains(t, script.decoded, line)
 		}
+
+		require.True(t, strings.HasSuffix(script.decoded, cleanup))
 
 		npmrc := files["/etc/npmrc"]
 		require.Contains(t, npmrc.decoded, "ignore-scripts=true")

@@ -116,6 +116,7 @@ var (
 	ErrTraced     = errors.New("trace install in place, run make trace-end")
 	ErrUndefined  = errors.New("vm is not defined")
 	ErrCloudInit  = errors.New("cloud-init failed")
+	ErrPoweredOff = errors.New("vm powered off")
 
 	errInvalidImageSHA = errors.New("invalid image sha256")
 	errBooting         = errors.New("vm is still booting")
@@ -153,6 +154,7 @@ type Machine struct {
 	secrets        SecretStore
 	rotator        TokenRotator
 	pollEvery      time.Duration
+	reportEvery    time.Duration
 	logger         *slog.Logger
 	run            execFunc
 	virt           hypervisor
@@ -177,6 +179,7 @@ func NewMachine(
 		secrets:        secrets,
 		rotator:        rotator,
 		pollEvery:      pollEvery,
+		reportEvery:    progressEvery,
 		logger:         logger,
 		run:            runCommand,
 		virt:           newLibvirtConn(),
@@ -286,23 +289,28 @@ func (m *Machine) Destroy(ctx context.Context) error {
 }
 
 func (m *Machine) WaitReady(ctx context.Context) error {
-	err := m.poll(ctx, "guest agent", firstBootAttempts, func() error {
-		return m.agent(ctx, "guest-ping", nil, nil)
-	})
+	err := m.poll(ctx, "guest agent, which cloud-init installs and starts", firstBootAttempts, func() error {
+		return m.whileRunning(ctx, m.agent(ctx, "guest-ping", nil, nil))
+	}, nil)
 	if err != nil {
 		return fmt.Errorf("waiting for guest agent: %w", err)
 	}
 
 	m.logger.Info("guest agent is up, waiting for cloud-init to finish", "name", m.config.Name)
 
+	var offset int
+	follow := func() {
+		offset = m.followCloudInit(ctx, offset)
+	}
+
 	err = m.poll(ctx, "cloud-init to finish", firstBootAttempts, func() error {
 		handle, err := m.openGuestFile(ctx, bootFinished)
 		if err != nil {
-			return err
+			return m.whileRunning(ctx, err)
 		}
 
 		return m.closeGuestFile(ctx, handle)
-	})
+	}, follow)
 	if err != nil {
 		return fmt.Errorf("waiting for cloud-init: %w", err)
 	}
@@ -311,7 +319,7 @@ func (m *Machine) WaitReady(ctx context.Context) error {
 	err = m.poll(ctx, "cloud-init result", readyAttempts, func() error {
 		result, err = m.readGuestFile(ctx, cloudResult)
 		return err
-	})
+	}, nil)
 	if err != nil {
 		return fmt.Errorf("waiting for cloud-init result: %w", err)
 	}
@@ -576,7 +584,7 @@ func (m *Machine) start(ctx context.Context) error {
 func (m *Machine) waitLogin(ctx context.Context) error {
 	err := m.poll(ctx, "guest agent", readyAttempts, func() error {
 		return m.agent(ctx, "guest-ping", nil, nil)
-	})
+	}, nil)
 	if err != nil {
 		return fmt.Errorf("waiting for guest agent: %w", err)
 	}
@@ -590,7 +598,7 @@ func (m *Machine) waitLogin(ctx context.Context) error {
 		_ = m.closeGuestFile(ctx, handle)
 
 		return errBooting
-	})
+	}, nil)
 	if err != nil {
 		return fmt.Errorf("waiting for login: %w", err)
 	}
@@ -776,7 +784,13 @@ func removeIfExists(path string) error {
 	return nil
 }
 
-func (m *Machine) poll(ctx context.Context, what string, attempts int, attempt func() error) error {
+func (m *Machine) poll(
+	ctx context.Context,
+	what string,
+	attempts int,
+	attempt func() error,
+	report func(),
+) error {
 	start := time.Now()
 	lastReport := start
 
@@ -786,8 +800,15 @@ func (m *Machine) poll(ctx context.Context, what string, attempts int, attempt f
 			return nil
 		}
 
-		if time.Since(lastReport) >= progressEvery {
+		if stop, ok := errors.AsType[stopError](lastErr); ok {
+			return stop.err
+		}
+
+		if time.Since(lastReport) >= m.reportEvery {
 			m.logger.Info("still waiting", "for", what, "elapsed", time.Since(start).Round(time.Second).String())
+			if report != nil {
+				report()
+			}
 			lastReport = time.Now()
 		}
 
@@ -797,6 +818,28 @@ func (m *Machine) poll(ctx context.Context, what string, attempts int, attempt f
 	}
 
 	return fmt.Errorf("%w: last error: %w", ErrTimeout, lastErr)
+}
+
+func (m *Machine) whileRunning(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	state, stateErr := m.State(ctx)
+	if stateErr != nil {
+		return stopError{err: stateErr}
+	}
+
+	if state != StateRunning {
+		return stopError{err: fmt.Errorf(
+			"%w (%s): the vm stops itself when its guest agent cannot start, most often because a package "+
+				"download failed; see journalctl -u xena-proxy for mirror errors",
+			ErrPoweredOff,
+			state,
+		)}
+	}
+
+	return err
 }
 
 func (m *Machine) sleep(ctx context.Context) error {
