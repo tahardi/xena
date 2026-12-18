@@ -11,9 +11,14 @@ apt:
   https_proxy: http://{{.BridgeAddress}}:{{.ProxyPort}}
   primary:
     - arches: [default]
-      uri: {{mirror}}
+      uri: mirror+file:/etc/apt/xena-mirrors.txt
 package_update: false
 write_files:
+  - path: /etc/apt/xena-mirrors.txt
+    owner: root:root
+    permissions: "0644"
+    encoding: b64
+    content: {{ b64 mirrors }}
   - path: /etc/ssh/sshd_config.d/10-xena.conf
     owner: root:root
     permissions: "0644"

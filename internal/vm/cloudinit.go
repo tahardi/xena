@@ -43,6 +43,7 @@ type SeedData struct {
 	Prefix, ProxyPort                                              int
 	InteractiveKey, BackupKey, CarryKey, AutomationKey             string
 	ClaudeCodeVersion, NpmVersion, DotclaudeRef, GitName, GitEmail string
+	Mirrors                                                        []string
 	BuiltAt                                                        time.Time
 }
 
@@ -205,7 +206,7 @@ func seedFuncs(d SeedData) template.FuncMap {
 			return string(content), nil
 		},
 		"guardFiles": guardFiles,
-		"mirror":     func() string { return aptMirror },
+		"mirrors":    func() string { return mirrorList(d.Mirrors) },
 		"b64": func(s string) string {
 			return base64.StdEncoding.EncodeToString([]byte(s))
 		},

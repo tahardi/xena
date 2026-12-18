@@ -137,7 +137,7 @@ func anyStrings(t *testing.T, values []any) []string {
 }
 
 func keyMirror() []any {
-	return []any{map[string]any{"arches": []any{"default"}, "uri": "http://mirrors.edge.kernel.org/ubuntu"}}
+	return []any{map[string]any{"arches": []any{"default"}, "uri": "mirror+file:/etc/apt/xena-mirrors.txt"}}
 }
 
 func TestNewSeedData(t *testing.T) {
@@ -488,6 +488,7 @@ func TestRenderSeed(t *testing.T) {
 
 		// when
 		upgrades := files["/etc/apt/apt.conf.d/20auto-upgrades"].decoded
+		mirrors := files["/etc/apt/xena-mirrors.txt"].decoded
 
 		// then
 		require.NotContains(t, doc, "packages")
@@ -495,6 +496,11 @@ func TestRenderSeed(t *testing.T) {
 		require.Equal(t, proxyURL, apt["http_proxy"])
 		require.Equal(t, proxyURL, apt["https_proxy"])
 		require.Equal(t, keyMirror(), apt["primary"])
+		require.Equal(
+			t,
+			"http://archive.ubuntu.com/ubuntu\nhttp://us.archive.ubuntu.com/ubuntu\nhttp://mirrors.edge.kernel.org/ubuntu\n",
+			mirrors,
+		)
 		require.Contains(t, upgrades, `APT::Periodic::Unattended-Upgrade "1";`)
 		require.Contains(t, upgrades, `Unattended-Upgrade::Automatic-Reboot "false";`)
 	})
@@ -772,6 +778,7 @@ func TestRenderPrepareSeed(t *testing.T) {
 	t.Run("happy path - packages and mirror", func(t *testing.T) {
 		// given
 		data := prepareData()
+		data.Mirrors = []string{"http://b.test/ubuntu", "http://a.test/ubuntu"}
 		want := []any{
 			"qemu-guest-agent", "unattended-upgrades", "docker.io", "rootlesskit", "uidmap", "slirp4netns",
 			"dbus-user-session", "socat", "tmux", "git", "gh", "jq", "sqlite3", "coreutils", "findutils", "nodejs",
@@ -805,6 +812,7 @@ func TestRenderPrepareSeed(t *testing.T) {
 		)
 		_, files := parseUserData(t, seed)
 		script := files["/usr/local/lib/xena/prepare.sh"].decoded
+		require.Equal(t, "http://b.test/ubuntu\nhttp://a.test/ubuntu\n", files["/etc/apt/xena-mirrors.txt"].decoded)
 		require.Contains(t, script, "apt-get install -y -o Dpkg::Options::=--force-confold \\\n\t"+strings.Join(anyStrings(t, want), " \\\n\t")+"\n")
 		require.Less(t, strings.Index(script, "apt-get install -y"), strings.Index(script, "npm install"))
 		require.Contains(t, string(seed.MetaData), "instance-id: prepare-1792800000\n")

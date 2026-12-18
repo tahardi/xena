@@ -5,15 +5,52 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
+	"sync"
 	"time"
 )
 
-const (
-	aptMirror     = "http://mirrors.edge.kernel.org/ubuntu"
-	mirrorTimeout = 15 * time.Second
+const mirrorTimeout = 15 * time.Second
+
+var (
+	ErrMirror = errors.New("apt mirror not answering")
+
+	aptMirrors = []string{
+		"http://archive.ubuntu.com/ubuntu",
+		"http://us.archive.ubuntu.com/ubuntu",
+		"http://mirrors.edge.kernel.org/ubuntu",
+	}
 )
 
-var ErrMirror = errors.New("apt mirror not answering")
+func (m *Machine) orderMirrors(ctx context.Context, client *http.Client) ([]string, error) {
+	errs := make([]error, len(aptMirrors))
+
+	var wg sync.WaitGroup
+	for i, mirror := range aptMirrors {
+		wg.Go(func() {
+			errs[i] = checkMirror(ctx, client, mirror)
+		})
+	}
+
+	wg.Wait()
+
+	var up, down []string
+	for i, mirror := range aptMirrors {
+		if errs[i] != nil {
+			m.logger.Warn("putting apt mirror last", "error", errs[i])
+			down = append(down, mirror)
+			continue
+		}
+
+		up = append(up, mirror)
+	}
+
+	if len(up) == 0 {
+		return nil, errors.Join(errs...)
+	}
+
+	return append(up, down...), nil
+}
 
 func checkMirror(ctx context.Context, client *http.Client, mirror string) error {
 	ctx, cancel := context.WithTimeout(ctx, mirrorTimeout)
@@ -38,4 +75,12 @@ func checkMirror(ctx context.Context, client *http.Client, mirror string) error 
 	}
 
 	return nil
+}
+
+func mirrorList(mirrors []string) string {
+	if len(mirrors) == 0 {
+		mirrors = aptMirrors
+	}
+
+	return strings.Join(mirrors, "\n") + "\n"
 }

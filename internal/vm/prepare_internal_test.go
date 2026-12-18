@@ -98,6 +98,7 @@ func TestMachine_prepareImage(t *testing.T) {
 		oldClaude     bool
 		cut           bool
 		mirrorErr     error
+		mirrorDown    []string
 		responses     func(t *testing.T, sources *string) []response
 		wantPrepare   bool
 		wantErr       error
@@ -163,7 +164,13 @@ func TestMachine_prepareImage(t *testing.T) {
 			mirrorErr:     errFake,
 			responses:     func(*testing.T, *string) []response { return nil },
 			wantErr:       ErrMirror,
-			wantErrSubstr: "preparing image: checking apt mirror http://mirrors.edge.kernel.org/ubuntu: ",
+			wantErrSubstr: "preparing image: checking apt mirror http://archive.ubuntu.com/ubuntu: ",
+		},
+		{
+			name:        "happy path - skips a dead mirror",
+			mirrorDown:  []string{"archive.ubuntu.com"},
+			responses:   prepareResponses,
+			wantPrepare: true,
 		},
 		{
 			name: "error - copying the base image fails",
@@ -251,7 +258,7 @@ func TestMachine_prepareImage(t *testing.T) {
 
 			want := preparedPath(t, m, now)
 
-			client := &http.Client{Transport: &mirrorTransport{status: http.StatusOK, err: tt.mirrorErr}}
+			client := &http.Client{Transport: &mirrorTransport{status: http.StatusOK, err: tt.mirrorErr, down: tt.mirrorDown}}
 
 			// when
 			got, err := m.prepareImage(context.Background(), client, base, now)

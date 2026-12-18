@@ -7,11 +7,16 @@ apt:
   https_proxy: http://{{.BridgeAddress}}:{{.ProxyPort}}
   primary:
     - arches: [default]
-      uri: {{mirror}}
+      uri: mirror+file:/etc/apt/xena-mirrors.txt
 package_update: true
 packages:
   - qemu-guest-agent
 write_files:
+  - path: /etc/apt/xena-mirrors.txt
+    owner: root:root
+    permissions: "0644"
+    encoding: b64
+    content: {{ b64 mirrors }}
   - path: /etc/npmrc
     owner: root:root
     permissions: "0644"

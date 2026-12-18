@@ -36,7 +36,11 @@ func (m *Machine) prepareImage(ctx context.Context, client *http.Client, base st
 
 	m.logger.Info("preparing base image", "path", prepared)
 
-	if err = checkMirror(ctx, client, aptMirror); err != nil {
+	if data.Mirrors, err = m.orderMirrors(ctx, client); err != nil {
+		return "", fmt.Errorf("preparing image: %w", err)
+	}
+
+	if seed, err = RenderPrepareSeed(data); err != nil {
 		return "", fmt.Errorf("preparing image: %w", err)
 	}
 
