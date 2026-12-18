@@ -80,6 +80,13 @@ case " $* " in
 *" net-list "*)
 	printf '%s\n' "${FAKE_NETS:-}"
 	;;
+*" net-dumpxml "*)
+	if [[ " $* " == *" --inactive "* ]]; then
+		printf '%s\n' "${FAKE_NET_XML_INACTIVE:-}"
+	else
+		printf '%s\n' "${FAKE_NET_XML_LIVE:-}"
+	fi
+	;;
 esac
 EOF
 
@@ -506,6 +513,8 @@ test_install_defines_network() {
 	define_line=$(grep -n '^virsh -c qemu:///system net-define ' "$FAKE_LOG" | head -1 | cut -d: -f1)
 	restart_line=$(grep -nxF "systemctl restart xena-nftables.service xena-proxy.service" "$FAKE_LOG" | cut -d: -f1)
 	[[ $define_line -gt $restart_line ]] || fail "network defined before the nftables table was loaded"
+	assert_no_log_match '^virsh .*net-dumpxml'
+	assert_no_log_match '^virsh .*net-destroy'
 }
 
 test_install_starts_network_once() {
@@ -514,6 +523,52 @@ test_install_starts_network_once() {
 	assert_log_match '^virsh -c qemu:///system net-define '
 	assert_log "virsh -c qemu:///system net-autostart xena"
 	assert_no_log_match '^virsh .*net-start'
+}
+
+test_install_restarts_changed_network() {
+	local out define_line destroy_line start_line
+
+	out=$(FAKE_NETS=xena \
+		FAKE_NET_XML_LIVE="<network><bridge name='xena0'/></network>" \
+		FAKE_NET_XML_INACTIVE="<network><bridge name='xena1'/></network>" \
+		run_install v0.1.0)
+
+	assert_log "virsh -c qemu:///system net-destroy xena"
+	assert_log "virsh -c qemu:///system net-start xena"
+	define_line=$(grep -n '^virsh -c qemu:///system net-define ' "$FAKE_LOG" | head -1 | cut -d: -f1)
+	destroy_line=$(grep -nxF "virsh -c qemu:///system net-destroy xena" "$FAKE_LOG" | cut -d: -f1)
+	start_line=$(grep -nxF "virsh -c qemu:///system net-start xena" "$FAKE_LOG" | cut -d: -f1)
+	[[ $define_line -lt $destroy_line ]] || fail "network destroyed before it was defined"
+	[[ $destroy_line -lt $start_line ]] || fail "network started before it was destroyed"
+	grep -qxF "restarting libvirt network xena to apply its new definition" <<<"$out" ||
+		fail "missing restart message"
+}
+
+test_install_keeps_unchanged_network() {
+	local out err="$work/err"
+
+	out=$(FAKE_NETS=xena \
+		FAKE_NET_XML_LIVE="<network connections='1'><bridge name='xena0'/></network>" \
+		FAKE_NET_XML_INACTIVE="<network><bridge name='xena0'/></network>" \
+		run_install v0.1.0 2>"$err")
+
+	assert_no_log_match '^virsh .*net-destroy'
+	assert_no_log_match '^virsh .*net-start'
+	! grep -qF "restarting libvirt network xena" <<<"$out" || fail "unexpected restart message"
+	! grep -qF "skipping restart of libvirt network xena" "$err" || fail "unexpected attached VM warning"
+}
+
+test_install_skips_restart_with_attached_vm() {
+	local err="$work/err"
+	local want="warning: skipping restart of libvirt network xena: a VM is attached, run xena vm stop then make install again"
+
+	FAKE_NETS=xena \
+		FAKE_NET_XML_LIVE="<network connections='1'><bridge name='xena0'/></network>" \
+		FAKE_NET_XML_INACTIVE="<network><bridge name='xena1'/></network>" \
+		run_install v0.1.0 >/dev/null 2>"$err" || fail "install failed"
+
+	assert_no_log_match '^virsh .*net-destroy'
+	grep -qxF "$want" "$err" || fail "missing attached VM warning"
 }
 
 test_install_skips_missing_network() {
@@ -1582,6 +1637,9 @@ tests=(
 	test_install_warns_when_vault_model_still_missing
 	test_install_defines_network
 	test_install_starts_network_once
+	test_install_restarts_changed_network
+	test_install_keeps_unchanged_network
+	test_install_skips_restart_with_attached_vm
 	test_install_skips_missing_network
 	test_install_removes_dropped_network
 	test_install_warns_when_dropped_network_undefine_fails

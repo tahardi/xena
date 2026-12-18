@@ -54,7 +54,7 @@ Desktop programs reach the VM through `internal/vmexec`, which runs `ssh` with t
 
 `xena-agent` (`cmd/xena-agent`) runs inside the VM. The VM's SSH server starts it for every login with the automation key, so that key can only run the commands the agent allows. It never runs on the desktop.
 
-The VM attaches to the `xena` libvirt network on the `xena0` bridge. The bridge name, bridge address and prefix come from `config/vm.yaml`, and installing writes them into the installed copy of `deploy/libvirt/xena-net.xml`. The address the proxy is allowed to reach also comes from `config/vm.yaml` and is written into the installed `xena-proxy.service` at install, so a changed `network.vm_address` reaches the proxy on the next install. `make install` defines the network from that copy, marks it to start at boot, and starts it; `make uninstall` removes it. An edited `deploy/libvirt/xena-net.xml`, or a changed bridge, bridge address or prefix in `config/vm.yaml`, reaches the running network only after you install again, stop the VM, and run `sudo virsh -c qemu:///system net-destroy xena` then `sudo virsh -c qemu:///system net-start xena`.
+The VM attaches to the `xena` libvirt network on the `xena0` bridge. The bridge name, bridge address and prefix come from `config/vm.yaml`, and installing writes them into the installed copy of `deploy/libvirt/xena-net.xml`. The address the proxy is allowed to reach also comes from `config/vm.yaml` and is written into the installed `xena-proxy.service` at install, so a changed `network.vm_address` reaches the proxy on the next install. `make install` defines the network from that copy, marks it to start at boot, and starts it; `make uninstall` removes it. When an install changes the network's definition, such as an edited `deploy/libvirt/xena-net.xml` or a changed bridge, bridge address or prefix in `config/vm.yaml`, `make install` restarts the running network itself; if a VM is attached, it says to run `xena vm stop` and install again instead.
 
 ## Desktop hardening
 
@@ -63,5 +63,7 @@ Review `deploy/desktop/harden.sh`, then run `sudo deploy/desktop/harden.sh` for 
 ## Development
 
 Requires Go 1.27, shellcheck, jq, python3-yaml, and the acl package, whose setfacl lets the installing user read the proxy logs. Run `make agent` once before using Go commands directly, and again after changing `cmd/xena-agent`, because the `xena` binary embeds the agent it builds. `make pre-pr` runs tidy, fix, lint, unit tests, govulncheck, gitleaks, and shellcheck, the same checks CI runs. See `docs/rulesets.md` for the branch rules on `main`.
+
+`make bump-claude` sets `claude_code_version` in `config/vm.yaml` to the newest Claude Code on npm, and `make bump-dotclaude` sets `dotclaude_ref` to dotclaude's `main`; commit the change.
 
 `make try` builds the branch and runs the proxy, prompt, and token services against an isolated tree under `.xena-try` as transient user units, then opens a shell where `xena` is the branch build; leaving the shell tears it all down, and `make try-down` cleans up after a killed shell.
