@@ -109,6 +109,10 @@ func (m *Machine) Update(ctx context.Context, out io.Writer) error {
 }
 
 func (m *Machine) applyChanges(ctx context.Context, changes []Change, out io.Writer) error {
+	if err := validateSoftware(m.config); err != nil {
+		return err
+	}
+
 	changed := map[string]bool{}
 	filePass := false
 	for _, c := range changes {
@@ -175,6 +179,30 @@ func (m *Machine) updateWriteFiles() ([]writeFile, error) {
 	return parseWriteFiles(seed.UserData)
 }
 
+func validateSoftware(cfg config.VM) error {
+	checks := []struct {
+		name  string
+		valid bool
+	}{
+		{"claude code version", versionPattern.MatchString(cfg.ClaudeCodeVersion)},
+		{"npm version", versionPattern.MatchString(cfg.NpmVersion)},
+		{"dotclaude ref", refPattern.MatchString(cfg.DotclaudeRef)},
+	}
+	for _, check := range checks {
+		if !check.valid {
+			return fmt.Errorf("checking %s: %w", check.name, ErrInvalidSeedData)
+		}
+	}
+
+	for _, repo := range cfg.Repos {
+		if !repoPattern.MatchString(repo) {
+			return fmt.Errorf("checking repo %q: %w", repo, ErrInvalidRepo)
+		}
+	}
+
+	return nil
+}
+
 func updateEnv(cfg config.VM) []string {
 	proxy := "http://" + cfg.Network.BridgeAddress + ":" + strconv.Itoa(cfg.ProxyPort)
 
@@ -233,12 +261,9 @@ func (m *Machine) applyRepos(ctx context.Context, env []string) (string, error) 
 		return strings.HasPrefix(v, "HOME=")
 	}), "HOME="+vmHome)
 
+	var note strings.Builder
 	for _, repo := range m.config.Repos {
-		if !repoPattern.MatchString(repo) {
-			return "", fmt.Errorf("cloning %s: %w", repo, ErrInvalidRepo)
-		}
-
-		dest := vmHome + "/Documents/code/" + strings.TrimPrefix(repo, "tahardi/")
+		dest := repoDest(repo)
 
 		err := m.guestExec(ctx, env, "/usr/bin/test", "-d", dest)
 		if err == nil {
@@ -249,13 +274,28 @@ func (m *Machine) applyRepos(ctx context.Context, env []string) (string, error) 
 			return "", fmt.Errorf("cloning %s: %w", repo, err)
 		}
 
-		err = m.guestExec(ctx, devEnv, runuserPath, "-u", "dev", "--", gitPath, "clone", "https://github.com/"+repo, dest)
+		m.logger.Info("cloning repo", "repo", repo)
+
+		err = m.guestExec(
+			ctx,
+			devEnv,
+			runuserPath,
+			"-u",
+			"dev",
+			"--",
+			gitPath,
+			"clone",
+			"https://github.com/"+repo,
+			dest,
+		)
 		if err != nil {
 			return "", fmt.Errorf("cloning %s: %w", repo, err)
 		}
+
+		note.WriteString("\ncloned " + repo)
 	}
 
-	return "", nil
+	return note.String(), nil
 }
 
 func (m *Machine) updateSeedData() (SeedData, error) {

@@ -255,7 +255,7 @@ func (p *Provisioner) pushJiraToken(ctx context.Context) error {
 
 func (p *Provisioner) cloneRepos(ctx context.Context) error {
 	for _, repo := range p.config.Repos {
-		dest := vmHome + "/Documents/code/" + strings.TrimPrefix(repo, "tahardi/")
+		dest := repoDest(repo)
 
 		p.logger.Info("cloning repo", "repo", repo)
 
@@ -265,6 +265,10 @@ func (p *Provisioner) cloneRepos(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+func repoDest(repo string) string {
+	return vmHome + "/Documents/code/" + strings.TrimPrefix(repo, "tahardi/")
 }
 
 func (p *Provisioner) restoreMemory(ctx context.Context) error {

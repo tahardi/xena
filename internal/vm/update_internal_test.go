@@ -51,11 +51,21 @@ var (
 )
 
 const (
-	wantNpm    = "exec /usr/local/bin/npm install --global npm@11.21.2"
-	wantClaude = "exec /usr/local/bin/npm install --global --ignore-scripts=false @anthropic-ai/claude-code@2.1.0"
-	wantClone  = "exec /usr/sbin/runuser -u dev -- /usr/bin/git clone https://github.com/tahardi/maple " +
+	wantNpm      = "exec /usr/local/bin/npm install --global npm@11.21.2"
+	wantClaude   = "exec /usr/local/bin/npm install --global --ignore-scripts=false @anthropic-ai/claude-code@2.1.0"
+	wantFetch    = "exec /usr/bin/git -C /usr/local/share/dotclaude fetch origin"
+	wantCheckout = "exec /usr/bin/git -C /usr/local/share/dotclaude checkout --detach " +
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	wantInstall = "exec /usr/local/share/dotclaude/install.sh vm"
+	wantClone   = "exec /usr/sbin/runuser -u dev -- /usr/bin/git clone https://github.com/tahardi/maple " +
 		"/home/dev/Documents/code/maple"
 )
+
+var errAgentGone = errors.New("agent gone")
+
+func withRepos(repos ...string) func(c *config.VM) {
+	return func(c *config.VM) { c.Repos = repos }
+}
 
 func softwareResponses(statuses ...string) []response {
 	responses := make([]response, 0, 1+2*len(statuses))
@@ -263,7 +273,8 @@ func TestMachine_Update(t *testing.T) {
 		wantPass      bool
 		wantCalls     []string
 		wantEnv       map[string][]string
-		repos         []string
+		wantNotEnv    map[string]string
+		configure     func(c *config.VM)
 		wantOut       []string
 		wantNotOut    string
 		wantStamp     bool
@@ -428,21 +439,22 @@ func TestMachine_Update(t *testing.T) {
 			},
 			wantCalls: []string{
 				"guest-info",
-				"exec /usr/bin/git -C /usr/local/share/dotclaude fetch origin",
-				"exec /usr/bin/git -C /usr/local/share/dotclaude checkout --detach " + strings.Repeat("a", 40),
-				"exec /usr/local/share/dotclaude/install.sh vm",
+				wantFetch,
+				wantCheckout,
+				wantInstall,
 			},
 			wantEnv: map[string][]string{
-				"exec /usr/bin/git -C /usr/local/share/dotclaude fetch origin": wantRootEnv,
-				"exec /usr/local/share/dotclaude/install.sh vm":                wantRootEnv,
+				wantFetch:    wantRootEnv,
+				wantCheckout: wantRootEnv,
+				wantInstall:  wantRootEnv,
 			},
 			wantOut:   []string{"updated dotclaude\n"},
 			wantStamp: true,
 		},
 		{
-			name:  "happy path - repos changed",
-			state: StateRunning,
-			repos: []string{"tahardi/xena", "tahardi/maple"},
+			name:      "happy path - repos changed",
+			state:     StateRunning,
+			configure: withRepos("tahardi/xena", "tahardi/maple"),
 			stamp: func(r Recipe) *Recipe {
 				r.Parts["repos"] = "old"
 				return &r
@@ -456,9 +468,106 @@ func TestMachine_Update(t *testing.T) {
 				"exec /usr/bin/test -d /home/dev/Documents/code/maple",
 				wantClone,
 			},
-			wantEnv:   map[string][]string{wantClone: wantDevEnv},
-			wantOut:   []string{"updated repos\n"},
+			wantEnv:    map[string][]string{wantClone: wantDevEnv},
+			wantNotEnv: map[string]string{wantClone: "HOME=/root"},
+			wantOut:    []string{"updated repos\ncloned tahardi/maple\n"},
+			wantStamp:  true,
+		},
+		{
+			name:      "happy path - all software parts changed",
+			state:     StateRunning,
+			configure: withRepos("tahardi/maple"),
+			stamp: func(r Recipe) *Recipe {
+				r.Parts["claude"] = "old"
+				r.Parts["dotclaude"] = "old"
+				r.Parts["repos"] = "old"
+				return &r
+			},
+			responses: func([]writeFile) []response {
+				return softwareResponses(
+					execExitsZero,
+					execExitsZero,
+					execExitsZero,
+					execExitsZero,
+					execExitsZero,
+					execExits(1, ""),
+					execExitsZero,
+				)
+			},
+			wantCalls: []string{
+				"guest-info",
+				wantNpm,
+				wantClaude,
+				wantFetch,
+				wantCheckout,
+				wantInstall,
+				"exec /usr/bin/test -d /home/dev/Documents/code/maple",
+				wantClone,
+			},
+			wantOut:   []string{"updated claude\n", "updated dotclaude\nupdated repos\ncloned tahardi/maple\n"},
 			wantStamp: true,
+		},
+		{
+			name:  "error - dotclaude checkout fails",
+			state: StateRunning,
+			stamp: func(r Recipe) *Recipe {
+				r.Parts["dotclaude"] = "old"
+				return &r
+			},
+			responses: func([]writeFile) []response {
+				return softwareResponses(execExitsZero, execExits(128, "fatal: reference is not a tree"))
+			},
+			wantCalls: []string{
+				"guest-info",
+				wantFetch,
+				wantCheckout,
+			},
+			wantErr:       errGuestExecFailed,
+			wantErrPrefix: "updating vm: updating dotclaude: running /usr/bin/git in vm: ",
+		},
+		{
+			name:      "error - clone fails",
+			state:     StateRunning,
+			configure: withRepos("tahardi/maple"),
+			stamp: func(r Recipe) *Recipe {
+				r.Parts["repos"] = "old"
+				return &r
+			},
+			responses: func([]writeFile) []response {
+				return softwareResponses(execExits(1, ""), execExits(128, "fatal: repository not found"))
+			},
+			wantCalls:     []string{"guest-info", "exec /usr/bin/test -d /home/dev/Documents/code/maple", wantClone},
+			wantErr:       errGuestExecFailed,
+			wantErrPrefix: "updating vm: cloning tahardi/maple: running /usr/sbin/runuser in vm: ",
+		},
+		{
+			name:      "error - guest agent fails checking repo",
+			state:     StateRunning,
+			configure: withRepos("tahardi/maple"),
+			stamp: func(r Recipe) *Recipe {
+				r.Parts["repos"] = "old"
+				return &r
+			},
+			responses: func([]writeFile) []response {
+				return []response{
+					{Match: agentCall(infoCall), Out: guestInfo("", "")},
+					{Match: agentCall(`{"execute":"guest-exec",`), Err: errAgentGone},
+				}
+			},
+			wantCalls:     []string{"guest-info", "exec /usr/bin/test -d /home/dev/Documents/code/maple"},
+			wantErr:       errAgentGone,
+			wantErrPrefix: "updating vm: cloning tahardi/maple: running /usr/bin/test in vm: ",
+		},
+		{
+			name:      "error - invalid dotclaude ref",
+			state:     StateRunning,
+			configure: func(c *config.VM) { c.DotclaudeRef = "--orphan=x" },
+			stamp: func(r Recipe) *Recipe {
+				r.Parts["dotclaude"] = "old"
+				return &r
+			},
+			wantErr:       ErrInvalidSeedData,
+			wantErrPrefix: "updating vm: checking dotclaude ref: ",
 		},
 		{
 			name:  "happy path - file and claude changed",
@@ -491,17 +600,15 @@ func TestMachine_Update(t *testing.T) {
 			wantErrPrefix: "updating vm: updating claude code: running /usr/local/bin/npm in vm: ",
 		},
 		{
-			name:  "error - invalid repo",
-			state: StateRunning,
-			repos: []string{"tahardi/../etc"},
+			name:      "error - invalid repo",
+			state:     StateRunning,
+			configure: withRepos("tahardi/../etc"),
 			stamp: func(r Recipe) *Recipe {
 				r.Parts["repos"] = "old"
 				return &r
 			},
-			responses:     func([]writeFile) []response { return softwareResponses() },
-			wantCalls:     []string{"guest-info"},
 			wantErr:       ErrInvalidRepo,
-			wantErrPrefix: `updating vm: cloning tahardi/../etc: `,
+			wantErrPrefix: `updating vm: checking repo "tahardi/../etc": `,
 		},
 		{
 			name:    "error - no stamp",
@@ -561,7 +668,9 @@ func TestMachine_Update(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
 			m, files := newUpdateFixture(t)
-			m.config.Repos = tt.repos
+			if tt.configure != nil {
+				tt.configure(&m.config)
+			}
 
 			responses := []response{{Match: stateCall, Out: tt.state + "\n"}}
 			if tt.responses != nil {
@@ -626,6 +735,10 @@ func TestMachine_Update(t *testing.T) {
 			envs := execEnvs(t, fake.lines())
 			for call, want := range tt.wantEnv {
 				require.Subset(t, envs[call], want, call)
+			}
+
+			for call, notWant := range tt.wantNotEnv {
+				require.NotContains(t, envs[call], notWant, call)
 			}
 
 			if stamp == nil {
