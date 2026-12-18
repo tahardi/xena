@@ -43,8 +43,14 @@ func TestConsoleLog_Write(t *testing.T) {
 			want:   []string{"Err:1 http://mirror qemu-guest-agent", "E: Unable to fetch"},
 		},
 		{
+			name:   "happy path - strips colors",
+			writes: []string{"\x1b[31mE:\x1b[0m failed\n"},
+			stop:   -1,
+			want:   []string{"E: failed"},
+		},
+		{
 			name:   "happy path - skips kernel, systemd, and blank lines",
-			writes: []string{"[    1.234] kernel\n[  OK  ] Started x\n\n  \nCloud-init v. 25 running\n"},
+			writes: []string{"[    1.234] kernel\n\x1b[0;32m[  OK  ]\x1b[0m Started x\n\n  \nCloud-init v. 25 running\n"},
 			stop:   -1,
 			want:   []string{"Cloud-init v. 25 running"},
 		},

@@ -43,7 +43,7 @@ func (c *consoleLog) Write(p []byte) (int, error) {
 }
 
 func (c *consoleLog) log(line string) {
-	line = strings.TrimRight(line, "\r")
+	line = plainText(strings.TrimRight(line, "\r"))
 	if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "[") {
 		return
 	}

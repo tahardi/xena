@@ -526,7 +526,7 @@ func (m *Machine) logCloudInitOutput(ctx context.Context) {
 	}
 
 	for _, line := range lines {
-		m.logger.Error("cloud-init output", "line", line)
+		m.logger.Error("cloud-init output", "line", plainText(line))
 	}
 }
 

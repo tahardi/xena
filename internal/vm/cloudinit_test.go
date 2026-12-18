@@ -570,6 +570,11 @@ func TestRenderSeed(t *testing.T) {
 		require.GreaterOrEqual(t, home, 0)
 		require.Less(t, home, install)
 		require.Less(t, checkout, install)
+
+		modules := strings.Index(script.decoded, "echo ip_tables >/etc/modules-load.d/xena-rootless-docker.conf\nmodprobe ip_tables\n")
+		setup := strings.Index(script.decoded, "dockerd-rootless-setuptool.sh install")
+		require.GreaterOrEqual(t, modules, 0)
+		require.Less(t, modules, setup)
 	})
 
 	t.Run("happy path - git and gh", func(t *testing.T) {

@@ -52,6 +52,9 @@ if [[ ! -S "$runtime_dir/bus" ]]; then
 	exit 1
 fi
 
+echo ip_tables >/etc/modules-load.d/xena-rootless-docker.conf
+modprobe ip_tables
+
 rootless_bin=/usr/local/lib/xena/docker-rootless
 
 runuser -u dev -- env \
