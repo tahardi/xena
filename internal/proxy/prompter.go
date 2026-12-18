@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"sync"
 	"time"
 )
@@ -32,7 +33,7 @@ const (
 )
 
 type Prompter interface {
-	Ask(ctx context.Context, host string, port int) (Answer, error)
+	Ask(ctx context.Context, source netip.Addr, host string, port int) (Answer, error)
 }
 
 type SocketPrompter struct {
@@ -46,15 +47,17 @@ type SocketPrompter struct {
 }
 
 type openPrompt struct {
+	source netip.Addr
 	port   int
 	done   chan struct{}
 	answer Answer
 }
 
 type promptRequest struct {
-	ID   string `json:"id"`
-	Host string `json:"host"`
-	Port int    `json:"port"`
+	ID     string `json:"id"`
+	Source string `json:"source"`
+	Host   string `json:"host"`
+	Port   int    `json:"port"`
 }
 
 type promptReply struct {
@@ -90,7 +93,7 @@ func (p *SocketPrompter) Serve(ctx context.Context, ln net.Listener) error {
 	}
 }
 
-func (p *SocketPrompter) Ask(ctx context.Context, host string, port int) (Answer, error) {
+func (p *SocketPrompter) Ask(ctx context.Context, source netip.Addr, host string, port int) (Answer, error) {
 	for {
 		p.mu.Lock()
 		if open, ok := p.open[host]; ok {
@@ -102,18 +105,18 @@ func (p *SocketPrompter) Ask(ctx context.Context, host string, port int) (Answer
 				return "", ctx.Err()
 			}
 
-			if open.port == port && open.answer != "" {
+			if open.source == source && open.port == port && open.answer != "" {
 				return open.answer, nil
 			}
 			continue
 		}
 
-		open := &openPrompt{port: port, done: make(chan struct{})}
+		open := &openPrompt{source: source, port: port, done: make(chan struct{})}
 		p.open[host] = open
 		client := p.client
 		p.mu.Unlock()
 
-		answer, err := p.prompt(ctx, client, host, port)
+		answer, err := p.prompt(ctx, client, source, host, port)
 
 		p.mu.Lock()
 		delete(p.open, host)
@@ -125,7 +128,13 @@ func (p *SocketPrompter) Ask(ctx context.Context, host string, port int) (Answer
 	}
 }
 
-func (p *SocketPrompter) prompt(ctx context.Context, client net.Conn, host string, port int) (Answer, error) {
+func (p *SocketPrompter) prompt(
+	ctx context.Context,
+	client net.Conn,
+	source netip.Addr,
+	host string,
+	port int,
+) (Answer, error) {
 	if client == nil {
 		p.logger.Warn("no prompt client connected", "host", host)
 		return AnswerDeny, nil
@@ -144,7 +153,7 @@ func (p *SocketPrompter) prompt(ctx context.Context, client net.Conn, host strin
 		p.mu.Unlock()
 	}()
 
-	line, err := json.Marshal(promptRequest{ID: id, Host: host, Port: port})
+	line, err := json.Marshal(promptRequest{ID: id, Source: source.String(), Host: host, Port: port})
 	if err != nil {
 		return "", fmt.Errorf("encoding prompt: %w", err)
 	}

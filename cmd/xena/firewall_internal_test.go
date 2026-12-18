@@ -16,9 +16,11 @@ import (
 )
 
 const (
-	testVMAddr = "192.168.150.10"
+	testVMAddr      = "192.168.150.10"
+	testScratchAddr = "192.168.150.11"
+	bothAddrs       = "{ 192.168.150.10, 192.168.150.11 }"
 
-	fakeNftOK   = "#!/bin/sh\nexit 0\n"
+	fakeNftOK   = "#!/bin/sh\necho \"$*\" > \"$0.args\"\nexit 0\n"
 	fakeNftFail = "#!/bin/sh\nexit 1\n"
 )
 
@@ -46,6 +48,20 @@ func TestRunFirewall(t *testing.T) {
 			name:       "error - cut with no network in vm config",
 			args:       []string{"cut"},
 			vmConfig:   "version: 1\n",
+			wantIs:     firewall.ErrInvalidAddress,
+			wantPrefix: "checking address ",
+		},
+		{
+			name:       "error - cut with no scratch address in vm config",
+			args:       []string{"cut"},
+			vmConfig:   "version: 1\nnetwork:\n  vm_address: 192.168.150.10\n",
+			wantIs:     firewall.ErrInvalidAddress,
+			wantPrefix: "checking address ",
+		},
+		{
+			name:       "error - resume with bad scratch address in vm config",
+			args:       []string{"resume"},
+			vmConfig:   "version: 1\nnetwork:\n  vm_address: 192.168.150.10\nscratch:\n  address: not-an-ip\n",
 			wantIs:     firewall.ErrInvalidAddress,
 			wantPrefix: "checking address ",
 		},
@@ -201,7 +217,7 @@ func TestApplyFirewall(t *testing.T) {
 				t.Context(),
 				firewall.NewFirewall(nft),
 				tt.verb,
-				testVMAddr,
+				[]string{testVMAddr, testScratchAddr},
 				slog.New(slog.NewTextHandler(&logs, nil)),
 			)
 
@@ -218,6 +234,10 @@ func TestApplyFirewall(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 				assert.Contains(t, logs.String(), tt.wantLog)
+
+				args, readErr := os.ReadFile(nft + ".args")
+				require.NoError(t, readErr)
+				assert.Contains(t, string(args), bothAddrs)
 			}
 
 			info, statErr := os.Stat(marker)

@@ -37,15 +37,13 @@ func NewFirewall(nft string) *Firewall {
 	return &Firewall{nft: nft, run: runCommand}
 }
 
-func (f *Firewall) Cut(ctx context.Context, vmAddr string) error {
-	if err := checkAddress(vmAddr); err != nil {
+func (f *Firewall) Cut(ctx context.Context, vmAddrs []string) error {
+	element, err := addressSet(vmAddrs)
+	if err != nil {
 		return err
 	}
 
-	args := append(
-		[]string{"add", "element", "inet", "xena", "cut", fmt.Sprintf("{ %s }", vmAddr), ";"},
-		flushArgs...,
-	)
+	args := append([]string{"add", "element", "inet", "xena", "cut", element, ";"}, flushArgs...)
 	if _, err := f.run(ctx, f.nft, args...); err != nil {
 		return fmt.Errorf("cutting vm network: %w", err)
 	}
@@ -53,12 +51,12 @@ func (f *Firewall) Cut(ctx context.Context, vmAddr string) error {
 	return nil
 }
 
-func (f *Firewall) Resume(ctx context.Context, vmAddr string) error {
-	if err := checkAddress(vmAddr); err != nil {
+func (f *Firewall) Resume(ctx context.Context, vmAddrs []string) error {
+	element, err := addressSet(vmAddrs)
+	if err != nil {
 		return err
 	}
 
-	element := fmt.Sprintf("{ %s }", vmAddr)
 	if _, err := f.run(ctx, f.nft, "destroy", "element", "inet", "xena", "cut", element); err != nil {
 		return fmt.Errorf("resuming vm network: %w", err)
 	}
@@ -174,6 +172,20 @@ func runCommand(ctx context.Context, name string, args ...string) ([]byte, error
 	}
 
 	return out, err
+}
+
+func addressSet(addrs []string) (string, error) {
+	if len(addrs) == 0 {
+		return "", fmt.Errorf("checking addresses: %w", ErrInvalidAddress)
+	}
+
+	for _, addr := range addrs {
+		if err := checkAddress(addr); err != nil {
+			return "", err
+		}
+	}
+
+	return "{ " + strings.Join(addrs, ", ") + " }", nil
 }
 
 func checkAddress(addr string) error {

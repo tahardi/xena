@@ -22,7 +22,7 @@ const (
 )
 
 type Asker interface {
-	Ask(ctx context.Context, host string, port int) (string, error)
+	Ask(ctx context.Context, source, host string, port int) (string, error)
 	Show(ctx context.Context, title, body string, critical bool) error
 }
 
@@ -40,9 +40,10 @@ type PromptClient struct {
 }
 
 type prompt struct {
-	ID   string `json:"id"`
-	Host string `json:"host"`
-	Port int    `json:"port"`
+	ID     string `json:"id"`
+	Source string `json:"source"`
+	Host   string `json:"host"`
+	Port   int    `json:"port"`
 }
 
 type reply struct {
@@ -155,12 +156,17 @@ func (c PromptClient) answer(ctx context.Context, p prompt) string {
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
 
+	if err := checkSource(p.Source); err != nil {
+		c.Logger.Warn("refusing unsafe source", "id", p.ID, "port", p.Port, "answer", answerDeny)
+		return answerDeny
+	}
+
 	if err := checkHost(p.Host, p.Port); err != nil {
 		c.Logger.Warn("refusing unsafe host", "id", p.ID, "port", p.Port, "answer", answerDeny)
 		return answerDeny
 	}
 
-	choice, err := c.Desktop.Ask(ctx, p.Host, p.Port)
+	choice, err := c.Desktop.Ask(ctx, p.Source, p.Host, p.Port)
 	if err != nil {
 		c.Logger.Warn("asking for host", "id", p.ID, "host", p.Host, "port", p.Port, "error", err)
 		return ""
@@ -179,7 +185,14 @@ func (c PromptClient) answer(ctx context.Context, p prompt) string {
 		return ""
 	}
 
-	c.Logger.Info("answering prompt", "id", p.ID, "host", p.Host, "port", p.Port, "answer", answer)
+	c.Logger.Info(
+		"answering prompt",
+		"id", p.ID,
+		"source", p.Source,
+		"host", p.Host,
+		"port", p.Port,
+		"answer", answer,
+	)
 	return answer
 }
 

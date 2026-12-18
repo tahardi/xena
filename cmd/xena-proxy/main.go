@@ -60,6 +60,11 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("validating proxy port %d: %w", vm.ProxyPort, errInvalidProxyPort)
 	}
 
+	scratchAddr, err := netip.ParseAddr(vm.Scratch.Address)
+	if err != nil {
+		return fmt.Errorf("parsing scratch address: %w", err)
+	}
+
 	base, err := allowlist.Load(filepath.Join(config.RepoConfigDir(), "allowlist.yaml"))
 	if err != nil {
 		return err
@@ -73,7 +78,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	prompter := proxy.NewSocketPrompter(time.Duration(vm.PromptTimeoutSeconds)*time.Second, logger)
 
 	server := proxy.NewServer(
-		vmAddr,
+		[]netip.Addr{vmAddr, scratchAddr},
 		base,
 		filepath.Join(config.ProxyStateDir(), "overlay.yaml"),
 		proxy.NewHostsOnlyResolver(net.DefaultResolver, proxy.DefaultHostsPath),
@@ -88,7 +93,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 
 	tokendServer := proxy.NewServer(
-		netip.Addr{},
+		nil,
 		tokendList,
 		"",
 		proxy.NewHostsOnlyResolver(net.DefaultResolver, proxy.DefaultHostsPath),

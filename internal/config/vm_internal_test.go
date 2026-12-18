@@ -2,6 +2,7 @@ package config
 
 import (
 	"io/fs"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -41,6 +42,13 @@ repos:
 git:
   name: xena-bot
   email: bot@example.com
+scratch:
+  name: xena-scratch
+  cpus: 4
+  memory_mib: 8192
+  disk_gib: 40
+  address: 192.168.150.11
+  mac: "52:54:00:78:65:6f"
 `
 
 func TestLoadVM(t *testing.T) {
@@ -79,6 +87,14 @@ func TestLoadVM(t *testing.T) {
 				DotclaudeRef:         "0123456789abcdef0123456789abcdef01234567",
 				Repos:                []string{"tahardi/xena", "tahardi/dotclaude"},
 				Git:                  VMGit{Name: "xena-bot", Email: "bot@example.com"},
+				Scratch: VMScratch{
+					Name:      "xena-scratch",
+					CPUs:      4,
+					MemoryMiB: 8192,
+					DiskGiB:   40,
+					Address:   "192.168.150.11",
+					MAC:       "52:54:00:78:65:6f",
+				},
 			},
 		},
 		{
@@ -131,6 +147,14 @@ func TestLoadVM(t *testing.T) {
 		for _, repo := range got.Repos {
 			require.Regexp(t, `^tahardi/[A-Za-z0-9._-]+$`, repo)
 		}
+
+		scratch, err := netip.ParseAddr(got.Scratch.Address)
+		require.NoError(t, err)
+		require.True(t, scratch.Is4())
+		require.NotEqual(t, got.Network.VMAddress, got.Scratch.Address)
+		require.Regexp(t, `^52:54:00(:[0-9a-f]{2}){3}$`, got.Scratch.MAC)
+		require.NotEqual(t, got.Network.MAC, got.Scratch.MAC)
+		require.NotEqual(t, got.Name, got.Scratch.Name)
 	})
 	t.Run("error - misspelled key", func(t *testing.T) {
 		// given
