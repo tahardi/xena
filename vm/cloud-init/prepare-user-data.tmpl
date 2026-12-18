@@ -7,38 +7,26 @@ apt:
   https_proxy: http://{{.BridgeAddress}}:{{.ProxyPort}}
   primary:
     - arches: [default]
-      uri: http://mirrors.edge.kernel.org/ubuntu
+      uri: mirror+file:/etc/apt/xena-mirrors.txt
 package_update: true
 packages:
   - qemu-guest-agent
-  - unattended-upgrades
-  - docker.io
-  - rootlesskit
-  - uidmap
-  - slirp4netns
-  - dbus-user-session
-  - socat
-  - tmux
-  - git
-  - gh
-  - jq
-  - sqlite3
-  - coreutils
-  - findutils
-  - nodejs
-  - npm
-  - tigervnc-standalone-server
-  - openbox
-  - fonts-dejavu-core
-  - libnss3
-  - libatk-bridge2.0-0t64
-  - libgtk-3-0t64
-  - libgbm1
-  - libasound2t64
-  - libxss1
-  - libxshmfence1
-  - libdrm2
+write_files:
+  - path: /etc/apt/xena-mirrors.txt
+    owner: root:root
+    permissions: "0644"
+    encoding: b64
+    content: {{ b64 mirrors }}
+  - path: /etc/npmrc
+    owner: root:root
+    permissions: "0644"
+    encoding: b64
+    content: {{ b64 (render "npmrc") }}
+  - path: /usr/local/lib/xena/prepare.sh
+    owner: root:root
+    permissions: "0755"
+    encoding: b64
+    content: {{ b64 (render "prepare.sh") }}
 runcmd:
-  - systemctl start qemu-guest-agent
-  - apt-get clean
-  - truncate -s 0 /etc/machine-id
+  - systemctl start qemu-guest-agent || poweroff
+  - /usr/local/lib/xena/prepare.sh

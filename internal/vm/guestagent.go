@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -16,6 +17,7 @@ const (
 	guestWriteSize    = 1 << 20
 	guestExecAttempts = 360
 	tailLines         = 40
+	followSize        = 65536
 )
 
 var (
@@ -169,7 +171,7 @@ func (m *Machine) guestExec(ctx context.Context, env []string, path string, args
 		}
 
 		return nil
-	})
+	}, nil)
 	if err != nil {
 		return fmt.Errorf("running %s in vm: %w", path, err)
 	}
@@ -266,4 +268,38 @@ func (m *Machine) CloudInitLog(ctx context.Context) ([]string, error) {
 	}
 
 	return lines, nil
+}
+
+func (m *Machine) followCloudInit(ctx context.Context, offset int) int {
+	handle, err := m.openGuestFile(ctx, cloudOutput)
+	if err != nil {
+		return offset
+	}
+
+	var chunk fileChunk
+	err = m.agent(ctx, "guest-file-seek", fileSeekArgs{Handle: handle, Offset: offset, Whence: "set"}, nil)
+	if err == nil {
+		err = m.agent(ctx, "guest-file-read", fileHandleArgs{Handle: handle, Count: followSize}, &chunk)
+	}
+
+	_ = m.closeGuestFile(ctx, handle)
+	if err != nil {
+		return offset
+	}
+
+	data, err := base64.StdEncoding.DecodeString(chunk.BufB64)
+	if err != nil {
+		return offset
+	}
+
+	end := bytes.LastIndexByte(data, '\n')
+	if end < 0 {
+		return offset
+	}
+
+	for line := range strings.Lines(string(data[:end+1])) {
+		m.logger.Info("cloud-init", "line", plainText(strings.TrimRight(line, "\r\n")))
+	}
+
+	return offset + end + 1
 }

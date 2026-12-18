@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -16,7 +17,7 @@ const (
 	preparedSize   = "20G"
 )
 
-func (m *Machine) prepareImage(ctx context.Context, base string, now time.Time) (string, error) {
+func (m *Machine) prepareImage(ctx context.Context, client *http.Client, base string, now time.Time) (string, error) {
 	data := NewSeedData(m.config, "", "", "", "", now)
 	data.InstanceID = fmt.Sprintf("prepare-%d", now.Unix())
 
@@ -34,6 +35,14 @@ func (m *Machine) prepareImage(ctx context.Context, base string, now time.Time) 
 	}
 
 	m.logger.Info("preparing base image", "path", prepared)
+
+	if data.Mirrors, err = m.orderMirrors(ctx, client); err != nil {
+		return "", fmt.Errorf("preparing image: %w", err)
+	}
+
+	if seed, err = RenderPrepareSeed(data); err != nil {
+		return "", fmt.Errorf("preparing image: %w", err)
+	}
 
 	if err = m.makePreparedImage(ctx, base, prepared, seed); err != nil {
 		return "", fmt.Errorf("preparing image: %w", err)
@@ -100,6 +109,9 @@ func (m *Machine) bootPreparedImage(ctx context.Context, base, tmp string, seed 
 		return fmt.Errorf("starting prepare vm: %w", err)
 	}
 
+	m.streamConsole(ctx)
+	defer func() { m.console = nil }()
+
 	if err = m.WaitReady(ctx); err != nil {
 		return err
 	}
@@ -113,6 +125,17 @@ func (m *Machine) bootPreparedImage(ctx context.Context, base, tmp string, seed 
 	}
 
 	return nil
+}
+
+func (m *Machine) streamConsole(ctx context.Context) {
+	console := newConsoleLog(m.logger)
+	m.console = console
+
+	go func() {
+		if err := m.virt.StreamConsole(ctx, m.config.Name, console); err != nil {
+			m.logger.Info("not showing vm console", "error", err)
+		}
+	}()
 }
 
 func (m *Machine) cleanupPrepare(ctx context.Context, tmp string) error {

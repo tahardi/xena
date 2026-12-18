@@ -21,9 +21,12 @@ const (
 	recipeVersion  = 1
 	recipeFile     = "vm-recipe.json"
 	prepareTmpl    = cloudInitDir + "/prepare-user-data.tmpl"
+	prepareScript  = filesDir + "/prepare.sh"
 	notRecorded    = "not recorded, rebuild with make vm to record it"
 	recipeUpToDate = "up to date"
 	recipeUnknown  = "unknown"
+
+	imageToolVersion = "0.0.0"
 )
 
 var ErrStale = errors.New("vm is out of date")
@@ -34,7 +37,11 @@ type Recipe struct {
 }
 
 func NewRecipe(c config.VM, interactiveKey, backupKey, carryKey string) (Recipe, error) {
-	seed, err := RenderPrepareSeed(NewSeedData(c, "", "", "", "", time.Time{}))
+	data := NewSeedData(c, "", "", "", "", time.Time{})
+	data.ClaudeCodeVersion = imageToolVersion
+	data.NpmVersion = imageToolVersion
+
+	seed, err := RenderPrepareSeed(data)
 	if err != nil {
 		return Recipe{}, fmt.Errorf("making vm recipe: %w", err)
 	}
@@ -61,7 +68,7 @@ func NewRecipe(c config.VM, interactiveKey, backupKey, carryKey string) (Recipe,
 	}
 
 	err = fs.WalkDir(xena.VMFiles, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || path == prepareTmpl {
+		if err != nil || d.IsDir() || path == prepareTmpl || path == prepareScript {
 			return err
 		}
 

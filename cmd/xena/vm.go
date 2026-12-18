@@ -139,16 +139,19 @@ func newMachine(cfg config.VM, logger *slog.Logger) (*vm.Machine, error) {
 func buildVM(ctx context.Context, m *vm.Machine, cfg config.VM, logger *slog.Logger) error {
 	start := time.Now()
 
-	if err := m.Build(ctx, &http.Client{}, start); err != nil {
+	phases, err := m.Build(ctx, &http.Client{}, start)
+	if err != nil {
 		return err
 	}
 
-	if err := provisionVM(ctx, m, cfg, logger); err != nil {
+	provisionStart := time.Now()
+	if err = provisionVM(ctx, m, cfg, logger); err != nil {
 		return err
 	}
 
-	_, err := fmt.Fprintf(os.Stdout, "vm ready in %s\n", time.Since(start).Round(time.Second))
-	return err
+	phases = append(phases, vm.Phase{Name: "provision", Took: time.Since(provisionStart)})
+
+	return writeBuildTimes(os.Stdout, time.Since(start), phases)
 }
 
 func provisionVM(ctx context.Context, m *vm.Machine, cfg config.VM, logger *slog.Logger) error {
