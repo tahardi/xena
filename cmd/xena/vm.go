@@ -35,9 +35,14 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 	}
 
 	sub := args[0]
+	sshConfig := filepath.Join(config.ConfigDir(), "ssh_config")
 	switch sub {
+	case "ssh":
+		return runVMShell(ctx, defaultVMShellDeps(logger), sshConfig, args[1:])
+	case "copy":
+		return runVMCopy(ctx, defaultVMShellDeps(logger), sshConfig, args[1:])
 	case "build", "start", "stop", "destroy":
-	case "provision", "check":
+	case "provision", "check", "logs":
 		if len(args) != 1 {
 			return fmt.Errorf("checking arguments: %w: %s", errUnexpectedArgument, args[1])
 		}
@@ -79,6 +84,8 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 	case "check":
 		detail, checkErr := m.CheckRecipe()
 		err = printVMRecipe(os.Stdout, detail, checkErr)
+	case "logs":
+		err = printVMLogs(ctx, m, os.Stdout)
 	}
 	if err != nil {
 		return err

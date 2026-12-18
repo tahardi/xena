@@ -68,6 +68,7 @@ func (f *fakeDisplay) start(_ context.Context, name string, args ...string) (fun
 func (f *fakeDisplay) run(_ context.Context, name string, args ...string) error {
 	f.ran = append([]string{name}, args...)
 
+	// #nosec G703 -- the fake stats a socket path the test itself created.
 	_, err := os.Stat(args[len(args)-1])
 	f.sockAtRun = err == nil
 
