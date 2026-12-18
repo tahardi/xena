@@ -326,29 +326,6 @@ func TestMachine_guestExec(t *testing.T) {
 	})
 }
 
-func TestMachine_guestExecInput(t *testing.T) {
-	// given
-	fake := newFakeExec(t, []response{
-		{Match: agentCall(execCall), Out: execStarted},
-		{Match: agentCall(execStatus), Out: execExitsZero},
-	})
-	m := newTestMachine(t, fake, &fakeSecrets{}, &fakeRotator{})
-
-	// when
-	err := m.guestExecInput(context.Background(), []byte("hello\n"), "/usr/bin/true", "-a")
-
-	// then
-	require.NoError(t, err)
-	require.Equal(
-		t,
-		[]string{
-			agentCall(execCall + `,"arg":["-a"],"input-data":"aGVsbG8K","capture-output":true}}`),
-			agentCall(execStatus),
-		},
-		fake.lines(),
-	)
-}
-
 func TestMachine_checkGuestAgent(t *testing.T) {
 	tests := []struct {
 		name         string

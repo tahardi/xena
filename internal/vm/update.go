@@ -18,6 +18,7 @@ const (
 	updateStageDir = "/run/xena-update"
 	installPath    = "/usr/bin/install"
 	runuserPath    = "/usr/sbin/runuser"
+	chownPath      = "/usr/bin/chown"
 	rebuildHowTo   = "xena vm stop\nxena vm destroy\nmake vm\n"
 )
 
@@ -141,7 +142,7 @@ func (m *Machine) updateSeedData() (SeedData, error) {
 }
 
 func (m *Machine) applyFiles(ctx context.Context, files []writeFile) error {
-	if err := m.guestExec(ctx, nil, installPath, "-d", "-m", "0700", updateStageDir); err != nil {
+	if err := m.guestExec(ctx, nil, installPath, "-d", "-m", "0711", updateStageDir); err != nil {
 		return err
 	}
 
@@ -165,31 +166,35 @@ func (m *Machine) applyFiles(ctx context.Context, files []writeFile) error {
 }
 
 func (m *Machine) applyFile(ctx context.Context, stage string, file writeFile) error {
-	owner, group, _ := strings.Cut(file.Owner, ":")
-	if file.Owner != defaultOwner {
-		return m.guestExecInput(
-			ctx,
-			file.Content,
-			runuserPath,
-			"-u",
-			owner,
-			"-g",
-			group,
-			"--",
-			installPath,
-			"-D",
-			"-m",
-			file.Permissions,
-			"/dev/stdin",
-			file.Path,
-		)
-	}
-
 	if err := m.writeGuestFile(ctx, stage, file.Content); err != nil {
 		return err
 	}
 
-	return m.guestExec(ctx, nil, installPath, "-D", "-o", owner, "-g", group, "-m", file.Permissions, stage, file.Path)
+	owner, group, _ := strings.Cut(file.Owner, ":")
+	if file.Owner == defaultOwner {
+		return m.guestExec(ctx, nil, installPath, "-D", "-o", owner, "-g", group, "-m", file.Permissions, stage, file.Path)
+	}
+
+	if err := m.guestExec(ctx, nil, chownPath, file.Owner, stage); err != nil {
+		return err
+	}
+
+	return m.guestExec(
+		ctx,
+		nil,
+		runuserPath,
+		"-u",
+		owner,
+		"-g",
+		group,
+		"--",
+		installPath,
+		"-D",
+		"-m",
+		file.Permissions,
+		stage,
+		file.Path,
+	)
 }
 
 func blockingParts(changes []Change) []string {

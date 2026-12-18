@@ -90,11 +90,6 @@ func filePassResponses(files []writeFile, failAt string) []response {
 			status = failed
 		}
 
-		if file.Owner != defaultOwner {
-			responses = append(responses, execResponses(status)...)
-			continue
-		}
-
 		open := `{"execute":"guest-file-open","arguments":{"path":"` + stageDir + "/" + strconv.Itoa(i) + `"`
 		responses = append(responses, response{Match: agentCall(open), Out: `{"return":7}`})
 
@@ -103,6 +98,14 @@ func filePassResponses(files []writeFile, failAt string) []response {
 		}
 
 		responses = append(responses, response{Match: agentCall(writeClose), Out: `{"return":{}}`})
+
+		if file.Owner != defaultOwner {
+			responses = append(responses, execResponses(execExitsZero)...)
+			if failAt == "dev install" {
+				status = failed
+			}
+		}
+
 		responses = append(responses, execResponses(status)...)
 	}
 
@@ -120,26 +123,28 @@ func filePassResponses(files []writeFile, failAt string) []response {
 }
 
 func wantFilePass(files []writeFile) []string {
-	want := []string{"guest-info", "exec /usr/bin/install -d -m 0700 " + stageDir}
+	want := []string{"guest-info", "exec /usr/bin/install -d -m 0711 " + stageDir}
 	for i, file := range files {
 		owner, group, _ := strings.Cut(file.Owner, ":")
-		if file.Owner != defaultOwner {
-			want = append(
-				want,
-				"exec /usr/sbin/runuser -u "+owner+" -g "+group+" -- /usr/bin/install -D -m "+file.Permissions+
-					" /dev/stdin "+file.Path,
-			)
-			continue
-		}
-
 		stage := stageDir + "/" + strconv.Itoa(i)
 		want = append(want, "open "+stage)
 		if len(file.Content) > 0 {
 			want = append(want, "write")
 		}
+		want = append(want, "close")
+
+		if file.Owner != defaultOwner {
+			want = append(
+				want,
+				"exec /usr/bin/chown "+file.Owner+" "+stage,
+				"exec /usr/sbin/runuser -u "+owner+" -g "+group+" -- /usr/bin/install -D -m "+file.Permissions+
+					" "+stage+" "+file.Path,
+			)
+			continue
+		}
+
 		want = append(
 			want,
-			"close",
 			"exec /usr/bin/install -D -o "+owner+" -g "+group+" -m "+file.Permissions+" "+stage+" "+file.Path,
 		)
 	}
@@ -303,6 +308,18 @@ func TestMachine_Update(t *testing.T) {
 				"install: cannot create regular file",
 		},
 		{
+			name:  "error - dev file install fails",
+			state: StateRunning,
+			stamp: func(r Recipe) *Recipe {
+				r.Parts[filesDir+"/pnpm-rc"] = "old"
+				return &r
+			},
+			responses: func(files []writeFile) []response { return filePassResponses(files, "dev install") },
+			wantErr:   errGuestExecFailed,
+			wantErrPrefix: "updating vm: running /usr/sbin/runuser in vm: command failed in vm: exit 1: " +
+				"install: cannot create regular file",
+		},
+		{
 			name:  "error - no build time",
 			state: StateRunning,
 			stamp: func(r Recipe) *Recipe {
@@ -436,6 +453,15 @@ func TestMachine_Update(t *testing.T) {
 			switch {
 			case tt.wantPass:
 				require.Equal(t, wantFilePass(files), calls)
+
+				var want, got []byte
+				for _, file := range files {
+					want = append(want, file.Content...)
+				}
+				for _, chunk := range writtenChunks(t, fake) {
+					got = append(got, chunk...)
+				}
+				require.Equal(t, want, got)
 			case tt.wantCalls != nil:
 				require.Equal(t, tt.wantCalls, calls)
 			case tt.wantErr == nil && tt.wantErrPrefix != "":

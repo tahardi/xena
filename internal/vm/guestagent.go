@@ -66,8 +66,6 @@ type execArgs struct {
 	Path string   `json:"path"`
 	Arg  []string `json:"arg,omitempty"`
 	Env  []string `json:"env,omitempty"`
-	// The guest agent protocol names this field input-data.
-	InputData string `json:"input-data,omitempty"` //nolint:tagliatelle
 	// The guest agent protocol names this field capture-output.
 	CaptureOutput bool `json:"capture-output"` //nolint:tagliatelle
 }
@@ -153,19 +151,8 @@ func (m *Machine) writeGuestFile(ctx context.Context, path string, data []byte) 
 }
 
 func (m *Machine) guestExec(ctx context.Context, env []string, path string, args ...string) error {
-	return m.runGuest(ctx, execArgs{Path: path, Arg: args, Env: env, CaptureOutput: true})
-}
-
-func (m *Machine) guestExecInput(ctx context.Context, input []byte, path string, args ...string) error {
-	encoded := base64.StdEncoding.EncodeToString(input)
-	return m.runGuest(ctx, execArgs{Path: path, Arg: args, InputData: encoded, CaptureOutput: true})
-}
-
-func (m *Machine) runGuest(ctx context.Context, command execArgs) error {
-	path := command.Path
-
 	var started execPID
-	err := m.agent(ctx, "guest-exec", command, &started)
+	err := m.agent(ctx, "guest-exec", execArgs{Path: path, Arg: args, Env: env, CaptureOutput: true}, &started)
 	if err != nil {
 		return fmt.Errorf("running %s in vm: %w", path, err)
 	}
