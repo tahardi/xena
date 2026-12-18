@@ -229,15 +229,14 @@ func TestMachine_Snapshot(t *testing.T) {
 			// then
 			requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
 
-			switch {
-			case tt.noRecipe:
+			if tt.noRecipe || tt.wantErr != nil || tt.wantErrPrefix != "" {
 				require.NoFileExists(t, saved)
-			case tt.wantErr != nil || tt.wantErrPrefix != "":
-			default:
-				got, readErr := ReadRecipe(saved)
-				require.NoError(t, readErr)
-				require.Equal(t, stamp, got)
+				return
 			}
+
+			got, readErr := ReadRecipe(saved)
+			require.NoError(t, readErr)
+			require.Equal(t, stamp, got)
 			require.Equal(t, tt.wantCalls(m.DiskPath()), fake.lines())
 			require.Equal(t, tt.wantGets, store.gets)
 			fake.requireKeyNotInArgs(t)
