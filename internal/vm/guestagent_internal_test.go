@@ -219,6 +219,10 @@ func TestMachine_writeGuestFile(t *testing.T) {
 	}
 }
 
+const npmNotFound = "npm error code ETARGET\n" +
+	"npm error notarget No matching version found for @anthropic-ai/claude-code@2.1.320.\n" +
+	"npm error A complete log of this run can be found in: /root/.npm/_logs/2026-12-18T18_27_29_184Z-debug-0.log\n"
+
 func TestMachine_guestExec(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -254,6 +258,18 @@ func TestMachine_guestExec(t *testing.T) {
 			wantStatus:    1,
 			wantErr:       errGuestExecFailed,
 			wantContains:  "exit 1: last line",
+			wantErrPrefix: "running /usr/bin/true in vm: ",
+		},
+		{
+			name: "error - npm failure names the cause, not the log file",
+			responses: []response{
+				{Match: agentCall(execCall), Out: execStarted},
+				{Match: agentCall(execStatus), Out: execExits(1, npmNotFound)},
+			},
+			wantStatus: 1,
+			wantErr:    errGuestExecFailed,
+			wantContains: "exit 1: npm error code ETARGET; " +
+				"npm error notarget No matching version found for @anthropic-ai/claude-code@2.1.320.",
 			wantErrPrefix: "running /usr/bin/true in vm: ",
 		},
 		{

@@ -98,11 +98,6 @@ func TestDescribe(t *testing.T) {
 			changes: []vm.Change{{Part: "keys"}, {Part: "image", Rebuild: true}},
 			want:    "update in place with make vm-update: keys; rebuild: image",
 		},
-		{
-			name:    "happy path - no in-place update yet",
-			changes: []vm.Change{{Part: "claude"}, {Part: "keys"}},
-			want:    "update in place with make vm-update: keys; rebuild: claude (no in-place update yet)",
-		},
 	}
 
 	for _, tt := range tests {

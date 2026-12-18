@@ -155,6 +155,8 @@ func (m *Machine) writeGuestFile(ctx context.Context, path string, data []byte) 
 	return nil
 }
 
+const npmLogMarker = "A complete log of this run can be found in"
+
 func (m *Machine) guestExec(ctx context.Context, env []string, path string, args ...string) error {
 	var started execPID
 	err := m.agent(ctx, "guest-exec", execArgs{Path: path, Arg: args, Env: env, CaptureOutput: true}, &started)
@@ -173,11 +175,29 @@ func (m *Machine) guestExec(ctx context.Context, env []string, path string, args
 			path,
 			errGuestExecFailed,
 			status.ExitCode,
-			lastLine(decodeOutput(status)),
+			failureLine(decodeOutput(status)),
 		)
 	}
 
 	return nil
+}
+
+func failureLine(output []byte) string {
+	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+	if len(lines) < 2 || !strings.Contains(lines[len(lines)-1], npmLogMarker) {
+		return lastLine(output)
+	}
+
+	var npm []string
+	for _, line := range lines[:len(lines)-1] {
+		if strings.HasPrefix(line, "npm error") {
+			npm = append(npm, strings.TrimSpace(line))
+		}
+	}
+
+	joined := strings.Join(npm, "; ")
+
+	return joined[:min(len(joined), stderrLimit)]
 }
 
 func decodeOutput(status execState) []byte {
