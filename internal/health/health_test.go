@@ -88,7 +88,7 @@ func okOutputs(now time.Time) map[string]fakeOutput {
 		virshNet:   {out: "Name:           xena\nActive:         yes\nBridge:         xena0\n\n"},
 	}
 
-	for _, unit := range []string{"xena-proxy", "xena-watch", "xena-nftables"} {
+	for _, unit := range []string{"xena-proxy", "xena-nftables"} {
 		outputs["systemctl is-active "+unit+".service"] = fakeOutput{out: "active\n"}
 	}
 
@@ -96,7 +96,7 @@ func okOutputs(now time.Time) map[string]fakeOutput {
 		outputs["systemctl --user is-active "+unit+".service"] = fakeOutput{out: "active\n"}
 	}
 
-	for _, unit := range []string{"xena-guard", "xena-audit", "xena-memory-sync", "xena-report", "xena-backup"} {
+	for _, unit := range []string{"xena-audit", "xena-memory-sync", "xena-backup"} {
 		outputs["systemctl --user is-active "+unit+".timer"] = fakeOutput{out: "active\n"}
 		outputs["systemctl --user is-failed "+unit+".service"] = fakeOutput{out: "inactive\n", err: errExit}
 	}
@@ -167,9 +167,9 @@ func TestRun(t *testing.T) {
 		{
 			name: "error - inactive timer",
 			outputs: map[string]fakeOutput{
-				"systemctl --user is-active xena-report.timer": {out: "inactive\n", err: errExit},
+				"systemctl --user is-active xena-audit.timer": {out: "inactive\n", err: errExit},
 			},
-			want: map[string]health.Result{"xena-report.timer": {Name: "xena-report.timer", Detail: "inactive"}},
+			want: map[string]health.Result{"xena-audit.timer": {Name: "xena-audit.timer", Detail: "inactive"}},
 		},
 		{
 			name:    "error - timer service last run failed",
@@ -417,17 +417,14 @@ func TestChecks(t *testing.T) {
 	// given
 	want := []string{
 		"xena-proxy",
-		"xena-watch",
 		"nftables",
 		"network",
 		"xena-prompt",
 		"xena-tokend",
 		"xena-vault",
 		"vault-model",
-		"xena-guard.timer",
 		"xena-audit.timer",
 		"xena-memory-sync.timer",
-		"xena-report.timer",
 		"xena-backup.timer",
 		"backup",
 		"tokens",
