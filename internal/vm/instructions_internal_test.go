@@ -3,7 +3,6 @@ package vm
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -21,29 +20,6 @@ const (
 	wantBetaCheckout = "exec /usr/bin/git -C /usr/local/share/dotclaude-beta checkout --detach " + betaCommit
 	wantBetaInstall  = "exec /usr/local/share/dotclaude/install.sh vm-instructions /usr/local/share/dotclaude-beta"
 )
-
-func guestExecPaths(t *testing.T, lines []string) []string {
-	t.Helper()
-
-	var paths []string
-	for _, line := range lines {
-		var command struct {
-			Execute   string `json:"execute"`
-			Arguments struct {
-				Path string `json:"path"`
-			} `json:"arguments"`
-		}
-		if json.Unmarshal([]byte(strings.TrimPrefix(line, agentCall(""))), &command) != nil {
-			continue
-		}
-
-		if command.Execute == "guest-exec" {
-			paths = append(paths, command.Arguments.Path)
-		}
-	}
-
-	return paths
-}
 
 func TestMachine_InstallInstructions(t *testing.T) {
 	tests := []struct {
@@ -146,6 +122,38 @@ func TestMachine_InstallInstructions(t *testing.T) {
 			wantErrPrefix: "installing instructions: checking guest agent: ",
 		},
 		{
+			name:          "error - clone fails",
+			commit:        betaCommit,
+			state:         StateRunning,
+			responses:     softwareResponses(execExits(1, ""), execExits(128, "fatal: unable to access")),
+			wantCalls:     []string{"guest-info", wantBetaTest, wantBetaClone},
+			wantErr:       errGuestExecFailed,
+			wantErrPrefix: "installing instructions: running /usr/bin/git in vm: ",
+			wantErrText:   "fatal: unable to access",
+		},
+		{
+			name:   "error - beta check unreachable",
+			commit: betaCommit,
+			state:  StateRunning,
+			responses: []response{
+				{Match: agentCall(infoCall), Out: guestInfo("", "")},
+				{Match: agentCall(`{"execute":"guest-exec",`), Err: errAgentGone},
+			},
+			wantCalls:     []string{"guest-info", wantBetaTest},
+			wantErr:       errAgentGone,
+			wantErrPrefix: "installing instructions: running /usr/bin/test in vm: ",
+		},
+		{
+			name:          "error - main install fails",
+			commit:        "main",
+			state:         StateRunning,
+			responses:     softwareResponses(execExits(1, "cp: cannot stat skills")),
+			wantCalls:     []string{"guest-info", wantInstall},
+			wantErr:       errGuestExecFailed,
+			wantErrPrefix: "installing instructions: running /usr/local/share/dotclaude/install.sh in vm: ",
+			wantErrText:   "cp: cannot stat skills",
+		},
+		{
 			name:   "error - checkout fails",
 			commit: betaCommit,
 			state:  StateRunning,
@@ -197,10 +205,11 @@ func TestMachine_InstallInstructions(t *testing.T) {
 			}
 
 			require.Equal(t, tt.wantOut, out.String())
-			require.Equal(t, tt.wantCalls, summarize(t, fake.lines()))
+			calls := summarize(t, fake.lines())
+			require.Equal(t, tt.wantCalls, calls)
 
-			for _, path := range guestExecPaths(t, fake.lines()) {
-				require.False(t, strings.HasPrefix(path, betaDotclaudeDir+"/"), path)
+			for _, call := range calls {
+				require.False(t, strings.HasPrefix(call, "exec "+betaDotclaudeDir+"/"), call)
 			}
 
 			if !tt.wantEnv {
