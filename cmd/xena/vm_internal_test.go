@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -11,7 +13,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tahardi/xena/internal/vm"
 )
+
+var errFakeCheck = errors.New("reading ssh key")
 
 func TestRunVM(t *testing.T) {
 	tests := []struct {
@@ -37,6 +43,13 @@ func TestRunVM(t *testing.T) {
 			wantErrPrefix: "loading vm config: ",
 		},
 		{name: "error - start without vm config", args: []string{"start"}, wantErrPrefix: "loading vm config: "},
+		{
+			name:          "error - check takes no arguments",
+			args:          []string{"check", "extra"},
+			wantErr:       errUnexpectedArgument,
+			wantErrPrefix: "checking arguments: ",
+		},
+		{name: "error - check without vm config", args: []string{"check"}, wantErrPrefix: "loading vm config: "},
 		{
 			name:          "error - build with no vm dir",
 			args:          []string{"build"},
@@ -77,6 +90,39 @@ func TestRunVM(t *testing.T) {
 			if tt.wantErrPrefix != "" {
 				require.True(t, strings.HasPrefix(err.Error(), tt.wantErrPrefix), err.Error())
 			}
+		})
+	}
+}
+
+func TestPrintVMRecipe(t *testing.T) {
+	tests := []struct {
+		name    string
+		detail  string
+		err     error
+		want    string
+		wantErr error
+	}{
+		{name: "happy path - up to date", detail: "up to date", want: "vm recipe: up to date\n"},
+		{
+			name:   "happy path - stale",
+			detail: "update in place: claude",
+			err:    vm.ErrStale,
+			want:   "vm recipe: update in place: claude\n",
+		},
+		{name: "error - check fails", detail: "unknown", err: errFakeCheck, wantErr: errFakeCheck},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			var out bytes.Buffer
+
+			// when
+			err := printVMRecipe(&out, tt.detail, tt.err)
+
+			// then
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, tt.want, out.String())
 		})
 	}
 }

@@ -272,7 +272,7 @@ func (m *Machine) Destroy(ctx context.Context) error {
 		}
 	}
 
-	for _, file := range []string{m.DiskPath(), m.SeedPath(), m.knownHosts} {
+	for _, file := range []string{m.DiskPath(), m.SeedPath(), m.knownHosts, RecipePath()} {
 		if err = removeIfExists(file); err != nil {
 			return fmt.Errorf("removing %s: %w", file, err)
 		}
@@ -391,6 +391,11 @@ func (m *Machine) Build(ctx context.Context, client *http.Client, now time.Time)
 		return fmt.Errorf("checking vm disk: %w", err)
 	}
 
+	recipe, err := m.Recipe()
+	if err != nil {
+		return fmt.Errorf("building vm: %w", err)
+	}
+
 	m.logger.Info("fetching base image", "url", m.config.Image.URL)
 
 	base, err := m.fetchBaseImage(ctx, client)
@@ -450,6 +455,10 @@ func (m *Machine) Build(ctx context.Context, client *http.Client, now time.Time)
 
 	if err = markFresh(now); err != nil {
 		return fmt.Errorf("marking the vm fresh: %w", err)
+	}
+
+	if err = WriteRecipe(RecipePath(), recipe); err != nil {
+		return fmt.Errorf("recording vm recipe: %w", err)
 	}
 
 	m.logger.Info("vm built", "name", m.config.Name)

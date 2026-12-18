@@ -742,9 +742,11 @@ func TestMachine_Destroy(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
 			fake := newFakeExec(t, tt.responses)
+			t.Setenv("XENA_STATE_DIR", t.TempDir())
 			m := newTestMachine(t, fake, &fakeSecrets{}, &fakeRotator{})
+			require.NoError(t, WriteRecipe(RecipePath(), Recipe{Version: recipeVersion}))
 
-			files := []string{m.DiskPath(), m.SeedPath(), m.knownHosts}
+			files := []string{m.DiskPath(), m.SeedPath(), m.knownHosts, RecipePath()}
 			for _, file := range files {
 				require.NoError(t, os.WriteFile(file, nil, 0o600))
 			}
@@ -1040,6 +1042,7 @@ func TestMachine_Build(t *testing.T) {
 				require.Equal(t, tt.wantCalls, fake.lines())
 				require.Empty(t, store.puts)
 				require.NoFileExists(t, filepath.Join(stateDir, "vm-fresh"))
+				require.NoFileExists(t, RecipePath())
 				return
 			}
 
@@ -1097,6 +1100,12 @@ func TestMachine_Build(t *testing.T) {
 			freshParsed, freshParseErr := time.Parse(time.RFC3339, strings.TrimSpace(string(freshAt)))
 			require.NoError(t, freshParseErr)
 			require.True(t, freshParsed.Equal(now))
+
+			wantRecipe, recipeErr := m.Recipe()
+			require.NoError(t, recipeErr)
+			gotRecipe, recipeErr := ReadRecipe(filepath.Join(stateDir, "vm-recipe.json"))
+			require.NoError(t, recipeErr)
+			require.Equal(t, wantRecipe, gotRecipe)
 
 			require.NoDirExists(t, seedSources)
 			require.NoFileExists(t, m.SeedPath())

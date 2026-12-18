@@ -470,6 +470,20 @@ test_install_warns_when_vault_model_seed_fails() {
 	grep -qF "vault search model missing" "$err" || fail "missing vault model warning"
 }
 
+test_install_checks_vm() {
+	run_install v0.1.0 >/dev/null
+
+	assert_log "xena vm check"
+}
+
+test_install_warns_when_vm_check_fails() {
+	local err="$work/err"
+
+	FAKE_FAIL=xena run_install v0.1.0 >/dev/null 2>"$err" || fail "install failed"
+
+	grep -qF "warning: checking whether the vm is up to date failed" "$err" || fail "missing vm check warning"
+}
+
 test_install_warns_when_vault_model_still_missing() {
 	local err="$work/err"
 
@@ -1563,6 +1577,8 @@ tests=(
 	test_install_seeds_vault_model
 	test_install_keeps_seeded_vault_model
 	test_install_warns_when_vault_model_seed_fails
+	test_install_checks_vm
+	test_install_warns_when_vm_check_fails
 	test_install_warns_when_vault_model_still_missing
 	test_install_defines_network
 	test_install_starts_network_once

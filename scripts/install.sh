@@ -480,6 +480,7 @@ install_tag() {
 	install_build
 
 	echo "installed xena $tag"
+	xena vm check || warn "checking whether the vm is up to date failed"
 }
 
 write_trace_marker() {

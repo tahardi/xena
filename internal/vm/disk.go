@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/tahardi/xena/internal/config"
 )
 
 const (
@@ -84,12 +86,20 @@ func (m *Machine) Snapshot(ctx context.Context, name string) error {
 		return fmt.Errorf("taking snapshot %s: %w", name, err)
 	}
 
+	if err := copyRecipe(RecipePath(), snapshotRecipePath(name)); err != nil {
+		return fmt.Errorf("saving vm recipe for snapshot %s: %w", name, err)
+	}
+
 	return nil
 }
 
 func (m *Machine) Restore(ctx context.Context, name string) error {
 	if err := m.snapshot(ctx, "-a", name); err != nil {
 		return fmt.Errorf("restoring snapshot %s: %w", name, err)
+	}
+
+	if err := copyRecipe(snapshotRecipePath(name), RecipePath()); err != nil {
+		return fmt.Errorf("restoring vm recipe for snapshot %s: %w", name, err)
 	}
 
 	if err := m.rotator.RotateVMTokens(ctx); err != nil {
@@ -134,4 +144,25 @@ func (m *Machine) snapshot(ctx context.Context, flag, name string) error {
 
 func (m *Machine) imageOpts() string {
 	return "driver=qcow2,file.filename=" + strings.ReplaceAll(m.DiskPath(), ",", ",,") + ",encrypt.key-secret=sec0"
+}
+
+func snapshotRecipePath(name string) string {
+	return filepath.Join(config.StateDir(), "vm-recipes", name+".json")
+}
+
+func copyRecipe(from, to string) error {
+	content, err := os.ReadFile(from)
+	if errors.Is(err, fs.ErrNotExist) {
+		return removeIfExists(to)
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if err = os.MkdirAll(filepath.Dir(to), privateDir); err != nil {
+		return err
+	}
+
+	return config.WriteAtomic(to, content, privateFile)
 }

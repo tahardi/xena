@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -48,6 +49,44 @@ func TestRunHealth(t *testing.T) {
 			// then
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, tt.want, out.String())
+		})
+	}
+}
+
+func TestDefaultChecks(t *testing.T) {
+	tests := []struct {
+		name   string
+		config bool
+		want   bool
+	}{
+		{name: "happy path - adds vm-recipe with a vm config", config: true, want: true},
+		{name: "happy path - no vm-recipe without a vm config"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			configDir := t.TempDir()
+			if tt.config {
+				configDir = "../../config"
+			}
+			t.Setenv("XENA_REPO_CONFIG_DIR", configDir)
+
+			// when
+			checks := defaultChecks(slog.New(slog.DiscardHandler))
+
+			// then
+			names := make([]string, 0, len(checks))
+			for _, c := range checks {
+				names = append(names, c.Name)
+			}
+
+			if tt.want {
+				assert.Equal(t, "vm-recipe", names[len(names)-1])
+				return
+			}
+
+			assert.NotContains(t, names, "vm-recipe")
 		})
 	}
 }

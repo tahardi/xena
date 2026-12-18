@@ -21,9 +21,9 @@ const tablePadding = 2
 
 func defaultChecks(logger *slog.Logger) []health.Check {
 	var vmName string
-	vmConfig, err := config.LoadVM(filepath.Join(config.RepoConfigDir(), "vm.yaml"))
-	if err != nil {
-		logger.Warn("loading vm config", "error", err)
+	vmConfig, vmErr := config.LoadVM(filepath.Join(config.RepoConfigDir(), "vm.yaml"))
+	if vmErr != nil {
+		logger.Warn("loading vm config", "error", vmErr)
 	} else {
 		vmName = vmConfig.Name
 	}
@@ -36,7 +36,24 @@ func defaultChecks(logger *slog.Logger) []health.Check {
 		runner = vm
 	}
 
-	return health.Checks(health.ExecCommand, runner, vmName, time.Now)
+	checks := health.Checks(health.ExecCommand, runner, vmName, time.Now)
+	if vmErr == nil {
+		checks = append(checks, vmRecipeCheck(vmConfig, logger))
+	}
+
+	return checks
+}
+
+func vmRecipeCheck(cfg config.VM, logger *slog.Logger) health.Check {
+	return health.Check{Name: "vm-recipe", Run: func(context.Context) (string, error) {
+		m, err := newMachine(cfg, logger)
+		if err != nil {
+			return "unknown", err
+		}
+		defer func() { _ = m.Close() }()
+
+		return m.CheckRecipe()
+	}}
 }
 
 func runHealth(ctx context.Context, out io.Writer, checks []health.Check) error {

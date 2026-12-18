@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -36,7 +37,7 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 	sub := args[0]
 	switch sub {
 	case "build", "start", "stop", "destroy":
-	case "provision":
+	case "provision", "check":
 		if len(args) != 1 {
 			return fmt.Errorf("checking arguments: %w: %s", errUnexpectedArgument, args[1])
 		}
@@ -75,6 +76,9 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 		err = m.Snapshot(ctx, args[1])
 	case "restore":
 		err = m.Restore(ctx, args[1])
+	case "check":
+		detail, checkErr := m.CheckRecipe()
+		err = printVMRecipe(os.Stdout, detail, checkErr)
 	}
 	if err != nil {
 		return err
@@ -82,6 +86,15 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 
 	logger.Info("vm command finished", "command", sub)
 	return nil
+}
+
+func printVMRecipe(out io.Writer, detail string, err error) error {
+	if err != nil && !errors.Is(err, vm.ErrStale) {
+		return err
+	}
+
+	_, err = fmt.Fprintf(out, "vm recipe: %s\n", detail)
+	return err
 }
 
 func newMachine(cfg config.VM, logger *slog.Logger) (*vm.Machine, error) {
