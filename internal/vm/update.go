@@ -194,13 +194,7 @@ func validateSoftware(cfg config.VM) error {
 		}
 	}
 
-	for _, repo := range cfg.Repos {
-		if !repoPattern.MatchString(repo) {
-			return fmt.Errorf("checking repo %q: %w", repo, ErrInvalidRepo)
-		}
-	}
-
-	return nil
+	return validateRepos(cfg.Repos)
 }
 
 func updateEnv(cfg config.VM) []string {

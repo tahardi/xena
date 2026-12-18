@@ -559,6 +559,17 @@ func TestMachine_Update(t *testing.T) {
 			wantErrPrefix: "updating vm: cloning tahardi/maple: running /usr/bin/test in vm: ",
 		},
 		{
+			name:      "error - invalid claude code version",
+			state:     StateRunning,
+			configure: func(c *config.VM) { c.ClaudeCodeVersion = "latest --foo" },
+			stamp: func(r Recipe) *Recipe {
+				r.Parts["claude"] = "old"
+				return &r
+			},
+			wantErr:       ErrInvalidSeedData,
+			wantErrPrefix: "updating vm: checking claude code version: ",
+		},
+		{
 			name:      "error - invalid dotclaude ref",
 			state:     StateRunning,
 			configure: func(c *config.VM) { c.DotclaudeRef = "--orphan=x" },

@@ -127,10 +127,8 @@ func NewProvisioner(
 }
 
 func (p *Provisioner) Provision(ctx context.Context) error {
-	for _, repo := range p.config.Repos {
-		if !repoPattern.MatchString(repo) {
-			return fmt.Errorf("checking repo %q: %w", repo, ErrInvalidRepo)
-		}
+	if err := validateRepos(p.config.Repos); err != nil {
+		return err
 	}
 
 	p.closeMaster(ctx)
@@ -261,6 +259,16 @@ func (p *Provisioner) cloneRepos(ctx context.Context) error {
 
 		if _, err := p.remote(ctx, "test -d "+dest+" || git clone https://github.com/"+repo+" "+dest); err != nil {
 			return fmt.Errorf("cloning %s: %w", repo, err)
+		}
+	}
+
+	return nil
+}
+
+func validateRepos(repos []string) error {
+	for _, repo := range repos {
+		if !repoPattern.MatchString(repo) {
+			return fmt.Errorf("checking repo %q: %w", repo, ErrInvalidRepo)
 		}
 	}
 
