@@ -1213,3 +1213,54 @@ func TestMachine_fetchBaseImage(t *testing.T) {
 		})
 	}
 }
+
+func TestMachine_CloudInitLog(t *testing.T) {
+	tests := []struct {
+		name          string
+		responses     []response
+		wantCalls     []string
+		want          []string
+		wantErr       error
+		wantErrPrefix string
+	}{
+		{
+			name: "happy path - returns the last lines",
+			responses: []response{
+				{Match: agentCall(outputOpen), Out: `{"return":1003}`},
+				{Match: agentCall(outputSeek), Out: `{"return":{"position":0,"eof":false}}`},
+				{Match: agentCall(outputRead), Out: agentRead("a\nb\n")},
+				{Match: agentCall(outputClose), Out: `{"return":{}}`},
+			},
+			wantCalls: []string{
+				agentCall(outputOpen),
+				agentCall(outputSeek),
+				agentCall(outputRead),
+				agentCall(outputClose),
+			},
+			want: []string{"a", "b"},
+		},
+		{
+			name:          "error - agent cannot open the log",
+			responses:     []response{{Match: agentCall(outputOpen), Err: errFake}},
+			wantCalls:     []string{agentCall(outputOpen)},
+			wantErr:       errFake,
+			wantErrPrefix: "reading first-boot log: ",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			fake := newFakeExec(t, tt.responses)
+			m := newTestMachine(t, fake, &fakeSecrets{}, &fakeRotator{})
+
+			// when
+			got, err := m.CloudInitLog(context.Background())
+
+			// then
+			requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
+			require.Equal(t, tt.want, got)
+			require.Equal(t, tt.wantCalls, fake.lines())
+		})
+	}
+}
