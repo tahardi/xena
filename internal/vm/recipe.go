@@ -22,7 +22,7 @@ const (
 	recipeFile     = "vm-recipe.json"
 	prepareTmpl    = cloudInitDir + "/prepare-user-data.tmpl"
 	prepareScript  = filesDir + "/prepare.sh"
-	notRecorded    = "not recorded, rebuild with make vm to record it"
+	notRecorded    = "not recorded, rebuild with make vm-rebuild to record it"
 	recipeUpToDate = "up to date"
 	recipeUnknown  = "unknown"
 
