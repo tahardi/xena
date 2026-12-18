@@ -9,15 +9,18 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 const (
-	guestReadSize     = 4096
-	guestTailSize     = 8192
-	guestWriteSize    = 1 << 20
-	guestExecAttempts = 360
-	tailLines         = 40
-	followSize        = 65536
+	guestReadSize        = 4096
+	guestTailSize        = 8192
+	guestWriteSize       = 48 << 10
+	guestExecAttempts    = 360
+	guestExecQuickChecks = 10
+	guestExecQuickEvery  = 100 * time.Millisecond
+	tailLines            = 40
+	followSize           = 65536
 )
 
 var (
@@ -159,19 +162,7 @@ func (m *Machine) guestExec(ctx context.Context, env []string, path string, args
 		return fmt.Errorf("running %s in vm: %w", path, err)
 	}
 
-	var status execState
-	err = m.poll(ctx, path+" in vm", guestExecAttempts, func() error {
-		status = execState{}
-		if err := m.agent(ctx, "guest-exec-status", started, &status); err != nil {
-			return err
-		}
-
-		if !status.Exited {
-			return errGuestExecRunning
-		}
-
-		return nil
-	}, nil)
+	status, err := m.waitExec(ctx, path, started)
 	if err != nil {
 		return fmt.Errorf("running %s in vm: %w", path, err)
 	}
@@ -198,6 +189,38 @@ func decodeOutput(status execState) []byte {
 	}
 
 	return nil
+}
+
+func (m *Machine) waitExec(ctx context.Context, path string, started execPID) (execState, error) {
+	var status execState
+	check := func() error {
+		status = execState{}
+		if err := m.agent(ctx, "guest-exec-status", started, &status); err != nil {
+			return err
+		}
+
+		if !status.Exited {
+			return errGuestExecRunning
+		}
+
+		return nil
+	}
+
+	for range guestExecQuickChecks {
+		if check() == nil {
+			return status, nil
+		}
+
+		select {
+		case <-ctx.Done():
+			return status, ctx.Err()
+		case <-time.After(min(m.pollEvery, guestExecQuickEvery)):
+		}
+	}
+
+	err := m.poll(ctx, path+" in vm", guestExecAttempts, check, nil)
+
+	return status, err
 }
 
 func (m *Machine) checkGuestAgent(ctx context.Context) error {

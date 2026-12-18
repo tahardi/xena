@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -103,7 +104,7 @@ func writtenChunks(t *testing.T, fake *fakeExec) [][]byte {
 }
 
 func TestMachine_writeGuestFile(t *testing.T) {
-	big := strings.Repeat("a", guestWriteSize) + "b"
+	big := strings.Repeat("a", 48<<10) + "b"
 
 	tests := []struct {
 		name          string
@@ -133,11 +134,11 @@ func TestMachine_writeGuestFile(t *testing.T) {
 			content: big,
 			responses: []response{
 				{Match: agentCall(writeOpen), Out: `{"return":7}`},
-				{Match: agentCall(writeCall), Out: `{"return":{"count":1048576,"eof":false}}`},
+				{Match: agentCall(writeCall), Out: `{"return":{"count":49152,"eof":false}}`},
 				{Match: agentCall(writeCall), Out: `{"return":{"count":1,"eof":false}}`},
 				{Match: agentCall(writeClose), Out: `{"return":{}}`},
 			},
-			wantChunks: []string{big[:guestWriteSize], "b"},
+			wantChunks: []string{big[:48<<10], "b"},
 		},
 		{
 			name:    "happy path - empty content",
@@ -307,11 +308,32 @@ func TestMachine_guestExec(t *testing.T) {
 		})
 	}
 
+	t.Run("happy path - checks again within a second when the build poll is slow", func(t *testing.T) {
+		// given
+		fake := newFakeExec(t, []response{
+			{Match: agentCall(execCall), Out: execStarted},
+			{Match: agentCall(execStatus), Out: execRunning},
+			{Match: agentCall(execStatus), Out: execExitsZero},
+		})
+		m := newTestMachine(t, fake, &fakeSecrets{}, &fakeRotator{})
+		m.pollEvery = time.Hour
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		// when
+		err := m.guestExec(ctx, nil, "/usr/bin/true")
+
+		// then
+		require.NoError(t, err)
+	})
+
 	t.Run("error - never exits", func(t *testing.T) {
 		// given
-		responses := make([]response, 0, guestExecAttempts+1)
+		checks := guestExecQuickChecks + guestExecAttempts
+		responses := make([]response, 0, checks+1)
 		responses = append(responses, response{Match: agentCall(execCall), Out: execStarted})
-		for range guestExecAttempts {
+		for range checks {
 			responses = append(responses, response{Match: agentCall(execStatus), Out: execRunning})
 		}
 		fake := newFakeExec(t, responses)
@@ -322,7 +344,7 @@ func TestMachine_guestExec(t *testing.T) {
 
 		// then
 		require.ErrorIs(t, err, ErrTimeout)
-		require.Len(t, fake.lines(), guestExecAttempts+1)
+		require.Len(t, fake.lines(), checks+1)
 	})
 }
 
