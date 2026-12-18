@@ -762,6 +762,20 @@ func recordBuildTime(now time.Time) error {
 	return config.WriteAtomic(filepath.Join(dir, "vm-built-at"), []byte(now.Format(time.RFC3339)+"\n"), privateFile)
 }
 
+func readBuildTime() (time.Time, error) {
+	content, err := os.ReadFile(filepath.Join(config.StateDir(), "vm-built-at"))
+	if err != nil {
+		return time.Time{}, fmt.Errorf("reading build time: %w", err)
+	}
+
+	builtAt, err := time.Parse(time.RFC3339, strings.TrimSpace(string(content)))
+	if err != nil {
+		return time.Time{}, fmt.Errorf("reading build time: %w", err)
+	}
+
+	return builtAt, nil
+}
+
 func readPublicKey(path string) (string, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {

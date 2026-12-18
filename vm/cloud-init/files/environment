@@ -1,3 +1,4 @@
+PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin"
 HTTP_PROXY=http://{{.BridgeAddress}}:{{.ProxyPort}}
 HTTPS_PROXY=http://{{.BridgeAddress}}:{{.ProxyPort}}
 http_proxy=http://{{.BridgeAddress}}:{{.ProxyPort}}

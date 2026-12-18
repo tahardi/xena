@@ -58,6 +58,7 @@ func TestLoadIsOnlyYAMLReader(t *testing.T) {
 
 func yamlReaders(root fs.FS) ([]string, error) {
 	skipDirs := map[string]bool{"internal/config": true, "modfiles": true, ".git": true}
+	seedYAMLReaders := map[string]bool{"internal/vm/writefiles.go": true}
 
 	var offenders []string
 	err := fs.WalkDir(root, ".", func(path string, d fs.DirEntry, err error) error {
@@ -69,7 +70,7 @@ func yamlReaders(root fs.FS) ([]string, error) {
 			return fs.SkipDir
 		}
 
-		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if d.IsDir() || seedYAMLReaders[path] || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
 

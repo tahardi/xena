@@ -51,16 +51,19 @@ func Describe(changes []Change) string {
 
 	var updates, rebuilds []string
 	for _, c := range changes {
-		if c.Rebuild {
+		switch {
+		case c.Rebuild:
 			rebuilds = append(rebuilds, c.Part)
-		} else {
+		case filePassPart(c.Part):
 			updates = append(updates, c.Part)
+		default:
+			rebuilds = append(rebuilds, c.Part+" (no in-place update yet)")
 		}
 	}
 
 	var out []string
 	if len(updates) > 0 {
-		out = append(out, "update in place: "+strings.Join(updates, ", "))
+		out = append(out, "update in place with make vm-update: "+strings.Join(updates, ", "))
 	}
 
 	if len(rebuilds) > 0 {

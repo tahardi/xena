@@ -85,8 +85,8 @@ func TestDescribe(t *testing.T) {
 		{name: "happy path - nil", want: "up to date"},
 		{
 			name:    "happy path - updates only",
-			changes: []vm.Change{{Part: "claude"}, {Part: "vm/agent/xena-agent"}},
-			want:    "update in place: claude, vm/agent/xena-agent",
+			changes: []vm.Change{{Part: "keys"}, {Part: "vm/agent/xena-agent"}},
+			want:    "update in place with make vm-update: keys, vm/agent/xena-agent",
 		},
 		{
 			name:    "happy path - rebuilds only",
@@ -95,8 +95,13 @@ func TestDescribe(t *testing.T) {
 		},
 		{
 			name:    "happy path - both",
-			changes: []vm.Change{{Part: "claude"}, {Part: "image", Rebuild: true}},
-			want:    "update in place: claude; rebuild: image",
+			changes: []vm.Change{{Part: "keys"}, {Part: "image", Rebuild: true}},
+			want:    "update in place with make vm-update: keys; rebuild: image",
+		},
+		{
+			name:    "happy path - no in-place update yet",
+			changes: []vm.Change{{Part: "claude"}, {Part: "keys"}},
+			want:    "update in place with make vm-update: keys; rebuild: claude (no in-place update yet)",
 		},
 	}
 

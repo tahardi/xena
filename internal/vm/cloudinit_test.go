@@ -465,7 +465,8 @@ func TestRenderSeed(t *testing.T) {
 
 		// then
 		require.True(t, ok)
-		require.True(t, file.Append)
+		require.False(t, file.Append)
+		require.True(t, strings.HasPrefix(file.decoded, "PATH=\""), file.decoded)
 		for _, want := range []string{
 			"HTTP_PROXY=" + proxyURL,
 			"HTTPS_PROXY=" + proxyURL,
