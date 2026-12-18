@@ -141,6 +141,7 @@ build() {
 		mkdir -p vm/agent
 		CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
 			-trimpath \
+			-buildvcs=false \
 			-o vm/agent/xena-agent \
 			./cmd/xena-agent
 		CGO_ENABLED=0 go build \

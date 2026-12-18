@@ -853,10 +853,10 @@ test_install_builds_agent_first() {
 
 	run_install v0.7.1 >/dev/null
 
-	agent_line=$(grep -n '^go-target GOOS=linux GOARCH=amd64 build .*-o vm/agent/xena-agent' "$FAKE_LOG" | cut -d: -f1)
+	agent_line=$(grep -n '^go-target GOOS=linux GOARCH=amd64 build .*-buildvcs=false .*-o vm/agent/xena-agent' "$FAKE_LOG" | cut -d: -f1)
 	xena_line=$(grep -n '^go-target .*\./cmd/\.\.\.' "$FAKE_LOG" | cut -d: -f1)
 	if [[ -z "$agent_line" || -z "$xena_line" || "$agent_line" -ge "$xena_line" ]]; then
-		fail "agent not built for linux before the xena binaries"
+		fail "agent not built for linux with -buildvcs=false before the xena binaries"
 	fi
 }
 

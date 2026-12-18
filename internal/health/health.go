@@ -47,17 +47,14 @@ func ExecCommand(ctx context.Context, name string, args ...string) ([]byte, erro
 func Checks(run Command, vm vmexec.Runner, vmName string, now func() time.Time) []Check {
 	return []Check{
 		serviceCheck("xena-proxy", run, "xena-proxy.service"),
-		serviceCheck("xena-watch", run, "xena-watch.service"),
 		serviceCheck("nftables", run, "xena-nftables.service"),
 		{Name: "network", Run: func(ctx context.Context) (string, error) { return checkNetwork(ctx, run) }},
 		serviceCheck("xena-prompt", run, "--user", "xena-prompt.service"),
 		serviceCheck("xena-tokend", run, "--user", "xena-tokend.service"),
 		serviceCheck("xena-vault", run, "--user", "xena-vault.service"),
 		{Name: "vault-model", Run: func(context.Context) (string, error) { return checkVaultModel() }},
-		timerCheck("xena-guard", run),
 		timerCheck("xena-audit", run),
 		timerCheck("xena-memory-sync", run),
-		timerCheck("xena-report", run),
 		timerCheck("xena-backup", run),
 		{Name: "backup", Run: func(ctx context.Context) (string, error) { return checkBackup(ctx, run, now()) }},
 		{Name: "tokens", Run: func(context.Context) (string, error) { return checkTokens(now()) }},
