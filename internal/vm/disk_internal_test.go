@@ -4,12 +4,18 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
-var errFake = errors.New("exit status 1")
+var (
+	errFake = errors.New("exit status 1")
+
+	currentRecipe = Recipe{Version: recipeVersion, Parts: map[string]string{"image": "now"}}
+	savedRecipe   = Recipe{Version: recipeVersion, Parts: map[string]string{"image": "then"}}
+)
 
 func objectArg() string {
 	return "--object secret,id=sec0,file=/dev/stdin"
@@ -120,6 +126,7 @@ func TestMachine_Snapshot(t *testing.T) {
 		name          string
 		snapshot      string
 		state         string
+		noRecipe      bool
 		getErr        error
 		wantCalls     func(disk string) []string
 		wantGets      []string
@@ -130,6 +137,16 @@ func TestMachine_Snapshot(t *testing.T) {
 			name:     "happy path - take snapshot",
 			snapshot: "before-upgrade",
 			state:    "shut off",
+			wantCalls: func(disk string) []string {
+				return []string{stateCall, snapshotCall("-c", "before-upgrade", disk)}
+			},
+			wantGets: []string{"vm-disk-key"},
+		},
+		{
+			name:     "happy path - no recipe recorded",
+			snapshot: "before-upgrade",
+			state:    "shut off",
+			noRecipe: true,
 			wantCalls: func(disk string) []string {
 				return []string{stateCall, snapshotCall("-c", "before-upgrade", disk)}
 			},
@@ -196,11 +213,30 @@ func TestMachine_Snapshot(t *testing.T) {
 			store := &fakeSecrets{key: testKey, getErr: tt.getErr}
 			m := newTestMachine(t, fake, store, &fakeRotator{})
 
+			stateDir := t.TempDir()
+			t.Setenv("XENA_STATE_DIR", stateDir)
+			stamp := Recipe{Version: recipeVersion, Parts: map[string]string{"image": "aa"}}
+			saved := filepath.Join(stateDir, "vm-recipes", tt.snapshot+".json")
+			if tt.noRecipe {
+				require.NoError(t, WriteRecipe(saved, stamp))
+			} else {
+				require.NoError(t, WriteRecipe(RecipePath(), stamp))
+			}
+
 			// when
 			err := m.Snapshot(context.Background(), tt.snapshot)
 
 			// then
 			requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
+
+			if tt.noRecipe || tt.wantErr != nil || tt.wantErrPrefix != "" {
+				require.NoFileExists(t, saved)
+				return
+			}
+
+			got, readErr := ReadRecipe(saved)
+			require.NoError(t, readErr)
+			require.Equal(t, stamp, got)
 			require.Equal(t, tt.wantCalls(m.DiskPath()), fake.lines())
 			require.Equal(t, tt.wantGets, store.gets)
 			fake.requireKeyNotInArgs(t)
@@ -215,25 +251,35 @@ func TestMachine_Snapshot(t *testing.T) {
 func TestMachine_Restore(t *testing.T) {
 	tests := []struct {
 		name          string
+		noSaved       bool
 		qemuErr       error
 		rotateErr     error
 		wantRotations int
+		wantStamp     *Recipe
 		wantErrPrefix string
 	}{
 		{
 			name:          "happy path - revert and rotate",
+			wantRotations: 1,
+			wantStamp:     &savedRecipe,
+		},
+		{
+			name:          "happy path - snapshot without recipe removes the stamp",
+			noSaved:       true,
 			wantRotations: 1,
 		},
 		{
 			name:          "error - rotator fails",
 			rotateErr:     errFake,
 			wantRotations: 1,
+			wantStamp:     &savedRecipe,
 			wantErrPrefix: "rotating vm tokens: ",
 		},
 		{
 			name:          "error - qemu-img fails",
 			qemuErr:       errFake,
 			wantRotations: 0,
+			wantStamp:     &currentRecipe,
 			wantErrPrefix: "restoring snapshot before-upgrade: ",
 		},
 	}
@@ -249,11 +295,27 @@ func TestMachine_Restore(t *testing.T) {
 			rotator := &fakeRotator{err: tt.rotateErr}
 			m := newTestMachine(t, fake, store, rotator)
 
+			stateDir := t.TempDir()
+			t.Setenv("XENA_STATE_DIR", stateDir)
+			require.NoError(t, WriteRecipe(RecipePath(), currentRecipe))
+			if !tt.noSaved {
+				saved := filepath.Join(stateDir, "vm-recipes", "before-upgrade.json")
+				require.NoError(t, WriteRecipe(saved, savedRecipe))
+			}
+
 			// when
 			err := m.Restore(context.Background(), "before-upgrade")
 
 			// then
 			requireErr(t, err, nil, tt.wantErrPrefix)
+
+			if tt.wantStamp == nil {
+				require.NoFileExists(t, RecipePath())
+			} else {
+				got, readErr := ReadRecipe(RecipePath())
+				require.NoError(t, readErr)
+				require.Equal(t, *tt.wantStamp, got)
+			}
 			require.Equal(
 				t,
 				[]string{stateCall, snapshotCall("-a", "before-upgrade", m.DiskPath())},

@@ -25,8 +25,7 @@ func (m *Machine) prepareImage(ctx context.Context, base string, now time.Time) 
 		return "", fmt.Errorf("preparing image: %w", err)
 	}
 
-	sum := sha256.Sum256([]byte(m.config.Image.SHA256 + string(seed.UserData)))
-	name := "prepared-" + hex.EncodeToString(sum[:])[:imagePrefix] + ".qcow2"
+	name := "prepared-" + preparedKey(m.config.Image.SHA256, seed.UserData)[:imagePrefix] + ".qcow2"
 	prepared := filepath.Join(filepath.Dir(base), name)
 
 	if info, statErr := os.Stat(prepared); statErr == nil && now.Sub(info.ModTime()) < preparedMaxAge {
@@ -41,6 +40,11 @@ func (m *Machine) prepareImage(ctx context.Context, base string, now time.Time) 
 	}
 
 	return prepared, nil
+}
+
+func preparedKey(imageSHA string, userData []byte) string {
+	sum := sha256.Sum256([]byte(imageSHA + string(userData)))
+	return hex.EncodeToString(sum[:])
 }
 
 func (m *Machine) prepareSeedPath() string {

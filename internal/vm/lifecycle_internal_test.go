@@ -742,9 +742,14 @@ func TestMachine_Destroy(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
 			fake := newFakeExec(t, tt.responses)
+			t.Setenv("XENA_STATE_DIR", t.TempDir())
 			m := newTestMachine(t, fake, &fakeSecrets{}, &fakeRotator{})
+			saved := filepath.Join(config.StateDir(), "vm-recipes", "before-upgrade.json")
+			for _, path := range []string{RecipePath(), saved} {
+				require.NoError(t, WriteRecipe(path, Recipe{Version: recipeVersion}))
+			}
 
-			files := []string{m.DiskPath(), m.SeedPath(), m.knownHosts}
+			files := []string{m.DiskPath(), m.SeedPath(), m.knownHosts, RecipePath(), saved}
 			for _, file := range files {
 				require.NoError(t, os.WriteFile(file, nil, 0o600))
 			}
@@ -905,6 +910,7 @@ func TestMachine_Build(t *testing.T) {
 		diskExists    bool
 		diskHidden    bool
 		noDir         bool
+		noKey         bool
 		fresh         bool
 		wantCalls     []string
 		wantErr       error
@@ -934,6 +940,12 @@ func TestMachine_Build(t *testing.T) {
 			name:          "error - vm dir missing",
 			noDir:         true,
 			wantErrPrefix: "checking vm dir: ",
+		},
+		{
+			name:          "error - key missing",
+			noKey:         true,
+			wantCalls:     []string{stateCall},
+			wantErrPrefix: "building vm: reading ssh key: ",
 		},
 	}
 
@@ -1019,6 +1031,10 @@ func TestMachine_Build(t *testing.T) {
 				m.dir = filepath.Join(t.TempDir(), "missing")
 			}
 
+			if tt.noKey {
+				require.NoError(t, os.Remove(keyFiles["carry"]))
+			}
+
 			if tt.diskHidden {
 				require.NoError(t, os.Chmod(m.dir, 0o600))
 				t.Cleanup(func() { _ = os.Chmod(m.dir, 0o700) })
@@ -1040,6 +1056,7 @@ func TestMachine_Build(t *testing.T) {
 				require.Equal(t, tt.wantCalls, fake.lines())
 				require.Empty(t, store.puts)
 				require.NoFileExists(t, filepath.Join(stateDir, "vm-fresh"))
+				require.NoFileExists(t, RecipePath())
 				return
 			}
 
@@ -1097,6 +1114,12 @@ func TestMachine_Build(t *testing.T) {
 			freshParsed, freshParseErr := time.Parse(time.RFC3339, strings.TrimSpace(string(freshAt)))
 			require.NoError(t, freshParseErr)
 			require.True(t, freshParsed.Equal(now))
+
+			wantRecipe, recipeErr := m.Recipe()
+			require.NoError(t, recipeErr)
+			gotRecipe, recipeErr := ReadRecipe(filepath.Join(stateDir, "vm-recipe.json"))
+			require.NoError(t, recipeErr)
+			require.Equal(t, wantRecipe, gotRecipe)
 
 			require.NoDirExists(t, seedSources)
 			require.NoFileExists(t, m.SeedPath())

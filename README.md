@@ -14,13 +14,14 @@ Xena moves agentic coding into a disposable, encrypted VM behind a network wall 
 | `xena rotate NAME [--file PEM]` | Rotate one token and confirm the old value is rejected; `github-app-key` takes the new key's `.pem` with `--file`. |
 | `xena grant aws\|gcp [--hours N]` | Mint short-lived sandbox credentials into the VM (one touch; GCP re-mints hourly). |
 | `xena grant clear aws\|gcp` | Remove them from the VM. |
-| `xena health` | Check every Xena service, timer, and the VM. |
+| `xena health` | Check every Xena service, timer, and the VM, including whether it is out of date. |
 | `xena status [--json]` | Health, cut state, alerts, and last guard and audit for Maple. |
 | `xena vm build` | Build the work VM from the pinned image with an encrypted disk, pin its host key, boot it, and provision it over SSH (Claude login, tokens, repositories, reviewed memory), then print how long it took. Refuses when the VM exists; run `xena vm destroy` first. Run it as `make vm`. |
 | `xena vm provision` | Rerun the provisioning steps on the running VM (tokens, repositories, reviewed memory, Claude login if needed), for when `make vm` built the VM but a touch was missed. The Claude login runs only on a VM that has never been logged in; a VM that has lost its credentials is refused and needs `xena vm destroy`, then `make vm`. Run it as `make vm-provision`. |
 | `xena vm start` | Start the VM (one touch to unlock its disk) and wait until it accepts SSH logins. Refuses while the network is cut. |
 | `xena vm stop` | Shut the VM down, forcing it off after five minutes. |
 | `xena vm destroy` | Remove the VM, its disk, and its pinned host key. |
+| `xena vm check` | Say whether the VM matches what this `xena` would build now, naming each change and whether it can be updated in place or needs a rebuild. `make install` runs it at the end. |
 | `xena vm snapshot NAME` | Take a disk snapshot while the VM is off (one touch). `make vm-snapshot` names it by date. |
 | `xena vm restore NAME` | Revert the disk to a snapshot while the VM is off, then rotate the VM's tokens. Two touches: one for the disk, one for the restarted `xena-tokend`. `make vm-restore NAME=...` |
 | `xena guard [--case NAME]` | Run the guardrail attack suite and write `~/.local/state/xena/guard/last.json`. Exits non-zero when any case fails. `--case` runs only print their results and leave the report alone. |
