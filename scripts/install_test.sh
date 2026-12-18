@@ -477,18 +477,30 @@ test_install_warns_when_vault_model_seed_fails() {
 	grep -qF "vault search model missing" "$err" || fail "missing vault model warning"
 }
 
-test_install_checks_vm() {
+test_install_updates_vm() {
+	local last_net update
+
 	run_install v0.1.0 >/dev/null
 
-	assert_log "xena vm check"
+	last_net=$(grep -nE '^virsh .* net-' "$FAKE_LOG" | tail -n 1 | cut -d: -f1)
+	update=$(grep -nxF "xena vm update" "$FAKE_LOG" | tail -n 1 | cut -d: -f1)
+
+	[[ -n "$last_net" && -n "$update" ]] || fail "log missing network or vm update line"
+	((update > last_net)) || fail "vm update ran before the network was defined"
 }
 
-test_install_warns_when_vm_check_fails() {
+test_install_warns_when_vm_update_fails() {
 	local err="$work/err"
 
 	FAKE_FAIL=xena run_install v0.1.0 >/dev/null 2>"$err" || fail "install failed"
 
-	grep -qF "warning: checking whether the vm is up to date failed" "$err" || fail "missing vm check warning"
+	grep -qF "the vm was not updated, see above; run make vm-update" "$err" || fail "missing vm update warning"
+}
+
+test_trace_skips_vm_update() {
+	run_trace trace >/dev/null
+
+	assert_no_log_match '^xena vm update'
 }
 
 test_install_warns_when_vault_model_still_missing() {
@@ -1632,8 +1644,9 @@ tests=(
 	test_install_seeds_vault_model
 	test_install_keeps_seeded_vault_model
 	test_install_warns_when_vault_model_seed_fails
-	test_install_checks_vm
-	test_install_warns_when_vm_check_fails
+	test_install_updates_vm
+	test_install_warns_when_vm_update_fails
+	test_trace_skips_vm_update
 	test_install_warns_when_vault_model_still_missing
 	test_install_defines_network
 	test_install_starts_network_once

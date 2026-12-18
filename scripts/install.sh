@@ -502,7 +502,11 @@ install_tag() {
 	install_build
 
 	echo "installed xena $tag"
-	xena vm check || warn "checking whether the vm is up to date failed"
+	update_vm
+}
+
+update_vm() {
+	xena vm update || warn "the vm was not updated, see above; run make vm-update"
 }
 
 write_trace_marker() {

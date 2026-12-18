@@ -127,10 +127,8 @@ func NewProvisioner(
 }
 
 func (p *Provisioner) Provision(ctx context.Context) error {
-	for _, repo := range p.config.Repos {
-		if !repoPattern.MatchString(repo) {
-			return fmt.Errorf("checking repo %q: %w", repo, ErrInvalidRepo)
-		}
+	if err := validateRepos(p.config.Repos); err != nil {
+		return err
 	}
 
 	p.closeMaster(ctx)
@@ -255,7 +253,7 @@ func (p *Provisioner) pushJiraToken(ctx context.Context) error {
 
 func (p *Provisioner) cloneRepos(ctx context.Context) error {
 	for _, repo := range p.config.Repos {
-		dest := vmHome + "/Documents/code/" + strings.TrimPrefix(repo, "tahardi/")
+		dest := repoDest(repo)
 
 		p.logger.Info("cloning repo", "repo", repo)
 
@@ -265,6 +263,20 @@ func (p *Provisioner) cloneRepos(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+func validateRepos(repos []string) error {
+	for _, repo := range repos {
+		if !repoPattern.MatchString(repo) {
+			return fmt.Errorf("checking repo %q: %w", repo, ErrInvalidRepo)
+		}
+	}
+
+	return nil
+}
+
+func repoDest(repo string) string {
+	return vmHome + "/Documents/code/" + strings.TrimPrefix(repo, "tahardi/")
 }
 
 func (p *Provisioner) restoreMemory(ctx context.Context) error {
