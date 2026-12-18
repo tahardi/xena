@@ -170,3 +170,17 @@ func copyRecipe(from, to string) error {
 
 	return config.WriteAtomic(to, content, privateFile)
 }
+
+func (m *Machine) copyPlainImage(ctx context.Context, src, dst, size string) error {
+	if _, err := m.run(ctx, nil, "qemu-img", "convert", "-f", "qcow2", "-O", "qcow2", src, dst); err != nil {
+		return err
+	}
+
+	if err := os.Chmod(dst, privateFile); err != nil {
+		return err
+	}
+
+	_, err := m.run(ctx, nil, "qemu-img", "resize", "-f", "qcow2", dst, size)
+
+	return err
+}

@@ -80,28 +80,20 @@ func (m *Machine) makePreparedImage(ctx context.Context, base, prepared string, 
 }
 
 func (m *Machine) bootPreparedImage(ctx context.Context, base, tmp string, seed Seed) error {
-	_, err := m.run(ctx, nil, "qemu-img", "convert", "-f", "qcow2", "-O", "qcow2", base, tmp)
-	if err != nil {
+	if err := m.copyPlainImage(ctx, base, tmp, preparedSize); err != nil {
 		return err
 	}
 
-	if err = os.Chmod(tmp, privateFile); err != nil {
-		return err
-	}
-
-	if _, err = m.run(ctx, nil, "qemu-img", "resize", "-f", "qcow2", tmp, preparedSize); err != nil {
-		return err
-	}
-
-	if err = m.writeSeedISO(ctx, seed, m.prepareSeedPath()); err != nil {
+	if err := m.writeSeedISO(ctx, seed, m.prepareSeedPath()); err != nil {
 		return fmt.Errorf("making prepare seed iso: %w", err)
 	}
 
-	if err = m.defineDomain(ctx, tmp, m.prepareSeedPath(), false); err != nil {
+	if err := m.defineDomain(ctx, tmp, m.prepareSeedPath(), false); err != nil {
 		return err
 	}
 
-	if err = checkStartable(); err != nil {
+	err := checkStartable()
+	if err != nil {
 		return err
 	}
 

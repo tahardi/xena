@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/tahardi/xena/internal/config"
@@ -22,6 +23,7 @@ import (
 const (
 	vmPollEvery  = 5 * time.Second
 	snapshotArgs = 2
+	scratchArgs  = 2
 )
 
 var (
@@ -51,17 +53,30 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 		if len(args) != snapshotArgs {
 			return fmt.Errorf("checking arguments: %w", errMissingSnapshotName)
 		}
+	case "scratch":
+		if len(args) != scratchArgs || (args[1] != "build" && args[1] != "destroy") {
+			return fmt.Errorf("%w: vm %s", errUnknownCommand, strings.Join(args, " "))
+		}
 	default:
 		return fmt.Errorf("%w: vm %s", errUnknownCommand, sub)
 	}
 
-	if err := consent(os.Stderr, vmIn, sub); err != nil {
+	consentKey := sub
+	if sub == "scratch" {
+		consentKey = sub + " " + args[1]
+	}
+
+	if err := consent(os.Stderr, vmIn, consentKey); err != nil {
 		return err
 	}
 
 	cfg, err := config.LoadVM(filepath.Join(config.RepoConfigDir(), "vm.yaml"))
 	if err != nil {
 		return err
+	}
+
+	if sub == "scratch" {
+		return runScratch(ctx, cfg, args[1], logger)
 	}
 
 	m, err := newMachine(cfg, logger)
@@ -194,6 +209,7 @@ func provisionVM(ctx context.Context, m *vm.Machine, cfg config.VM, logger *slog
 	sshConfig := vmSSHConfigPath()
 	err = vm.WriteSSHConfig(
 		sshConfig,
+		vm.SSHHost,
 		cfg.Network.VMAddress,
 		filepath.Join(home, ".ssh", "id_ed25519_sk"),
 		filepath.Join(config.ConfigDir(), "known_hosts"),

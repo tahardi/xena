@@ -23,6 +23,8 @@ Xena moves agentic coding into a disposable, encrypted VM behind a network wall 
 | `xena vm start` | Start the VM (one touch to unlock its disk) and wait until it accepts SSH logins. Refuses while the network is cut. |
 | `xena vm stop` | Shut the VM down, forcing it off after five minutes. |
 | `xena vm destroy` | Remove the VM, its disk with all its snapshots, and its pinned host key. |
+| `xena vm scratch build` | Build a small throwaway VM next to the work VM, only for testing first-boot changes. It is unencrypted and unprovisioned (no tokens, no Claude login), uses the scratch name, address and size from `config/vm.yaml`, and replaces any earlier scratch VM without asking. Building needs no YubiKey touch; logging in with `ssh -F ~/.config/xena/scratch_ssh_config xena-scratch` needs one. When first boot fails it prints the end of the first-boot log and leaves the VM running so you can log in and look. Run it as `make vm-scratch`. |
+| `xena vm scratch destroy` | Remove the scratch VM, its disk, and its pinned host key. The work VM is untouched. Run it as `make vm-scratch-destroy`. |
 | `xena vm check` | Say whether the VM matches what this `xena` would build now, naming each change and whether it can be updated in place or needs a rebuild. |
 | `xena vm snapshot NAME` | Take a disk snapshot while the VM is off (one touch). `make vm-snapshot` names it by date. |
 | `xena vm restore NAME` | Revert the disk to a snapshot while the VM is off, then rotate the VM's tokens. Two touches: one for the disk, one for the restarted `xena-tokend`. `make vm-restore NAME=...` |

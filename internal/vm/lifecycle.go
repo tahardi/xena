@@ -259,30 +259,15 @@ func (m *Machine) Stop(ctx context.Context) error {
 }
 
 func (m *Machine) Destroy(ctx context.Context) error {
-	state, err := m.State(ctx)
-	if err != nil {
-		return fmt.Errorf("destroying vm: %w", err)
+	if err := m.removeDomainAndFiles(ctx); err != nil {
+		return err
 	}
 
-	if state != stateUndef {
-		if state != stateShutOff {
-			if err = m.virt.DestroyDomain(ctx, m.config.Name); err != nil {
-				return fmt.Errorf("destroying vm: %w", err)
-			}
-		}
-
-		if err = m.virt.UndefineDomain(ctx, m.config.Name); err != nil {
-			return fmt.Errorf("undefining vm: %w", err)
-		}
+	if err := removeIfExists(RecipePath()); err != nil {
+		return fmt.Errorf("removing %s: %w", RecipePath(), err)
 	}
 
-	for _, file := range []string{m.DiskPath(), m.SeedPath(), m.knownHosts, RecipePath()} {
-		if err = removeIfExists(file); err != nil {
-			return fmt.Errorf("removing %s: %w", file, err)
-		}
-	}
-
-	if err = os.RemoveAll(snapshotRecipesDir()); err != nil {
+	if err := os.RemoveAll(snapshotRecipesDir()); err != nil {
 		return fmt.Errorf("removing snapshot recipes: %w", err)
 	}
 
@@ -433,7 +418,7 @@ func (m *Machine) Build(ctx context.Context, client *http.Client, now time.Time)
 
 	record("prepared image")
 
-	automationKey, err := m.makeAutomationKey(ctx)
+	automationKey, err := m.makeAutomationKey(ctx, filepath.Join(config.ConfigDir(), "automation_ed25519"))
 	if err != nil {
 		return nil, fmt.Errorf("making automation key: %w", err)
 	}
@@ -493,6 +478,33 @@ func (m *Machine) Build(ctx context.Context, client *http.Client, now time.Time)
 	m.logger.Info("vm built", "name", m.config.Name)
 
 	return phases, nil
+}
+
+func (m *Machine) removeDomainAndFiles(ctx context.Context) error {
+	state, err := m.State(ctx)
+	if err != nil {
+		return fmt.Errorf("destroying vm: %w", err)
+	}
+
+	if state != stateUndef {
+		if state != stateShutOff {
+			if err = m.virt.DestroyDomain(ctx, m.config.Name); err != nil {
+				return fmt.Errorf("destroying vm: %w", err)
+			}
+		}
+
+		if err = m.virt.UndefineDomain(ctx, m.config.Name); err != nil {
+			return fmt.Errorf("undefining vm: %w", err)
+		}
+	}
+
+	for _, file := range []string{m.DiskPath(), m.SeedPath(), m.knownHosts} {
+		if err = removeIfExists(file); err != nil {
+			return fmt.Errorf("removing %s: %w", file, err)
+		}
+	}
+
+	return nil
 }
 
 func (m *Machine) defineDomain(ctx context.Context, disk, seed string, encrypted bool) error {
@@ -652,9 +664,7 @@ func (m *Machine) fetchBaseImage(ctx context.Context, client *http.Client) (stri
 	return base, nil
 }
 
-func (m *Machine) makeAutomationKey(ctx context.Context) (string, error) {
-	path := filepath.Join(config.ConfigDir(), "automation_ed25519")
-
+func (m *Machine) makeAutomationKey(ctx context.Context, path string) (string, error) {
 	old, err := filepath.Glob(path + "*")
 	if err != nil {
 		return "", err

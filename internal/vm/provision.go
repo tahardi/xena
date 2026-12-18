@@ -19,9 +19,10 @@ import (
 	"github.com/tahardi/xena/internal/vmexec"
 )
 
+const SSHHost = "xena-dev"
+
 const (
 	tokenAttempts  = 60
-	sshHost        = "xena-dev"
 	vmHome         = "/home/dev"
 	jiraBotEntry   = "jira-bot-token"
 	jiraVMSecret   = "jira-token"
@@ -70,13 +71,13 @@ type Provisioner struct {
 	interactive interactiveFunc
 }
 
-func WriteSSHConfig(path, addr, identity, knownHosts, controlDir string) error {
+func WriteSSHConfig(path, host, addr, identity, knownHosts, controlDir string) error {
 	if !isIPv4(addr) {
 		return fmt.Errorf("checking vm address %q: %w", addr, ErrInvalidAddress)
 	}
 
 	lines := []string{
-		"Host " + sshHost,
+		"Host " + host,
 		"  HostName " + addr,
 		"  User dev",
 		"  IdentityFile " + identity,
@@ -315,7 +316,7 @@ func (p *Provisioner) login(ctx context.Context) error {
 
 	_, _ = fmt.Fprintln(p.out, loginText)
 
-	if err := p.interactive(ctx, "ssh", "-F", p.sshConfig, "-t", sshHost, "--", "claude"); err != nil {
+	if err := p.interactive(ctx, "ssh", "-F", p.sshConfig, "-t", SSHHost, "--", "claude"); err != nil {
 		return fmt.Errorf("logging in to claude: %w", err)
 	}
 
@@ -347,11 +348,11 @@ func clearFresh() error {
 }
 
 func (p *Provisioner) closeMaster(ctx context.Context) {
-	_, _ = p.run(context.WithoutCancel(ctx), nil, "ssh", "-F", p.sshConfig, "-O", "exit", sshHost)
+	_, _ = p.run(context.WithoutCancel(ctx), nil, "ssh", "-F", p.sshConfig, "-O", "exit", SSHHost)
 }
 
 func (p *Provisioner) remote(ctx context.Context, command string) ([]byte, error) {
-	return p.run(ctx, nil, "ssh", "-F", p.sshConfig, sshHost, "--", command)
+	return p.run(ctx, nil, "ssh", "-F", p.sshConfig, SSHHost, "--", command)
 }
 
 func runInteractive(ctx context.Context, name string, args ...string) error {

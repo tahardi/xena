@@ -78,6 +78,18 @@ func TestRunVM(t *testing.T) {
 			wantErrPrefix: "checking arguments: ",
 		},
 		{name: "error - logs without vm config", args: []string{"logs"}, wantErrPrefix: "loading vm config: "},
+		{name: "error - scratch without verb", args: []string{"scratch"}, wantErr: errUnknownCommand},
+		{name: "error - scratch unknown verb", args: []string{"scratch", "bogus"}, wantErr: errUnknownCommand},
+		{
+			name:          "error - scratch build without scratch config",
+			args:          []string{"scratch", "build"},
+			wantErrPrefix: "checking scratch vm: ",
+			setup: func(t *testing.T, configDir string) {
+				t.Helper()
+
+				require.NoError(t, os.WriteFile(filepath.Join(configDir, "vm.yaml"), []byte("version: 1\n"), 0o600))
+			},
+		},
 		{name: "error - ssh with unknown argument", args: []string{"ssh", "uname"}, wantErr: errVMShellUsage},
 		{name: "error - copy without source", args: []string{"copy"}, wantErr: errVMCopyUsage},
 		{
