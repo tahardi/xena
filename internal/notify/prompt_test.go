@@ -20,7 +20,7 @@ import (
 const (
 	noReplyWait = 200 * time.Millisecond
 	replyWait   = 2 * time.Second
-	onceLine    = `{"id":"a1","host":"example.com","port":443}`
+	onceLine    = `{"id":"a1","source":"192.168.150.11","host":"example.com","port":443}`
 )
 
 var (
@@ -154,19 +154,31 @@ func TestPromptClient_Handle(t *testing.T) {
 		{name: "asker error", lines: []string{onceLine}, askErr: errAsk},
 		{
 			name:      "unsafe host",
-			lines:     []string{`{"id":"a2","host":"exa mple.com","port":443}`},
+			lines:     []string{`{"id":"a2","source":"192.168.150.10","host":"exa mple.com","port":443}`},
 			wantReply: `{"id":"a2","answer":"deny"}` + "\n",
 			wantNoAsk: true,
 		},
 		{
 			name:      "port zero",
-			lines:     []string{`{"id":"a3","host":"example.com","port":0}`},
+			lines:     []string{`{"id":"a3","source":"192.168.150.10","host":"example.com","port":0}`},
 			wantReply: `{"id":"a3","answer":"deny"}` + "\n",
 			wantNoAsk: true,
 		},
 		{
+			name:      "missing source",
+			lines:     []string{`{"id":"a4","host":"example.com","port":443}`},
+			wantReply: `{"id":"a4","answer":"deny"}` + "\n",
+			wantNoAsk: true,
+		},
+		{
+			name:      "unsafe source",
+			lines:     []string{`{"id":"a5","source":"192.168.150.11\nAllow","host":"example.com","port":443}`},
+			wantReply: `{"id":"a5","answer":"deny"}` + "\n",
+			wantNoAsk: true,
+		},
+		{
 			name:      "missing id",
-			lines:     []string{`{"host":"example.com","port":443}`},
+			lines:     []string{`{"source":"192.168.150.10","host":"example.com","port":443}`},
 			answer:    "once",
 			wantNoAsk: true,
 		},
@@ -229,6 +241,10 @@ func TestPromptClient_Handle(t *testing.T) {
 				require.Empty(t, asker.askCalls())
 			}
 
+			for _, call := range asker.askCalls() {
+				require.Equal(t, "192.168.150.11", call.source)
+			}
+
 			if tt.wantDLWith != 0 {
 				calls := asker.askCalls()
 				require.Len(t, calls, 1)
@@ -261,8 +277,8 @@ func TestPromptClient_Handle(t *testing.T) {
 		s := startSession(t, newClient(asker, &fakeTouch{}, time.Second))
 
 		// when
-		s.send(t, `{"id":"a1","host":"one.example.com","port":443}`)
-		s.send(t, `{"id":"a2","host":"two.example.com","port":443}`)
+		s.send(t, `{"id":"a1","source":"192.168.150.10","host":"one.example.com","port":443}`)
+		s.send(t, `{"id":"a2","source":"192.168.150.10","host":"two.example.com","port":443}`)
 		first := s.reply(t)
 		close(release)
 		second := s.reply(t)

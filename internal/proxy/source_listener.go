@@ -4,13 +4,14 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 )
 
 type sourceListener struct {
 	net.Listener
 
-	source netip.Addr
-	logger *slog.Logger
+	sources []netip.Addr
+	logger  *slog.Logger
 }
 
 func (l *sourceListener) Accept() (net.Conn, error) {
@@ -20,12 +21,12 @@ func (l *sourceListener) Accept() (net.Conn, error) {
 			return nil, err
 		}
 
-		if conn.RemoteAddr().Network() == "unix" && !l.source.IsValid() {
+		if conn.RemoteAddr().Network() == "unix" && len(l.sources) == 0 {
 			return conn, nil
 		}
 
 		remote, err := netip.ParseAddrPort(conn.RemoteAddr().String())
-		if err == nil && remote.Addr().Unmap() == l.source {
+		if err == nil && slices.Contains(l.sources, remote.Addr().Unmap()) {
 			return conn, nil
 		}
 

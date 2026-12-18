@@ -31,3 +31,10 @@ repos:
 git:
   name: "xena-tahardi[bot]"
   email: "352410694+xena-tahardi[bot]@users.noreply.github.com"
+scratch:
+  name: xena-scratch
+  cpus: 4
+  memory_mib: 8192
+  disk_gib: 40
+  address: 192.168.150.11
+  mac: "52:54:00:78:65:6f"

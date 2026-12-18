@@ -28,7 +28,7 @@ table inet xena {
 		meta pkttype { broadcast, multicast } drop
 		ct state invalid drop
 		meta nfproto ipv4 ct state established,related accept
-		ip saddr @VM_ADDRESS@ tcp dport @PROXY_PORT@ ct state new accept
+		ip saddr { @VM_ADDRESS@, @SCRATCH_ADDRESS@ } tcp dport @PROXY_PORT@ ct state new accept
 		limit rate 10/second burst 50 packets log prefix "xena-drop: " level warn
 		drop
 	}

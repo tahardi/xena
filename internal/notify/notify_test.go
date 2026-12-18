@@ -31,6 +31,7 @@ func (f *fakeRun) Run(_ context.Context, name string, args ...string) ([]byte, e
 func TestDesktop_Ask(t *testing.T) {
 	tests := []struct {
 		name       string
+		source     string
 		host       string
 		port       int
 		output     string
@@ -50,7 +51,7 @@ func TestDesktop_Ask(t *testing.T) {
 			wantArgs: []string{
 				"--question",
 				"--title=Xena",
-				"--text=VM wants a new host:\nexample.com:443",
+				"--text=VM 192.168.150.11 wants a new host:\nexample.com:443",
 				"--no-markup",
 				"--ok-label=Allow once",
 				"--cancel-label=Deny",
@@ -71,6 +72,22 @@ func TestDesktop_Ask(t *testing.T) {
 		{name: "port max", host: "example.com", port: 65535, want: "once", wantText: "example.com:65535"},
 		{name: "trailing dot host", host: "example.com.", port: 443, wantErr: notify.ErrUnsafeHost, wantNoRun: true},
 		{name: "port too high", host: "example.com", port: 65536, wantErr: notify.ErrUnsafeHost, wantNoRun: true},
+		{
+			name:      "ipv6 source",
+			source:    "::1",
+			host:      "example.com",
+			port:      443,
+			wantErr:   notify.ErrUnsafeSource,
+			wantNoRun: true,
+		},
+		{
+			name:      "padded source",
+			source:    "192.168.150.011",
+			host:      "example.com",
+			port:      443,
+			wantErr:   notify.ErrUnsafeSource,
+			wantNoRun: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -78,8 +95,13 @@ func TestDesktop_Ask(t *testing.T) {
 			fake := &fakeRun{output: []byte(tt.output), err: tt.runErr}
 			desktop := notify.Desktop{Run: fake.Run}
 
+			source := "192.168.150.11"
+			if tt.source != "" {
+				source = tt.source
+			}
+
 			// when
-			got, err := desktop.Ask(t.Context(), tt.host, tt.port)
+			got, err := desktop.Ask(t.Context(), source, tt.host, tt.port)
 
 			// then
 			if tt.wantNoRun {
@@ -105,10 +127,23 @@ func TestDesktop_Ask(t *testing.T) {
 			}
 
 			if tt.wantText != "" {
-				require.Contains(t, fake.args, "--text=VM wants a new host:\n"+tt.wantText)
+				require.Contains(t, fake.args, "--text=VM 192.168.150.11 wants a new host:\n"+tt.wantText)
 			}
 		})
 	}
+
+	t.Run("error - missing source", func(t *testing.T) {
+		// given
+		fake := &fakeRun{}
+		desktop := notify.Desktop{Run: fake.Run}
+
+		// when
+		_, err := desktop.Ask(t.Context(), "", "example.com", 443)
+
+		// then
+		require.ErrorIs(t, err, notify.ErrUnsafeSource)
+		require.False(t, fake.called)
+	})
 }
 
 func TestDesktop_Show(t *testing.T) {

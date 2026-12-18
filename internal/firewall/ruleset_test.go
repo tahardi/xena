@@ -108,7 +108,7 @@ func TestRuleset(t *testing.T) {
 	t.Run("happy path - only known placeholders", func(t *testing.T) {
 		// given
 		paths := placeholderFiles
-		known := []string{"@BRIDGE@", "@BRIDGE_ADDRESS@", "@VM_ADDRESS@", "@PREFIX@", "@PROXY_PORT@"}
+		known := []string{"@BRIDGE@", "@BRIDGE_ADDRESS@", "@VM_ADDRESS@", "@SCRATCH_ADDRESS@", "@PREFIX@", "@PROXY_PORT@"}
 
 		for _, path := range paths {
 			data, err := os.ReadFile(path)
@@ -138,7 +138,7 @@ func TestRuleset(t *testing.T) {
 		{name: "happy path - forward chain", want: "chain forward_vm"},
 		{name: "happy path - nat chain", want: "chain prerouting_nat"},
 		{name: "happy path - bridge match", want: `iifname "@BRIDGE@"`},
-		{name: "happy path - proxy rule", want: "ip saddr @VM_ADDRESS@ tcp dport @PROXY_PORT@"},
+		{name: "happy path - proxy rule", want: "ip saddr { @VM_ADDRESS@, @SCRATCH_ADDRESS@ } tcp dport @PROXY_PORT@"},
 		{name: "happy path - drop log", want: `log prefix "xena-drop: "`},
 		{name: "happy path - silent noise", want: "meta pkttype { broadcast, multicast } drop"},
 		{name: "happy path - invalid input drops silently", want: "\t\tct state invalid drop\n"},
