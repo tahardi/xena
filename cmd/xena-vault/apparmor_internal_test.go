@@ -32,11 +32,11 @@ func TestVaultProfile(t *testing.T) {
 				require.Equal(t, []string{
 					"/usr/local/bin/xena-vault mr,",
 					"owner @{HOME}/.local/share/uv/tools/anchorhold/bin/anchorhold rix,",
-					"owner @{HOME}/.local/share/uv/python/cpython-3.12.*-linux-x86_64-gnu/bin/python3.12 rix,",
+					"owner @{HOME}/.local/share/uv/python/cpython-3.*-linux-x86_64-gnu/bin/python3.* rix,",
 					"owner @{HOME}/.local/share/uv/tools/anchorhold/** mr,",
-					"owner @{HOME}/.local/share/uv/python/cpython-3.12.*-linux-x86_64-gnu/** mr,",
-					"owner @{HOME}/Documents/code/python/anchorhold/src/ r,",
-					"owner @{HOME}/Documents/code/python/anchorhold/src/** r,",
+					"owner @{HOME}/.local/share/uv/python/cpython-3.*-linux-x86_64-gnu/** mr,",
+					"owner @{HOME}/Documents/code/anchorhold/src/ r,",
+					"owner @{HOME}/Documents/code/anchorhold/src/** r,",
 					"owner @{HOME}/.config/anchorhold/config.toml r,",
 					"owner @{HOME}/.local/state/anchorhold/ r,",
 					"owner @{HOME}/.local/state/anchorhold/index.db{,-wal,-shm} rwk,",
@@ -75,7 +75,7 @@ func TestVaultProfile(t *testing.T) {
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
 
-				require.Contains(t, apparmortest.FileRules(lines), "owner @{HOME}/Documents/code/python/anchorhold/src/ r,")
+				require.Contains(t, apparmortest.FileRules(lines), "owner @{HOME}/Documents/code/anchorhold/src/ r,")
 			},
 		},
 		{
