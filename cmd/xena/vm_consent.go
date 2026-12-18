@@ -20,7 +20,7 @@ var consentLines = map[string][]string{
 		"clone the configured repos into the vm",
 	},
 	"rebuild": {
-		"use admin access to stop and destroy the vm and its disk",
+		"use admin access to stop and destroy the vm, its disk, and all its snapshots",
 		"use admin access to create a new vm and its encrypted disk",
 		"touch your YubiKey to unlock the new disk with a secret from the store",
 		"touch your YubiKey to read the Jira bot token",
@@ -43,7 +43,7 @@ var consentLines = map[string][]string{
 		"use admin access to shut the vm down, forcing it off after five minutes",
 	},
 	"destroy": {
-		"use admin access to remove the vm, its disk, and its pinned host key",
+		"use admin access to remove the vm, its disk, all its snapshots, and its pinned host key",
 	},
 	"snapshot": {
 		"use admin access to check the vm is off, then take a disk snapshot",

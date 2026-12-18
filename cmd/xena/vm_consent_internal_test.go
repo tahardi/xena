@@ -35,9 +35,22 @@ func TestConsent(t *testing.T) {
 			sub:           "rebuild",
 			in:            strings.NewReader("y\n"),
 			wantFirstLine: "xena vm rebuild will:",
-			wantContains:  []string{"stop and destroy the vm and its disk", "touch your YubiKey"},
+			wantContains:  []string{"stop and destroy the vm, its disk, and all its snapshots", "touch your YubiKey"},
+		},
+		{
+			name:          "happy path - yes without a newline",
+			sub:           "rebuild",
+			in:            strings.NewReader("y"),
+			wantFirstLine: "xena vm rebuild will:",
+		},
+		{
+			name:          "happy path - yes with spaces",
+			sub:           "rebuild",
+			in:            strings.NewReader(" y \n"),
+			wantFirstLine: "xena vm rebuild will:",
 		},
 		{name: "happy path - check prints nothing", sub: "check", in: strings.NewReader(""), wantEmpty: true},
+		{name: "happy path - logs prints nothing", sub: "logs", in: strings.NewReader(""), wantEmpty: true},
 		{name: "error - rebuild answered no", sub: "rebuild", in: strings.NewReader("n\n"), wantErr: errDeclined},
 		{name: "error - rebuild answered empty", sub: "rebuild", in: strings.NewReader("\n"), wantErr: errDeclined},
 		{
@@ -76,6 +89,24 @@ func TestConsent(t *testing.T) {
 			for _, want := range tt.wantContains {
 				assert.Contains(t, out.String(), want)
 			}
+		})
+	}
+
+	for _, sub := range []string{"build", "rebuild", "provision", "start", "stop", "destroy", "snapshot", "restore", "update"} {
+		t.Run("happy path - lists "+sub, func(t *testing.T) {
+			// given
+			var out bytes.Buffer
+
+			// when
+			err := consent(&out, strings.NewReader("y\n"), sub)
+
+			// then
+			require.NoError(t, err)
+
+			lines := strings.Split(out.String(), "\n")
+			assert.Equal(t, "xena vm "+sub+" will:", lines[0])
+			assert.Greater(t, len(lines), 2)
+			assert.Equal(t, "type y to continue: ", lines[len(lines)-1])
 		})
 	}
 }

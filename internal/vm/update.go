@@ -19,7 +19,7 @@ const (
 	installPath    = "/usr/bin/install"
 	runuserPath    = "/usr/sbin/runuser"
 	chownPath      = "/usr/bin/chown"
-	rebuildHowTo   = "xena vm stop\nxena vm destroy\nmake vm\n"
+	rebuildHowTo   = "make vm-rebuild\n"
 )
 
 var (
