@@ -94,6 +94,7 @@ func TestMachine_prepareImage(t *testing.T) {
 		name          string
 		age           time.Duration
 		oldSHA        bool
+		oldClaude     bool
 		cut           bool
 		responses     func(t *testing.T, sources *string) []response
 		wantPrepare   bool
@@ -121,6 +122,13 @@ func TestMachine_prepareImage(t *testing.T) {
 			name:        "happy path - new key for new inputs",
 			age:         day,
 			oldSHA:      true,
+			responses:   prepareResponses,
+			wantPrepare: true,
+		},
+		{
+			name:        "happy path - new key for a new claude version",
+			age:         day,
+			oldClaude:   true,
 			responses:   prepareResponses,
 			wantPrepare: true,
 		},
@@ -215,10 +223,17 @@ func TestMachine_prepareImage(t *testing.T) {
 				if tt.oldSHA {
 					m.config.Image.SHA256 = strings.Repeat("cd", 32)
 				}
+
+				claude := m.config.ClaudeCodeVersion
+				if tt.oldClaude {
+					m.config.ClaudeCodeVersion = "2.0.9"
+				}
+
 				existing = preparedPath(t, m, now)
 				require.NoError(t, os.WriteFile(existing, []byte("old"), 0o600))
 				require.NoError(t, os.Chtimes(existing, now.Add(-tt.age), now.Add(-tt.age)))
 				m.config.Image.SHA256 = strings.Repeat("ab", 32)
+				m.config.ClaudeCodeVersion = claude
 			}
 
 			if tt.cut {

@@ -375,99 +375,114 @@ func (m *Machine) EjectSeed(ctx context.Context) error {
 	return nil
 }
 
-func (m *Machine) Build(ctx context.Context, client *http.Client, now time.Time) error {
+func (m *Machine) Build(ctx context.Context, client *http.Client, now time.Time) ([]Phase, error) {
 	if _, err := os.Stat(m.dir); err != nil {
-		return fmt.Errorf("checking vm dir: %w", err)
+		return nil, fmt.Errorf("checking vm dir: %w", err)
 	}
 
 	state, err := m.State(ctx)
 	if err != nil {
-		return fmt.Errorf("building vm: %w", err)
+		return nil, fmt.Errorf("building vm: %w", err)
 	}
 
 	if state != stateUndef {
-		return fmt.Errorf("building vm: %w", ErrExists)
+		return nil, fmt.Errorf("building vm: %w", ErrExists)
 	}
 
 	if _, err = os.Stat(m.DiskPath()); err == nil {
-		return fmt.Errorf("building vm: %w: %s; run xena vm destroy first", ErrDiskExists, m.DiskPath())
+		return nil, fmt.Errorf("building vm: %w: %s; run xena vm destroy first", ErrDiskExists, m.DiskPath())
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("checking vm disk: %w", err)
+		return nil, fmt.Errorf("checking vm disk: %w", err)
 	}
 
 	recipe, err := m.Recipe()
 	if err != nil {
-		return fmt.Errorf("building vm: %w", err)
+		return nil, fmt.Errorf("building vm: %w", err)
+	}
+
+	var phases []Phase
+	mark := time.Now()
+	record := func(name string) {
+		phases = append(phases, Phase{Name: name, Took: time.Since(mark)})
+		mark = time.Now()
 	}
 
 	m.logger.Info("fetching base image", "url", m.config.Image.URL)
 
 	base, err := m.fetchBaseImage(ctx, client)
 	if err != nil {
-		return fmt.Errorf("fetching image: %w", err)
+		return nil, fmt.Errorf("fetching image: %w", err)
 	}
+
+	record("base image")
 
 	prepared, err := m.prepareImage(ctx, base, now)
 	if err != nil {
-		return err
+		return nil, err
 	}
+
+	record("prepared image")
 
 	automationKey, err := m.makeAutomationKey(ctx)
 	if err != nil {
-		return fmt.Errorf("making automation key: %w", err)
+		return nil, fmt.Errorf("making automation key: %w", err)
 	}
 
 	if err = m.makeSeedISO(ctx, automationKey, now); err != nil {
-		return fmt.Errorf("making seed iso: %w", err)
+		return nil, fmt.Errorf("making seed iso: %w", err)
 	}
 
 	m.logger.Info("creating encrypted vm disk", "path", m.DiskPath())
 
 	if err = m.createEncryptedDisk(ctx, prepared); err != nil {
-		return err
+		return nil, err
 	}
 
 	if err = m.Define(ctx); err != nil {
-		return err
+		return nil, err
 	}
+
+	record("disk")
 
 	m.logger.Info("starting vm", "name", m.config.Name)
 
 	if err = m.start(ctx); err != nil {
-		return err
+		return nil, err
 	}
 
 	m.logger.Info("vm is on, waiting for first-boot setup", "name", m.config.Name)
 
 	if err = m.WaitReady(ctx); err != nil {
-		return err
+		return nil, err
 	}
 
 	if err = m.PinHostKey(ctx); err != nil {
-		return err
+		return nil, err
 	}
 
 	m.logger.Info("vm host key pinned", "path", m.knownHosts)
 
 	if err = m.EjectSeed(ctx); err != nil {
-		return err
+		return nil, err
 	}
 
+	record("first boot")
+
 	if err = recordBuildTime(now); err != nil {
-		return fmt.Errorf("recording build time: %w", err)
+		return nil, fmt.Errorf("recording build time: %w", err)
 	}
 
 	if err = markFresh(now); err != nil {
-		return fmt.Errorf("marking the vm fresh: %w", err)
+		return nil, fmt.Errorf("marking the vm fresh: %w", err)
 	}
 
 	if err = WriteRecipe(RecipePath(), recipe); err != nil {
-		return fmt.Errorf("recording vm recipe: %w", err)
+		return nil, fmt.Errorf("recording vm recipe: %w", err)
 	}
 
 	m.logger.Info("vm built", "name", m.config.Name)
 
-	return nil
+	return phases, nil
 }
 
 func (m *Machine) defineDomain(ctx context.Context, disk, seed string, encrypted bool) error {

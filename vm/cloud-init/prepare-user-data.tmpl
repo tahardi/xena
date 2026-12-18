@@ -38,7 +38,19 @@ packages:
   - libxss1
   - libxshmfence1
   - libdrm2
+write_files:
+  - path: /etc/npmrc
+    owner: root:root
+    permissions: "0644"
+    encoding: b64
+    content: {{ b64 (render "npmrc") }}
+  - path: /usr/local/lib/xena/prepare.sh
+    owner: root:root
+    permissions: "0755"
+    encoding: b64
+    content: {{ b64 (render "prepare.sh") }}
 runcmd:
   - systemctl start qemu-guest-agent
+  - /usr/local/lib/xena/prepare.sh
   - apt-get clean
   - truncate -s 0 /etc/machine-id

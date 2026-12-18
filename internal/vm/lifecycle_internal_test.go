@@ -1048,11 +1048,12 @@ func TestMachine_Build(t *testing.T) {
 			}
 
 			// when
-			err := m.Build(context.Background(), http.DefaultClient, now)
+			phases, err := m.Build(context.Background(), http.DefaultClient, now)
 
 			// then
 			if tt.wantErr != nil || tt.wantErrPrefix != "" {
 				requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
+				require.Nil(t, phases)
 				require.Equal(t, tt.wantCalls, fake.lines())
 				require.Empty(t, store.puts)
 				require.NoFileExists(t, filepath.Join(stateDir, "vm-fresh"))
@@ -1061,6 +1062,13 @@ func TestMachine_Build(t *testing.T) {
 			}
 
 			require.NoError(t, err)
+
+			names := make([]string, 0, len(phases))
+			for _, phase := range phases {
+				names = append(names, phase.Name)
+				require.GreaterOrEqual(t, phase.Took, time.Duration(0))
+			}
+			require.Equal(t, []string{"base image", "prepared image", "disk", "first boot"}, names)
 
 			disk := m.DiskPath()
 
