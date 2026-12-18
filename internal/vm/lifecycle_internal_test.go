@@ -855,9 +855,9 @@ func TestMachine_WaitReady(t *testing.T) {
 			responses: slices.Concat(
 				[]response{{Match: agentCall(pingCmd), Out: `{"return":{}}`}},
 				stillBooting(agentCall(bootOpen)),
-				follow(0, "apt-get install\nnpm install\npartial"),
+				follow(0, "apt-get install\r\n\x1b[31mnpm install\x1b[0m\npartial"),
 				stillBooting(agentCall(bootOpen)),
-				follow(28, "partial line\n"),
+				follow(38, "partial line\n"),
 				readyResponses(resultDone)[1:],
 			),
 			wantCalls: slices.Concat(
@@ -865,7 +865,7 @@ func TestMachine_WaitReady(t *testing.T) {
 				stillBootingCalls(agentCall(bootOpen)),
 				followCalls(0),
 				stillBootingCalls(agentCall(bootOpen)),
-				followCalls(28),
+				followCalls(38),
 				readyCalls()[1:],
 			),
 			wantProgress: []string{"apt-get install", "npm install", "partial line"},

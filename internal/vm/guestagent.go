@@ -154,7 +154,7 @@ func (m *Machine) followCloudInit(ctx context.Context, offset int) int {
 	}
 
 	for line := range strings.Lines(string(data[:end+1])) {
-		m.logger.Info("cloud-init", "line", plainText(strings.TrimRight(line, "\n")))
+		m.logger.Info("cloud-init", "line", plainText(strings.TrimRight(line, "\r\n")))
 	}
 
 	return offset + end + 1
