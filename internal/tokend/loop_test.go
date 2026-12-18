@@ -478,7 +478,7 @@ func TestLoop_Run(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			t.Cleanup(cancel)
 
 			now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
