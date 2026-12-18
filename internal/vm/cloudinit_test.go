@@ -832,6 +832,7 @@ func TestRenderPrepareSeed(t *testing.T) {
 			require.Greater(t, index, last, line)
 			last = index
 		}
+
 		for _, line := range contains {
 			require.Contains(t, script.decoded, line)
 		}
@@ -862,7 +863,13 @@ func TestRenderPrepareSeed(t *testing.T) {
 				mutate:  func(d *vm.SeedData) { d.ProxyPort = 0 },
 				wantErr: "proxy port",
 			},
+			{
+				name:    "bridge address not ipv4",
+				mutate:  func(d *vm.SeedData) { d.BridgeAddress = "fd00::1" },
+				wantErr: "bridge address",
+			},
 		}
+
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				// given

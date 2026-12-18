@@ -1068,6 +1068,7 @@ func TestMachine_Build(t *testing.T) {
 				names = append(names, phase.Name)
 				require.GreaterOrEqual(t, phase.Took, time.Duration(0))
 			}
+
 			require.Equal(t, []string{"base image", "prepared image", "disk", "first boot"}, names)
 
 			disk := m.DiskPath()

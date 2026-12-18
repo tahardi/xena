@@ -26,7 +26,7 @@ const (
 	recipeUpToDate = "up to date"
 	recipeUnknown  = "unknown"
 
-	imageClaudeVersion = "0.0.0"
+	imageToolVersion = "0.0.0"
 )
 
 var ErrStale = errors.New("vm is out of date")
@@ -38,8 +38,8 @@ type Recipe struct {
 
 func NewRecipe(c config.VM, interactiveKey, backupKey, carryKey string) (Recipe, error) {
 	data := NewSeedData(c, "", "", "", "", time.Time{})
-	data.ClaudeCodeVersion = imageClaudeVersion
-	data.NpmVersion = imageClaudeVersion
+	data.ClaudeCodeVersion = imageToolVersion
+	data.NpmVersion = imageToolVersion
 
 	seed, err := RenderPrepareSeed(data)
 	if err != nil {
