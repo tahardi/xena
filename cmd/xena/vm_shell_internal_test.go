@@ -57,6 +57,7 @@ func TestRunVMShell(t *testing.T) {
 		checkErr      error
 		runErr        error
 		wantRun       []string
+		wantCheck     bool
 		wantNotice    bool
 		wantErr       error
 		wantErrPrefix string
@@ -65,12 +66,14 @@ func TestRunVMShell(t *testing.T) {
 			name:       "happy path - login shell with touch notice",
 			checkErr:   errFakeSSH,
 			wantRun:    []string{"ssh", "-F", "<cfg>", "xena-dev"},
+			wantCheck:  true,
 			wantNotice: true,
 		},
 		{
-			name:    "happy path - command without notice when connected",
-			args:    []string{"--", "uname", "-a"},
-			wantRun: []string{"ssh", "-F", "<cfg>", "xena-dev", "--", "uname", "-a"},
+			name:      "happy path - command without notice when connected",
+			args:      []string{"--", "uname", "-a"},
+			wantRun:   []string{"ssh", "-F", "<cfg>", "xena-dev", "--", "uname", "-a"},
+			wantCheck: true,
 		},
 		{name: "error - unknown argument", args: []string{"uname"}, wantErr: errVMShellUsage},
 		{name: "error - dash dash without command", args: []string{"--"}, wantErr: errVMShellUsage},
@@ -84,6 +87,7 @@ func TestRunVMShell(t *testing.T) {
 			name:          "error - ssh fails",
 			runErr:        errFakeSSH,
 			wantRun:       []string{"ssh", "-F", "<cfg>", "xena-dev"},
+			wantCheck:     true,
 			wantErr:       errFakeSSH,
 			wantErrPrefix: "running ssh: ",
 		},
@@ -112,6 +116,7 @@ func TestRunVMShell(t *testing.T) {
 			} else {
 				require.Empty(t, fake.runs)
 			}
+			requireMasterCheck(t, fake, cfg, tt.wantCheck)
 			require.Equal(t, tt.wantNotice, strings.Contains(out.String(), "touch your YubiKey to log into the VM"))
 		})
 	}
@@ -125,8 +130,10 @@ func TestRunVMCopy(t *testing.T) {
 		args          []string
 		chdir         bool
 		noConfig      bool
+		checkErr      error
 		runErr        error
 		wantRun       []string
+		wantNotice    bool
 		wantErr       error
 		wantErrPrefix string
 	}{
@@ -134,6 +141,13 @@ func TestRunVMCopy(t *testing.T) {
 			name:    "happy path - file into home",
 			args:    []string{"/abs/f"},
 			wantRun: []string{"scp", "-F", "<cfg>", "-r", "/abs/f", "xena-dev:"},
+		},
+		{
+			name:       "happy path - file into home with touch notice",
+			args:       []string{"/abs/f"},
+			checkErr:   errFakeSSH,
+			wantRun:    []string{"scp", "-F", "<cfg>", "-r", "/abs/f", "xena-dev:"},
+			wantNotice: true,
 		},
 		{
 			name:    "happy path - relative source becomes absolute",
@@ -177,7 +191,7 @@ func TestRunVMCopy(t *testing.T) {
 				t.Chdir(tmp)
 			}
 
-			fake := &fakeVMShell{runErr: tt.runErr}
+			fake := &fakeVMShell{checkErr: tt.checkErr, runErr: tt.runErr}
 			var out bytes.Buffer
 			deps := newTestVMShellDeps(fake, &fakeShower{}, &out)
 
@@ -191,6 +205,8 @@ func TestRunVMCopy(t *testing.T) {
 			} else {
 				require.Empty(t, fake.runs)
 			}
+			requireMasterCheck(t, fake, cfg, tt.wantRun != nil)
+			require.Equal(t, tt.wantNotice, strings.Contains(out.String(), "touch your YubiKey to copy into the VM"))
 		})
 	}
 }
@@ -204,19 +220,13 @@ func replaceCfg(args []string, cfg string) []string {
 	return out
 }
 
-func requireCmdErr(t *testing.T, err, wantErr error, wantPrefix string) {
+func requireMasterCheck(t *testing.T, fake *fakeVMShell, cfg string, want bool) {
 	t.Helper()
 
-	if wantErr == nil && wantPrefix == "" {
-		require.NoError(t, err)
+	if !want {
+		require.Empty(t, fake.checks)
 		return
 	}
 
-	require.Error(t, err)
-	if wantErr != nil {
-		require.ErrorIs(t, err, wantErr)
-	}
-	if wantPrefix != "" {
-		require.True(t, strings.HasPrefix(err.Error(), wantPrefix), err.Error())
-	}
+	require.Equal(t, [][]string{{"ssh", "-F", cfg, "-O", "check", "xena-dev"}}, fake.checks)
 }

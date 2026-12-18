@@ -35,12 +35,11 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 	}
 
 	sub := args[0]
-	sshConfig := filepath.Join(config.ConfigDir(), "ssh_config")
 	switch sub {
 	case "ssh":
-		return runVMShell(ctx, defaultVMShellDeps(logger), sshConfig, args[1:])
+		return runVMShell(ctx, defaultVMShellDeps(logger), vmSSHConfigPath(), args[1:])
 	case "copy":
-		return runVMCopy(ctx, defaultVMShellDeps(logger), sshConfig, args[1:])
+		return runVMCopy(ctx, defaultVMShellDeps(logger), vmSSHConfigPath(), args[1:])
 	case "build", "start", "stop", "destroy":
 	case "provision", "check", "logs":
 		if len(args) != 1 {
@@ -104,6 +103,10 @@ func printVMRecipe(out io.Writer, detail string, err error) error {
 	return err
 }
 
+func vmSSHConfigPath() string {
+	return filepath.Join(config.ConfigDir(), "ssh_config")
+}
+
 func newMachine(cfg config.VM, logger *slog.Logger) (*vm.Machine, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -159,7 +162,7 @@ func provisionVM(ctx context.Context, m *vm.Machine, cfg config.VM, logger *slog
 		return fmt.Errorf("finding home directory: %w", err)
 	}
 
-	sshConfig := filepath.Join(config.ConfigDir(), "ssh_config")
+	sshConfig := vmSSHConfigPath()
 	err = vm.WriteSSHConfig(
 		sshConfig,
 		cfg.Network.VMAddress,

@@ -61,7 +61,7 @@ func runDisplayCmd(ctx context.Context, args []string, logger *slog.Logger) erro
 		ctx,
 		defaultDisplayDeps(logger),
 		config.StateDir(),
-		filepath.Join(config.ConfigDir(), "ssh_config"),
+		vmSSHConfigPath(),
 	)
 }
 

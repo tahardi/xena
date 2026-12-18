@@ -56,9 +56,10 @@ func TestPrintVMLogs(t *testing.T) {
 			wantErrPrefix: "reading first-boot log: ",
 		},
 		{
-			name:    "error - state fails",
-			reader:  &fakeVMLogReader{stateErr: errFakeState},
-			wantErr: errFakeState,
+			name:          "error - state fails",
+			reader:        &fakeVMLogReader{stateErr: errFakeState},
+			wantErr:       errFakeState,
+			wantErrPrefix: "reading first-boot log: ",
 		},
 		{
 			name:    "error - log read fails",
