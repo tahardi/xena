@@ -58,6 +58,15 @@ func TestRunVM(t *testing.T) {
 		},
 		{name: "error - update without vm config", args: []string{"update"}, wantErrPrefix: "loading vm config: "},
 		{
+			name:          "error - logs takes no arguments",
+			args:          []string{"logs", "extra"},
+			wantErr:       errUnexpectedArgument,
+			wantErrPrefix: "checking arguments: ",
+		},
+		{name: "error - logs without vm config", args: []string{"logs"}, wantErrPrefix: "loading vm config: "},
+		{name: "error - ssh with unknown argument", args: []string{"ssh", "uname"}, wantErr: errVMShellUsage},
+		{name: "error - copy without source", args: []string{"copy"}, wantErr: errVMCopyUsage},
+		{
 			name:          "error - build with no vm dir",
 			args:          []string{"build"},
 			wantErrPrefix: "checking vm dir: ",

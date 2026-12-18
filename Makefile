@@ -58,6 +58,21 @@ vm-provision: agent
 vm-update: agent
 	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm update
 
+.PHONY: vm-ssh
+vm-ssh: CMD ?=
+vm-ssh: agent
+	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm ssh $(if $(CMD),-- $(CMD),)
+
+.PHONY: vm-logs
+vm-logs: agent
+	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm logs
+
+.PHONY: vm-copy
+vm-copy: DEST ?=
+vm-copy: agent
+	$(if $(filter command line,$(origin SRC)),,$(error vm-copy needs SRC=path))
+	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm copy $(SRC) $(DEST)
+
 .PHONY: tidy
 tidy:
 	@go mod tidy

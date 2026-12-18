@@ -258,3 +258,12 @@ func (m *Machine) guestFileTail(ctx context.Context, path string) ([]string, err
 
 	return lines[max(0, len(lines)-tailLines):], closeErr
 }
+
+func (m *Machine) CloudInitLog(ctx context.Context) ([]string, error) {
+	lines, err := m.guestFileTail(ctx, cloudOutput)
+	if err != nil {
+		return nil, fmt.Errorf("reading first-boot log: %w", err)
+	}
+
+	return lines, nil
+}

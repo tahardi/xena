@@ -61,7 +61,7 @@ func runDisplayCmd(ctx context.Context, args []string, logger *slog.Logger) erro
 		ctx,
 		defaultDisplayDeps(logger),
 		config.StateDir(),
-		filepath.Join(config.ConfigDir(), "ssh_config"),
+		vmSSHConfigPath(),
 	)
 }
 
@@ -165,7 +165,7 @@ func startDisplayCommand(ctx context.Context, name string, args ...string) (func
 }
 
 func runDisplayCommand(ctx context.Context, name string, args ...string) error {
-	// #nosec G204 -- name is a fixed program and args come from the display package.
+	// #nosec G204 G702 -- name is a fixed program and args come from the display package.
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdout = escapeWriter{w: os.Stdout}
 	cmd.Stderr = escapeWriter{w: os.Stderr}
