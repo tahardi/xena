@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"net/netip"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -21,7 +22,10 @@ const (
 	zenityCancel = 1
 )
 
-var ErrUnsafeHost = errors.New("unsafe host")
+var (
+	ErrUnsafeHost   = errors.New("unsafe host")
+	ErrUnsafeSource = errors.New("unsafe source")
+)
 
 type Desktop struct {
 	Run func(ctx context.Context, name string, args ...string) ([]byte, error)
@@ -31,7 +35,11 @@ func ExecRun(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, name, args...).Output()
 }
 
-func (d Desktop) Ask(ctx context.Context, host string, port int) (string, error) {
+func (d Desktop) Ask(ctx context.Context, source, host string, port int) (string, error) {
+	if err := checkSource(source); err != nil {
+		return "", err
+	}
+
 	if err := checkHost(host, port); err != nil {
 		return "", err
 	}
@@ -41,7 +49,7 @@ func (d Desktop) Ask(ctx context.Context, host string, port int) (string, error)
 		zenity,
 		"--question",
 		"--title=Xena",
-		"--text=VM wants a new host:\n"+hostPort(host, port),
+		"--text=VM "+source+" wants a new host:\n"+hostPort(host, port),
 		"--no-markup",
 		"--ok-label=Allow once",
 		"--cancel-label=Deny",
@@ -85,6 +93,15 @@ func checkHost(host string, port int) error {
 
 	if name != host || port < 1 || port > maxPort {
 		return fmt.Errorf("checking host: %w", ErrUnsafeHost)
+	}
+
+	return nil
+}
+
+func checkSource(source string) error {
+	addr, err := netip.ParseAddr(source)
+	if err != nil || !addr.Is4() || addr.String() != source {
+		return fmt.Errorf("checking source %q: %w", source, ErrUnsafeSource)
 	}
 
 	return nil

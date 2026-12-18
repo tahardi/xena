@@ -20,6 +20,7 @@ type showCall struct {
 }
 
 type askCall struct {
+	source   string
 	host     string
 	port     int
 	at       time.Time
@@ -39,11 +40,11 @@ type fakeAsker struct {
 	shows []showCall
 }
 
-func (f *fakeAsker) Ask(ctx context.Context, host string, port int) (string, error) {
+func (f *fakeAsker) Ask(ctx context.Context, source, host string, port int) (string, error) {
 	deadline, ok := ctx.Deadline()
 
 	f.mu.Lock()
-	f.asks = append(f.asks, askCall{host: host, port: port, at: time.Now(), deadline: deadline, hasDL: ok})
+	f.asks = append(f.asks, askCall{source: source, host: host, port: port, at: time.Now(), deadline: deadline, hasDL: ok})
 	f.mu.Unlock()
 
 	if f.blockCtx {

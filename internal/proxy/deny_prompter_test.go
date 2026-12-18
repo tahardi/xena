@@ -1,6 +1,7 @@
 package proxy_test
 
 import (
+	"net/netip"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -23,7 +24,7 @@ func TestDenyPrompter_Ask(t *testing.T) {
 			prompter := proxy.DenyPrompter{}
 
 			// when
-			answer, err := prompter.Ask(t.Context(), tt.host, tt.port)
+			answer, err := prompter.Ask(t.Context(), netip.MustParseAddr("192.168.150.10"), tt.host, tt.port)
 
 			// then
 			require.NoError(t, err)

@@ -42,6 +42,7 @@ const (
 
 type ProxyEntry struct {
 	Time     time.Time `json:"time"`
+	Source   string    `json:"source"`
 	Host     string    `json:"host"`
 	Port     int       `json:"port"`
 	Decision string    `json:"decision"`
@@ -70,6 +71,7 @@ func (e ProxyEntry) LogTime() time.Time {
 
 func (e ProxyEntry) LogValue() slog.Value {
 	return slog.GroupValue(
+		slog.String("source", e.Source),
 		slog.String("host", e.Host),
 		slog.Int("port", e.Port),
 		slog.String("decision", e.Decision),

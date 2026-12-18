@@ -105,8 +105,9 @@ func (d *fakeDialer) Calls() []string {
 }
 
 type promptCall struct {
-	host string
-	port int
+	source netip.Addr
+	host   string
+	port   int
 }
 
 type fakePrompter struct {
@@ -116,11 +117,11 @@ type fakePrompter struct {
 	calls  []promptCall
 }
 
-func (p *fakePrompter) Ask(_ context.Context, host string, port int) (proxy.Answer, error) {
+func (p *fakePrompter) Ask(_ context.Context, source netip.Addr, host string, port int) (proxy.Answer, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	p.calls = append(p.calls, promptCall{host: host, port: port})
+	p.calls = append(p.calls, promptCall{source: source, host: host, port: port})
 	if p.err != nil {
 		return "", p.err
 	}
@@ -425,7 +426,8 @@ func TestServer_ServeHTTP(t *testing.T) {
 				BytesIn:  4,
 			},
 			check: func(r *require.Assertions, f *proxyFixture) {
-				r.Equal([]promptCall{{host: "example.org", port: 443}}, f.prompter.Calls())
+				want := []promptCall{{source: netip.MustParseAddr("127.0.0.1"), host: "example.org", port: 443}}
+				r.Equal(want, f.prompter.Calls())
 			},
 		},
 		{
@@ -734,7 +736,8 @@ func TestServer_ServeHTTP(t *testing.T) {
 			want:       logs.ProxyEntry{Host: "new.example.net", Port: 80, Decision: logs.DecisionAllowOnce},
 			anyBytes:   true,
 			check: func(r *require.Assertions, f *proxyFixture) {
-				r.Equal([]promptCall{{host: "new.example.net", port: 80}}, f.prompter.Calls())
+				want := []promptCall{{source: netip.MustParseAddr("127.0.0.1"), host: "new.example.net", port: 80}}
+				r.Equal(want, f.prompter.Calls())
 			},
 		},
 		{
@@ -839,6 +842,7 @@ func TestServer_ServeHTTP(t *testing.T) {
 			}
 
 			got := f.entry(t)
+			require.Equal(t, "127.0.0.1", got.Source)
 			require.Equal(t, tt.want.Host, got.Host)
 			require.Equal(t, tt.want.Port, got.Port)
 			require.Equal(t, tt.want.Decision, got.Decision)

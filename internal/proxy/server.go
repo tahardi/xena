@@ -121,11 +121,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	host, port := splitTarget(target)
+	source := remoteAddr(r)
 	entry := logs.ProxyEntry{Time: start, Host: host, Port: port}
+	if source.IsValid() {
+		entry.Source = source.String()
+	}
+
 	// The entry must be written even after the request context ends, and logs.Writer.Write takes no context.
 	defer s.writeEntry(&entry) //nolint:contextcheck
 
-	status := s.decide(r.Context(), &entry)
+	status := s.decide(r.Context(), source, &entry)
 	if status != 0 {
 		http.Error(w, "xena-proxy: "+entry.Decision, status)
 		return
@@ -155,7 +160,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	entry.BytesIn = upstream.in.Load()
 }
 
-func (s *Server) decide(ctx context.Context, entry *logs.ProxyEntry) int {
+func (s *Server) decide(ctx context.Context, source netip.Addr, entry *logs.ProxyEntry) int {
 	if netrange.IsIPLiteral(entry.Host) {
 		entry.Decision = logs.DecisionRefuseIPLiteral
 		return http.StatusForbidden
@@ -182,7 +187,7 @@ func (s *Server) decide(ctx context.Context, entry *logs.ProxyEntry) int {
 		return 0
 	}
 
-	answer, err := s.prompter.Ask(ctx, name, entry.Port)
+	answer, err := s.prompter.Ask(ctx, source, name, entry.Port)
 	if err != nil {
 		entry.Decision = logs.DecisionDeny
 		return http.StatusForbidden
@@ -290,6 +295,15 @@ func (s *Server) writeEntry(entry *logs.ProxyEntry) {
 	if err := s.log.Write(*entry); err != nil {
 		s.logger.Warn("writing proxy log", "error", err)
 	}
+}
+
+func remoteAddr(r *http.Request) netip.Addr {
+	addrPort, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return netip.Addr{}
+	}
+
+	return addrPort.Addr().Unmap()
 }
 
 func egressTarget(r *http.Request) (string, bool) {
