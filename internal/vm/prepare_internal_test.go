@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -94,7 +95,10 @@ func TestMachine_prepareImage(t *testing.T) {
 		name          string
 		age           time.Duration
 		oldSHA        bool
+		oldClaude     bool
 		cut           bool
+		mirrorErr     error
+		mirrorDown    []string
 		responses     func(t *testing.T, sources *string) []response
 		wantPrepare   bool
 		wantErr       error
@@ -125,6 +129,13 @@ func TestMachine_prepareImage(t *testing.T) {
 			wantPrepare: true,
 		},
 		{
+			name:        "happy path - new key for a new claude version",
+			age:         day,
+			oldClaude:   true,
+			responses:   prepareResponses,
+			wantPrepare: true,
+		},
+		{
 			name: "error - cloud-init fails",
 			responses: func(t *testing.T, sources *string) []response {
 				t.Helper()
@@ -147,6 +158,19 @@ func TestMachine_prepareImage(t *testing.T) {
 				readyCalls(),
 				[]string{agentCall(outputOpen), stateCall, lv + "destroy xena-dev", lv + "undefine xena-dev"},
 			),
+		},
+		{
+			name:          "error - mirror not answering",
+			mirrorErr:     errFake,
+			responses:     func(*testing.T, *string) []response { return nil },
+			wantErr:       ErrMirror,
+			wantErrSubstr: "preparing image: checking apt mirror http://archive.ubuntu.com/ubuntu: ",
+		},
+		{
+			name:        "happy path - skips a dead mirror",
+			mirrorDown:  []string{"archive.ubuntu.com"},
+			responses:   prepareResponses,
+			wantPrepare: true,
 		},
 		{
 			name: "error - copying the base image fails",
@@ -215,10 +239,17 @@ func TestMachine_prepareImage(t *testing.T) {
 				if tt.oldSHA {
 					m.config.Image.SHA256 = strings.Repeat("cd", 32)
 				}
+
+				claude := m.config.ClaudeCodeVersion
+				if tt.oldClaude {
+					m.config.ClaudeCodeVersion = "2.0.9"
+				}
+
 				existing = preparedPath(t, m, now)
 				require.NoError(t, os.WriteFile(existing, []byte("old"), 0o600))
 				require.NoError(t, os.Chtimes(existing, now.Add(-tt.age), now.Add(-tt.age)))
 				m.config.Image.SHA256 = strings.Repeat("ab", 32)
+				m.config.ClaudeCodeVersion = claude
 			}
 
 			if tt.cut {
@@ -227,8 +258,10 @@ func TestMachine_prepareImage(t *testing.T) {
 
 			want := preparedPath(t, m, now)
 
+			client := &http.Client{Transport: &mirrorTransport{status: http.StatusOK, err: tt.mirrorErr, down: tt.mirrorDown}}
+
 			// when
-			got, err := m.prepareImage(context.Background(), base, now)
+			got, err := m.prepareImage(context.Background(), client, base, now)
 
 			// then
 			prepareSeed := filepath.Join(m.dir, "prepare-seed.iso")

@@ -16,7 +16,7 @@ Xena moves agentic coding into a disposable, encrypted VM behind a network wall 
 | `xena grant clear aws\|gcp` | Remove them from the VM. |
 | `xena health` | Check every Xena service, timer, and the VM, including whether it is out of date. |
 | `xena status [--json]` | Health, cut state, alerts, and last guard and audit for Maple. |
-| `xena vm build` | Build the work VM from the pinned image with an encrypted disk, pin its host key, boot it, and provision it over SSH (Claude login, tokens, repositories, reviewed memory), then print how long it took. Refuses when the VM exists; run `xena vm destroy` first. Run it as `make vm`. |
+| `xena vm build` | Build the work VM from the pinned image with an encrypted disk, pin its host key, boot it, and provision it over SSH (Claude login, tokens, repositories, reviewed memory), then print how long each step took. Refuses when the VM exists; run `xena vm destroy` first. Run it as `make vm`. |
 | `xena vm provision` | Rerun the provisioning steps on the running VM (tokens, repositories, reviewed memory, Claude login if needed), for when `make vm` built the VM but a touch was missed. The Claude login runs only on a VM that has never been logged in; a VM that has lost its credentials is refused and needs `xena vm destroy`, then `make vm`. Run it as `make vm-provision`. |
 | `xena vm start` | Start the VM (one touch to unlock its disk) and wait until it accepts SSH logins. Refuses while the network is cut. |
 | `xena vm stop` | Shut the VM down, forcing it off after five minutes. |

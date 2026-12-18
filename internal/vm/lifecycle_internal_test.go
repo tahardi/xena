@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -177,6 +178,10 @@ func (f fakeHypervisor) UpdateDevice(ctx context.Context, name, xml string) erro
 func (f fakeHypervisor) AgentCommand(ctx context.Context, name, command string) (string, error) {
 	out, err := f.exec.run(ctx, nil, "libvirt", "qemu-agent-command", name, command)
 	return string(out), err
+}
+
+func (fakeHypervisor) StreamConsole(context.Context, string, io.Writer) error {
+	return nil
 }
 
 func (fakeHypervisor) Close() error {
@@ -356,6 +361,32 @@ func readyCalls() []string {
 		agentCall(resultRead),
 		agentCall(resultClose),
 	}
+}
+
+func stillBooting(call string) []response {
+	return []response{{Match: call, Err: errFake}, {Match: stateCall, Out: "running\n"}}
+}
+
+func stillBootingCalls(call string) []string {
+	return []string{call, stateCall}
+}
+
+func repeatBooting(call string, n int) []response {
+	out := make([]response, 0, 2*n)
+	for range n {
+		out = append(out, stillBooting(call)...)
+	}
+
+	return out
+}
+
+func repeatBootingCalls(call string, n int) []string {
+	out := make([]string, 0, 2*n)
+	for range n {
+		out = append(out, stillBootingCalls(call)...)
+	}
+
+	return out
 }
 
 func repeat(r response, n int) []response {
@@ -774,25 +805,107 @@ func TestMachine_Destroy(t *testing.T) {
 }
 
 func TestMachine_WaitReady(t *testing.T) {
+	outputFrom := func(offset int) string {
+		return `{"execute":"guest-file-seek","arguments":{"handle":1003,"offset":` + strconv.Itoa(offset) +
+			`,"whence":"set"}}`
+	}
+	outputNext := `{"execute":"guest-file-read","arguments":{"handle":1003,"count":65536}}`
+	follow := func(offset int, text string) []response {
+		return []response{
+			{Match: agentCall(outputOpen), Out: `{"return":1003}`},
+			{Match: agentCall(outputFrom(offset)), Out: `{"return":{"position":0,"eof":false}}`},
+			{Match: agentCall(outputNext), Out: agentRead(text)},
+			{Match: agentCall(outputClose), Out: `{"return":{}}`},
+		}
+	}
+	followCalls := func(offset int) []string {
+		return []string{agentCall(outputOpen), agentCall(outputFrom(offset)), agentCall(outputNext), agentCall(outputClose)}
+	}
+
 	tests := []struct {
 		name          string
+		report        bool
 		responses     []response
 		wantCalls     []string
 		wantLines     []string
+		wantProgress  []string
 		wantErr       error
 		wantErrPrefix string
 	}{
 		{
 			name: "happy path - waits for agent and cloud-init",
-			responses: append([]response{
-				{Match: agentCall(pingCmd), Err: errFake},
-				{Match: agentCall(pingCmd), Err: errFake},
-				{Match: agentCall(bootOpen), Err: errFake},
-			}, readyResponses(resultDone)...),
-			wantCalls: append(
-				[]string{agentCall(pingCmd), agentCall(pingCmd), agentCall(pingCmd), agentCall(bootOpen)},
-				readyCalls()[1:]...,
+			responses: slices.Concat(
+				stillBooting(agentCall(pingCmd)),
+				stillBooting(agentCall(pingCmd)),
+				[]response{{Match: agentCall(pingCmd), Out: `{"return":{}}`}},
+				stillBooting(agentCall(bootOpen)),
+				readyResponses(resultDone)[1:],
 			),
+			wantCalls: slices.Concat(
+				stillBootingCalls(agentCall(pingCmd)),
+				stillBootingCalls(agentCall(pingCmd)),
+				[]string{agentCall(pingCmd)},
+				stillBootingCalls(agentCall(bootOpen)),
+				readyCalls()[1:],
+			),
+		},
+		{
+			name:   "happy path - shows new cloud-init output while waiting",
+			report: true,
+			responses: slices.Concat(
+				[]response{{Match: agentCall(pingCmd), Out: `{"return":{}}`}},
+				stillBooting(agentCall(bootOpen)),
+				follow(0, "apt-get install\r\n\x1b[31mnpm install\x1b[0m\npartial"),
+				stillBooting(agentCall(bootOpen)),
+				follow(38, "partial line\n"),
+				readyResponses(resultDone)[1:],
+			),
+			wantCalls: slices.Concat(
+				[]string{agentCall(pingCmd)},
+				stillBootingCalls(agentCall(bootOpen)),
+				followCalls(0),
+				stillBootingCalls(agentCall(bootOpen)),
+				followCalls(38),
+				readyCalls()[1:],
+			),
+			wantProgress: []string{"apt-get install", "npm install", "partial line"},
+		},
+		{
+			name: "error - vm powers off before the agent answers",
+			responses: slices.Concat(
+				stillBooting(agentCall(pingCmd)),
+				[]response{
+					{Match: agentCall(pingCmd), Err: errFake},
+					{Match: stateCall, Out: "shut off\n"},
+				},
+			),
+			wantCalls: slices.Concat(
+				stillBootingCalls(agentCall(pingCmd)),
+				[]string{agentCall(pingCmd), stateCall},
+			),
+			wantErr:       ErrPoweredOff,
+			wantErrPrefix: "waiting for guest agent: vm powered off",
+		},
+		{
+			name: "error - vm powers off during cloud-init",
+			responses: []response{
+				{Match: agentCall(pingCmd), Out: `{"return":{}}`},
+				{Match: agentCall(bootOpen), Err: errFake},
+				{Match: stateCall, Out: "shut off\n"},
+			},
+			wantCalls:     []string{agentCall(pingCmd), agentCall(bootOpen), stateCall},
+			wantErr:       ErrPoweredOff,
+			wantErrPrefix: "waiting for cloud-init: vm powered off",
+		},
+		{
+			name: "error - state read fails while waiting",
+			responses: []response{
+				{Match: agentCall(pingCmd), Err: errFake},
+				{Match: stateCall, Err: errReadState},
+			},
+			wantCalls:     []string{agentCall(pingCmd), stateCall},
+			wantErr:       errReadState,
+			wantErrPrefix: "waiting for guest agent: reading vm state: ",
 		},
 		{
 			name: "error - cloud-init reports errors and logs its output",
@@ -813,15 +926,15 @@ func TestMachine_WaitReady(t *testing.T) {
 		{
 			name: "happy path - first boot outlasts the start wait",
 			responses: append(
-				repeat(response{Match: agentCall(pingCmd), Err: errFake}, readyAttempts),
+				repeatBooting(agentCall(pingCmd), readyAttempts),
 				readyResponses(resultDone)...,
 			),
-			wantCalls: append(repeatLine(agentCall(pingCmd), readyAttempts), readyCalls()...),
+			wantCalls: append(repeatBootingCalls(agentCall(pingCmd), readyAttempts), readyCalls()...),
 		},
 		{
 			name:          "error - agent never answers",
-			responses:     repeat(response{Match: agentCall(pingCmd), Err: errFake}, firstBootAttempts),
-			wantCalls:     repeatLine(agentCall(pingCmd), firstBootAttempts),
+			responses:     repeatBooting(agentCall(pingCmd), firstBootAttempts),
+			wantCalls:     repeatBootingCalls(agentCall(pingCmd), firstBootAttempts),
 			wantErr:       ErrTimeout,
 			wantErrPrefix: "waiting for guest agent: timed out: last error: exit status 1",
 		},
@@ -829,9 +942,12 @@ func TestMachine_WaitReady(t *testing.T) {
 			name: "error - boot never finishes",
 			responses: append(
 				[]response{{Match: agentCall(pingCmd), Out: `{"return":{}}`}},
-				repeat(response{Match: agentCall(bootOpen), Err: errFake}, firstBootAttempts)...,
+				repeatBooting(agentCall(bootOpen), firstBootAttempts)...,
 			),
-			wantCalls:     append([]string{agentCall(pingCmd)}, repeatLine(agentCall(bootOpen), firstBootAttempts)...),
+			wantCalls: append(
+				[]string{agentCall(pingCmd)},
+				repeatBootingCalls(agentCall(bootOpen), firstBootAttempts)...,
+			),
 			wantErr:       ErrTimeout,
 			wantErrPrefix: "waiting for cloud-init: ",
 		},
@@ -855,6 +971,9 @@ func TestMachine_WaitReady(t *testing.T) {
 			// given
 			fake := newFakeExec(t, tt.responses)
 			m := newTestMachine(t, fake, &fakeSecrets{}, &fakeRotator{})
+			if tt.report {
+				m.reportEvery = 0
+			}
 
 			var logs bytes.Buffer
 			m.logger = slog.New(slog.NewJSONHandler(&logs, nil))
@@ -866,18 +985,24 @@ func TestMachine_WaitReady(t *testing.T) {
 			requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
 			require.Equal(t, tt.wantCalls, fake.lines())
 
-			var gotLines []string
+			var gotLines, gotProgress []string
 			for line := range strings.Lines(logs.String()) {
 				var record struct {
 					Msg  string `json:"msg"`
 					Line string `json:"line"`
 				}
 				require.NoError(t, json.Unmarshal([]byte(line), &record))
-				if record.Msg == "cloud-init output" {
+
+				switch record.Msg {
+				case "cloud-init output":
 					gotLines = append(gotLines, record.Line)
+				case "cloud-init":
+					gotProgress = append(gotProgress, record.Line)
 				}
 			}
+
 			require.Equal(t, tt.wantLines, gotLines)
+			require.Equal(t, tt.wantProgress, gotProgress)
 		})
 	}
 }
@@ -1048,11 +1173,12 @@ func TestMachine_Build(t *testing.T) {
 			}
 
 			// when
-			err := m.Build(context.Background(), http.DefaultClient, now)
+			phases, err := m.Build(context.Background(), &http.Client{Transport: &mirrorTransport{status: http.StatusOK}}, now)
 
 			// then
 			if tt.wantErr != nil || tt.wantErrPrefix != "" {
 				requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
+				require.Nil(t, phases)
 				require.Equal(t, tt.wantCalls, fake.lines())
 				require.Empty(t, store.puts)
 				require.NoFileExists(t, filepath.Join(stateDir, "vm-fresh"))
@@ -1061,6 +1187,14 @@ func TestMachine_Build(t *testing.T) {
 			}
 
 			require.NoError(t, err)
+
+			names := make([]string, 0, len(phases))
+			for _, phase := range phases {
+				names = append(names, phase.Name)
+				require.GreaterOrEqual(t, phase.Took, time.Duration(0))
+			}
+
+			require.Equal(t, []string{"base image", "prepared image", "disk", "first boot"}, names)
 
 			disk := m.DiskPath()
 

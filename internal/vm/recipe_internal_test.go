@@ -212,6 +212,7 @@ func TestNewRecipe(t *testing.T) {
 		}
 
 		require.NotContains(t, r.Parts, "vm/cloud-init/prepare-user-data.tmpl")
+		require.NotContains(t, r.Parts, "vm/cloud-init/files/prepare.sh")
 	})
 }
 

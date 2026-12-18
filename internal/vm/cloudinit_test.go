@@ -122,8 +122,22 @@ func parseUserData(t *testing.T, seed vm.Seed) (map[string]any, map[string]seedF
 	return doc, files
 }
 
+func anyStrings(t *testing.T, values []any) []string {
+	t.Helper()
+
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		text, ok := value.(string)
+		require.True(t, ok)
+
+		out = append(out, text)
+	}
+
+	return out
+}
+
 func keyMirror() []any {
-	return []any{map[string]any{"arches": []any{"default"}, "uri": "http://mirrors.edge.kernel.org/ubuntu"}}
+	return []any{map[string]any{"arches": []any{"default"}, "uri": "mirror+file:/etc/apt/xena-mirrors.txt"}}
 }
 
 func TestNewSeedData(t *testing.T) {
@@ -474,6 +488,7 @@ func TestRenderSeed(t *testing.T) {
 
 		// when
 		upgrades := files["/etc/apt/apt.conf.d/20auto-upgrades"].decoded
+		mirrors := files["/etc/apt/xena-mirrors.txt"].decoded
 
 		// then
 		require.NotContains(t, doc, "packages")
@@ -481,6 +496,11 @@ func TestRenderSeed(t *testing.T) {
 		require.Equal(t, proxyURL, apt["http_proxy"])
 		require.Equal(t, proxyURL, apt["https_proxy"])
 		require.Equal(t, keyMirror(), apt["primary"])
+		require.Equal(
+			t,
+			"http://archive.ubuntu.com/ubuntu\nhttp://us.archive.ubuntu.com/ubuntu\nhttp://mirrors.edge.kernel.org/ubuntu\n",
+			mirrors,
+		)
 		require.Contains(t, upgrades, `APT::Periodic::Unattended-Upgrade "1";`)
 		require.Contains(t, upgrades, `Unattended-Upgrade::Automatic-Reboot "false";`)
 	})
@@ -518,19 +538,16 @@ func TestRenderSeed(t *testing.T) {
 	t.Run("happy path - first boot", func(t *testing.T) {
 		// given
 		want := []string{
-			`npm install --global "npm@11.21.2"`,
-			"hash -r",
-			`if [[ "$(npm --version)" != "11.21.2" ]]; then`,
-			"@anthropic-ai/claude-code@2.1.0",
 			`checkout --detach "` + testRef + `"`,
 			"install.sh vm",
-			"apt-get purge -y snapd",
-			"systemctl disable --now docker.service docker.socket containerd.service",
 			"loginctl enable-linger dev",
-			`ln -sf /usr/share/docker.io/contrib/dockerd-rootless.sh "$rootless_bin/dockerd-rootless.sh"`,
-			`ln -sf /usr/bin/docker "$rootless_bin/docker"`,
 			`PATH="$rootless_bin:/usr/sbin:/usr/bin:/sbin:/bin"`,
 			"/usr/share/docker.io/contrib/dockerd-rootless-setuptool.sh install",
+		}
+		moved := []string{
+			"npm install",
+			"apt-get purge -y snapd",
+			"systemctl disable --now docker.service",
 		}
 
 		// when
@@ -541,23 +558,23 @@ func TestRenderSeed(t *testing.T) {
 		for _, line := range want {
 			require.Contains(t, script.decoded, line)
 		}
+		for _, line := range moved {
+			require.NotContains(t, script.decoded, line)
+		}
 		require.Equal(t, []any{[]any{firstboot}}, doc["runcmd"])
-		require.Contains(t, script.decoded, "systemctl start qemu-guest-agent")
+		require.Contains(t, script.decoded, "systemctl start qemu-guest-agent || {\n\tpoweroff\n\texit 1\n}\n")
 
 		home := strings.Index(script.decoded, "export HOME=/root")
 		checkout := strings.Index(script.decoded, "checkout --detach")
 		install := strings.Index(script.decoded, "install.sh vm")
-		npm := strings.Index(script.decoded, `npm install --global "npm@11.21.2"`)
-		rehash := strings.Index(script.decoded, "hash -r")
-		check := strings.Index(script.decoded, `if [[ "$(npm --version)" != "11.21.2" ]]; then`)
-		claude := strings.Index(script.decoded, "@anthropic-ai/claude-code@2.1.0")
 		require.GreaterOrEqual(t, home, 0)
 		require.Less(t, home, install)
 		require.Less(t, checkout, install)
-		require.GreaterOrEqual(t, npm, 0)
-		require.Less(t, npm, rehash)
-		require.Less(t, rehash, check)
-		require.Less(t, check, claude)
+
+		modules := strings.Index(script.decoded, "echo nf_tables >/etc/modules-load.d/xena-rootless-docker.conf\nmodprobe nf_tables\n")
+		setup := strings.Index(script.decoded, "dockerd-rootless-setuptool.sh install")
+		require.GreaterOrEqual(t, modules, 0)
+		require.Less(t, modules, setup)
 	})
 
 	t.Run("happy path - git and gh", func(t *testing.T) {
@@ -749,17 +766,24 @@ func TestRenderSeed(t *testing.T) {
 }
 
 func TestRenderPrepareSeed(t *testing.T) {
+	prepareData := func() vm.SeedData {
+		return vm.SeedData{
+			Hostname:          "xena-dev",
+			InstanceID:        "prepare-1792800000",
+			MAC:               "52:54:00:78:65:6e",
+			VMAddress:         "192.168.150.10",
+			Prefix:            24,
+			BridgeAddress:     "192.168.150.1",
+			ProxyPort:         3128,
+			ClaudeCodeVersion: "2.1.0",
+			NpmVersion:        "11.21.2",
+		}
+	}
+
 	t.Run("happy path - packages and mirror", func(t *testing.T) {
 		// given
-		data := vm.SeedData{
-			Hostname:      "xena-dev",
-			InstanceID:    "prepare-1792800000",
-			MAC:           "52:54:00:78:65:6e",
-			VMAddress:     "192.168.150.10",
-			Prefix:        24,
-			BridgeAddress: "192.168.150.1",
-			ProxyPort:     3128,
-		}
+		data := prepareData()
+		data.Mirrors = []string{"http://b.test/ubuntu", "http://a.test/ubuntu"}
 		want := []any{
 			"qemu-guest-agent", "unattended-upgrades", "docker.io", "rootlesskit", "uidmap", "slirp4netns",
 			"dbus-user-session", "socat", "tmux", "git", "gh", "jq", "sqlite3", "coreutils", "findutils", "nodejs",
@@ -779,17 +803,120 @@ func TestRenderPrepareSeed(t *testing.T) {
 		require.Equal(t, []any{}, doc["users"])
 		require.Equal(t, true, doc["disable_root"])
 		require.Equal(t, false, doc["ssh_pwauth"])
-		require.Equal(t, want, doc["packages"])
+		require.Equal(t, []any{"qemu-guest-agent"}, doc["packages"])
 		require.Equal(t, keyMirror(), apt["primary"])
 		require.Equal(t, proxyURL, apt["http_proxy"])
 		require.Equal(t, proxyURL, apt["https_proxy"])
 		require.Equal(
 			t,
-			[]any{"systemctl start qemu-guest-agent", "apt-get clean", "truncate -s 0 /etc/machine-id"},
+			[]any{
+				"systemctl start qemu-guest-agent || poweroff",
+				"/usr/local/lib/xena/prepare.sh",
+			},
 			doc["runcmd"],
 		)
+		_, files := parseUserData(t, seed)
+		script := files["/usr/local/lib/xena/prepare.sh"].decoded
+		require.Equal(t, "http://b.test/ubuntu\nhttp://a.test/ubuntu\n", files["/etc/apt/xena-mirrors.txt"].decoded)
+		require.Contains(t, script, "apt-get install -y -o Dpkg::Options::=--force-confold \\\n\t"+strings.Join(anyStrings(t, want), " \\\n\t")+"\n")
+		require.Less(t, strings.Index(script, "apt-get install -y"), strings.Index(script, "npm install"))
 		require.Contains(t, string(seed.MetaData), "instance-id: prepare-1792800000\n")
 		require.Contains(t, string(seed.NetworkConfig), "192.168.150.10/24")
+	})
+
+	t.Run("happy path - preinstalls shared tools", func(t *testing.T) {
+		// given
+		data := prepareData()
+		ordered := []string{
+			"export NPM_CONFIG_GLOBALCONFIG=/etc/npmrc",
+			`npm install --global "npm@11.21.2"`,
+			"hash -r",
+			`if [[ "$(npm --version)" != "11.21.2" ]]; then`,
+			`npm install --global --ignore-scripts=false "@anthropic-ai/claude-code@2.1.0"`,
+		}
+		contains := []string{
+			`HTTPS_PROXY="$proxy"`,
+			"apt-get purge -y snapd",
+			"systemctl disable --now docker.service docker.socket containerd.service",
+			"systemctl disable --now motd-news.timer",
+			"rm -rf /root/.npm",
+			`ln -sf /usr/share/docker.io/contrib/dockerd-rootless.sh "$rootless_bin/dockerd-rootless.sh"`,
+			`ln -sf /usr/bin/docker "$rootless_bin/docker"`,
+		}
+		cleanup := "rm -rf /root/.npm\napt-get clean\ntruncate -s 0 /etc/machine-id\n"
+
+		// when
+		seed, err := vm.RenderPrepareSeed(data)
+
+		// then
+		require.NoError(t, err)
+		_, files := parseUserData(t, seed)
+
+		script := files["/usr/local/lib/xena/prepare.sh"]
+		require.Equal(t, "root:root", script.Owner)
+		require.Equal(t, "0755", script.Permissions)
+
+		last := -1
+		for _, line := range ordered {
+			index := strings.Index(script.decoded, line)
+			require.Greater(t, index, last, line)
+			last = index
+		}
+
+		for _, line := range contains {
+			require.Contains(t, script.decoded, line)
+		}
+
+		require.True(t, strings.HasSuffix(script.decoded, cleanup))
+
+		npmrc := files["/etc/npmrc"]
+		require.Contains(t, npmrc.decoded, "ignore-scripts=true")
+		require.Contains(t, npmrc.decoded, "min-release-age=7")
+	})
+
+	t.Run("error - invalid prepare data", func(t *testing.T) {
+		tests := []struct {
+			name    string
+			mutate  func(*vm.SeedData)
+			wantErr string
+		}{
+			{
+				name:    "empty claude version",
+				mutate:  func(d *vm.SeedData) { d.ClaudeCodeVersion = "" },
+				wantErr: "claude code version",
+			},
+			{
+				name:    "npm version latest",
+				mutate:  func(d *vm.SeedData) { d.NpmVersion = "latest" },
+				wantErr: "npm version",
+			},
+			{
+				name:    "proxy port zero",
+				mutate:  func(d *vm.SeedData) { d.ProxyPort = 0 },
+				wantErr: "proxy port",
+			},
+			{
+				name:    "bridge address not ipv4",
+				mutate:  func(d *vm.SeedData) { d.BridgeAddress = "fd00::1" },
+				wantErr: "bridge address",
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				// given
+				data := prepareData()
+				tt.mutate(&data)
+
+				// when
+				_, err := vm.RenderPrepareSeed(data)
+
+				// then
+				require.ErrorIs(t, err, vm.ErrInvalidSeedData)
+				require.ErrorContains(t, err, "validating prepare seed data: ")
+				require.ErrorContains(t, err, tt.wantErr)
+			})
+		}
 	})
 
 	t.Run("happy path - stable", func(t *testing.T) {

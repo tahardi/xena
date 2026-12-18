@@ -43,6 +43,7 @@ type SeedData struct {
 	Prefix, ProxyPort                                              int
 	InteractiveKey, BackupKey, CarryKey, AutomationKey             string
 	ClaudeCodeVersion, NpmVersion, DotclaudeRef, GitName, GitEmail string
+	Mirrors                                                        []string
 	BuiltAt                                                        time.Time
 }
 
@@ -110,17 +111,23 @@ func RenderSeed(d SeedData) (Seed, error) {
 }
 
 func RenderPrepareSeed(d SeedData) (Seed, error) {
-	userData, err := execute(cloudInitDir+"/prepare-user-data.tmpl", d, nil)
+	if err := validatePrepareSeedData(d); err != nil {
+		return Seed{}, fmt.Errorf("validating prepare seed data: %w", err)
+	}
+
+	funcs := seedFuncs(d)
+
+	userData, err := execute(cloudInitDir+"/prepare-user-data.tmpl", d, funcs)
 	if err != nil {
 		return Seed{}, fmt.Errorf("rendering prepare seed: %w", err)
 	}
 
-	metaData, err := execute(cloudInitDir+"/meta-data.tmpl", d, nil)
+	metaData, err := execute(cloudInitDir+"/meta-data.tmpl", d, funcs)
 	if err != nil {
 		return Seed{}, fmt.Errorf("rendering prepare seed: %w", err)
 	}
 
-	networkConfig, err := execute(cloudInitDir+"/network-config.tmpl", d, nil)
+	networkConfig, err := execute(cloudInitDir+"/network-config.tmpl", d, funcs)
 	if err != nil {
 		return Seed{}, fmt.Errorf("rendering prepare seed: %w", err)
 	}
@@ -159,6 +166,25 @@ func validateSeedData(d SeedData) error {
 	return nil
 }
 
+func validatePrepareSeedData(d SeedData) error {
+	checks := []struct {
+		name  string
+		valid bool
+	}{
+		{"claude code version", versionPattern.MatchString(d.ClaudeCodeVersion)},
+		{"npm version", versionPattern.MatchString(d.NpmVersion)},
+		{"bridge address", isIPv4(d.BridgeAddress)},
+		{"proxy port", d.ProxyPort >= 1 && d.ProxyPort <= 65535},
+	}
+	for _, check := range checks {
+		if !check.valid {
+			return fmt.Errorf("%w: %s", ErrInvalidSeedData, check.name)
+		}
+	}
+
+	return nil
+}
+
 func isIPv4(address string) bool {
 	parsed, err := netip.ParseAddr(address)
 	return err == nil && parsed.Is4()
@@ -180,6 +206,7 @@ func seedFuncs(d SeedData) template.FuncMap {
 			return string(content), nil
 		},
 		"guardFiles": guardFiles,
+		"mirrors":    func() string { return mirrorList(d.Mirrors) },
 		"b64": func(s string) string {
 			return base64.StdEncoding.EncodeToString([]byte(s))
 		},
