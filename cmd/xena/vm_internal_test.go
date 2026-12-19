@@ -59,6 +59,12 @@ func TestRunVM(t *testing.T) {
 		},
 		{name: "error - start without vm config", args: []string{"start"}, wantErrPrefix: "loading vm config: "},
 		{
+			name:          "error - up with an unexpected argument",
+			args:          []string{"up", "extra"},
+			wantErr:       errUnexpectedArgument,
+			wantErrPrefix: "checking arguments: ",
+		},
+		{
 			name:          "error - check takes no arguments",
 			args:          []string{"check", "extra"},
 			wantErr:       errUnexpectedArgument,

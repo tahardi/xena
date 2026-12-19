@@ -155,6 +155,11 @@ func (f fakeHypervisor) StartDomain(ctx context.Context, name string) error {
 	return err
 }
 
+func (f fakeHypervisor) ResumeDomain(ctx context.Context, name string) error {
+	_, err := f.exec.run(ctx, nil, "libvirt", "resume", name)
+	return err
+}
+
 func (f fakeHypervisor) ShutdownDomain(ctx context.Context, name string) error {
 	_, err := f.exec.run(ctx, nil, "libvirt", "shutdown", name)
 	return err
@@ -656,6 +661,141 @@ func TestMachine_Start(t *testing.T) {
 			for _, stdin := range fake.stdinOf(lv + "secret-set-value") {
 				require.Equal(t, testKey, stdin)
 			}
+		})
+	}
+}
+
+func TestMachine_Up(t *testing.T) {
+	tests := []struct {
+		name          string
+		responses     []response
+		wantCalls     []string
+		wantGets      []string
+		wantState     string
+		wantErr       error
+		wantErrPrefix string
+	}{
+		{
+			name: "happy path - starts a stopped vm",
+			responses: slices.Concat(
+				[]response{{Match: stateCall, Out: "shut off\n"}},
+				startResponses(nil, nil),
+				loginResponses(),
+			),
+			wantCalls: slices.Concat([]string{stateCall}, startCalls(), loginCalls()),
+			wantGets:  []string{"vm-disk-key"},
+			wantState: "shut off",
+		},
+		{
+			name: "error - a stopped vm fails to start",
+			responses: slices.Concat(
+				[]response{{Match: stateCall, Out: "shut off\n"}},
+				startResponses(errFake, nil),
+			),
+			wantCalls:     slices.Concat([]string{stateCall}, startCalls()),
+			wantGets:      []string{"vm-disk-key"},
+			wantState:     "shut off",
+			wantErr:       errFake,
+			wantErrPrefix: "starting vm: ",
+		},
+		{
+			name:      "happy path - leaves a running vm alone",
+			responses: []response{{Match: stateCall, Out: "running\n"}},
+			wantCalls: []string{stateCall},
+			wantState: StateRunning,
+		},
+		{
+			name:      "happy path - treats an idle vm as running",
+			responses: []response{{Match: stateCall, Out: "idle\n"}},
+			wantCalls: []string{stateCall},
+			wantState: StateRunning,
+		},
+		{
+			name: "happy path - resumes a paused vm",
+			responses: slices.Concat(
+				[]response{{Match: stateCall, Out: "paused\n"}, {Match: lv + "resume xena-dev"}},
+				loginResponses(),
+			),
+			wantCalls: slices.Concat([]string{stateCall, lv + "resume xena-dev"}, loginCalls()),
+			wantState: "paused",
+		},
+		{
+			name: "error - resuming a paused vm fails",
+			responses: []response{
+				{Match: stateCall, Out: "paused\n"},
+				{Match: lv + "resume xena-dev", Err: errFake},
+			},
+			wantCalls:     []string{stateCall, lv + "resume xena-dev"},
+			wantState:     "paused",
+			wantErr:       errFake,
+			wantErrPrefix: "resuming vm: ",
+		},
+		{
+			name: "happy path - waits out a shutdown then starts",
+			responses: slices.Concat(
+				[]response{
+					{Match: stateCall, Out: "in shutdown\n"},
+					{Match: stateCall, Out: "in shutdown\n"},
+					{Match: stateCall, Out: "shut off\n"},
+				},
+				startResponses(nil, nil),
+				loginResponses(),
+			),
+			wantCalls: slices.Concat([]string{stateCall, stateCall, stateCall}, startCalls(), loginCalls()),
+			wantGets:  []string{"vm-disk-key"},
+			wantState: "in shutdown",
+		},
+		{
+			name: "error - shutdown never finishes",
+			responses: slices.Concat(
+				[]response{{Match: stateCall, Out: "in shutdown\n"}},
+				repeat(response{Match: stateCall, Out: "in shutdown\n"}, stopAttempts),
+			),
+			wantCalls:     repeatLine(stateCall, stopAttempts+1),
+			wantState:     "in shutdown",
+			wantErr:       ErrTimeout,
+			wantErrPrefix: "waiting for vm shutdown: ",
+		},
+		{
+			name:          "error - a state up cannot handle",
+			responses:     []response{{Match: stateCall, Out: "crashed\n"}},
+			wantCalls:     []string{stateCall},
+			wantState:     "crashed",
+			wantErr:       errUnexpectedState,
+			wantErrPrefix: "bringing the vm up: ",
+		},
+		{
+			name:          "error - no vm defined",
+			responses:     []response{{Match: stateCall, Out: "undefined\n"}},
+			wantCalls:     []string{stateCall},
+			wantState:     "undefined",
+			wantErr:       errNoVM,
+			wantErrPrefix: "bringing the vm up: ",
+		},
+		{
+			name:          "error - reading the state fails",
+			responses:     []response{{Match: stateCall, Err: errFake}},
+			wantCalls:     []string{stateCall},
+			wantErr:       errFake,
+			wantErrPrefix: "bringing the vm up: ",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			fake := newFakeExec(t, tt.responses)
+			store := &fakeSecrets{key: testKey}
+			m := newTestMachine(t, fake, store, &fakeRotator{})
+
+			// when
+			state, err := m.Up(context.Background())
+
+			// then
+			requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
+			require.Equal(t, tt.wantState, state)
+			require.Equal(t, tt.wantCalls, fake.lines())
+			require.Equal(t, tt.wantGets, store.gets)
 		})
 	}
 }
