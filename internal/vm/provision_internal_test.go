@@ -27,6 +27,8 @@ const (
 		"has(\"UserPromptSubmit\") and has(\"PreToolUse\")' /etc/claude-code/managed-settings.json"
 	clearCall  = sshCfg + "rm -f /home/dev/.config/xena/github-token"
 	daemonCall = "systemctl --user restart xena-tokend.service"
+	activeCall = "systemctl --user is-active xena-tokend.service"
+	hupCall    = "systemctl --user kill --kill-whom=main -s HUP xena-tokend.service"
 	tokenCall  = sshCfg + "test -s /home/dev/.config/xena/github-token"
 	healthCall = "agent health"
 	jiraPut    = "agent secret-put jira-token"
@@ -44,6 +46,8 @@ const (
 	wantDaemon  = "touch your YubiKey to unlock the GitHub token service"
 	wantWaiting = "starting the GitHub token service: take your finger off the YubiKey and touch it when the " +
 		"desktop notification asks; if a touch does nothing, wait for the next notification"
+	wantWaking = "asking the running GitHub token service for a token: if it asks for a touch, take your finger " +
+		"off the YubiKey and touch it when the desktop notification asks"
 	wantLogin = "Log in to Claude in the VM: type /login, choose your Claude subscription, open the link on this " +
 		"desktop, check that the consent screen names Claude Code, paste the code, then type /exit."
 )
@@ -153,7 +157,8 @@ func TestProvisioner_Provision(t *testing.T) {
 			{Match: versionCall, Out: "2.1.0 (Claude Code)\n"},
 			{Match: settingCall},
 			{Match: clearCall},
-			{Match: daemonCall},
+			{Match: activeCall, Out: "active\n"},
+			{Match: hupCall},
 			{Match: tokenCall, Err: errFake},
 			{Match: tokenCall},
 			{Match: jiraPut},
@@ -186,9 +191,9 @@ func TestProvisioner_Provision(t *testing.T) {
 	}
 
 	tokenNeverLines := slices.Concat(
-		[]string{exitCall, healthCall, versionCall, settingCall, clearCall, daemonCall},
+		[]string{exitCall, healthCall, versionCall, settingCall, clearCall, activeCall, hupCall},
 		missedTouches,
-		[]string{daemonCall},
+		[]string{activeCall, hupCall},
 		missedTouches,
 		[]string{exitCall},
 	)
@@ -199,25 +204,37 @@ func TestProvisioner_Provision(t *testing.T) {
 	}
 
 	tokenNever := slices.Concat(
-		happy()[:6],
+		happy()[:7],
 		missedChecks,
-		[]response{{Match: daemonCall}},
+		[]response{{Match: activeCall, Out: "active\n"}, {Match: hupCall}},
 		missedChecks,
 		[]response{{Match: exitCall}},
 	)
 
 	secondRestartFails := slices.Concat(
-		happy()[:6],
+		happy()[:7],
 		missedChecks,
-		[]response{{Match: daemonCall, Err: errFake}, {Match: exitCall}},
+		[]response{{Match: activeCall, Out: "active\n"}, {Match: hupCall, Err: errFake}, {Match: exitCall}},
 	)
 
-	afterToken := happy()[8:]
+	afterToken := happy()[9:]
 	tokenRetry := slices.Concat(
-		happy()[:6],
+		happy()[:7],
 		missedChecks,
-		[]response{{Match: daemonCall}, {Match: tokenCall}},
+		[]response{{Match: activeCall, Out: "active\n"}, {Match: hupCall}, {Match: tokenCall}},
 		afterToken,
+	)
+
+	inactive := response{Match: activeCall, Err: errFake}
+	coldStart := slices.Concat(happy()[:5], []response{inactive, {Match: daemonCall}}, happy()[7:])
+	starting := slices.Concat(
+		happy()[:5],
+		[]response{{Match: activeCall, Out: "activating\n"}, {Match: daemonCall}},
+		happy()[7:],
+	)
+	coldRestartFails := slices.Concat(
+		happy()[:5],
+		[]response{inactive, {Match: daemonCall, Err: errFake}, {Match: exitCall}},
 	)
 
 	allLines := []string{
@@ -226,7 +243,8 @@ func TestProvisioner_Provision(t *testing.T) {
 		versionCall,
 		settingCall,
 		clearCall,
-		daemonCall,
+		activeCall,
+		hupCall,
 		tokenCall,
 		tokenCall,
 		jiraPut,
@@ -240,7 +258,13 @@ func TestProvisioner_Provision(t *testing.T) {
 		exitCall,
 	}
 
-	tokenRetryLines := slices.Concat(allLines[:6], missedTouches, []string{daemonCall, tokenCall}, allLines[8:])
+	tokenRetryLines := slices.Concat(
+		allLines[:7],
+		missedTouches,
+		[]string{activeCall, hupCall, tokenCall},
+		allLines[9:],
+	)
+	coldStartLines := slices.Concat(allLines[:5], []string{activeCall, daemonCall}, allLines[7:])
 
 	upTo := func(last string) []string {
 		i := slices.Index(allLines[1:], last) + 1
@@ -338,9 +362,21 @@ func TestProvisioner_Provision(t *testing.T) {
 			wantPrefix: "checking managed settings hooks: ",
 		},
 		{
-			name:          "happy path - restarts the token daemon when the first touch is missed",
+			name:          "happy path - signals the token service again when the token is slow",
 			responses:     tokenRetry,
 			wantLines:     tokenRetryLines,
+			wantFreshGone: true,
+		},
+		{
+			name:          "happy path - restarts the token service when it is not running",
+			responses:     coldStart,
+			wantLines:     coldStartLines,
+			wantFreshGone: true,
+		},
+		{
+			name:          "happy path - restarts the token service while it is still starting",
+			responses:     starting,
+			wantLines:     coldStartLines,
 			wantFreshGone: true,
 		},
 		{
@@ -354,7 +390,7 @@ func TestProvisioner_Provision(t *testing.T) {
 			name:       "error - jira token unreadable",
 			responses:  happy(),
 			getErr:     errFake,
-			wantLines:  append(slices.Clone(allLines[:8]), exitCall),
+			wantLines:  append(slices.Clone(allLines[:9]), exitCall),
 			wantPrefix: "reading jira bot token: ",
 		},
 		{
@@ -384,15 +420,21 @@ func TestProvisioner_Provision(t *testing.T) {
 			wantPrefix: "pushing github token: ",
 		},
 		{
-			name:       "error - token daemon restart fails",
-			responses:  replace(daemonCall, response{Match: daemonCall, Err: errFake}),
-			wantLines:  upTo(daemonCall),
+			name:       "error - token service restart fails",
+			responses:  coldRestartFails,
+			wantLines:  slices.Concat(allLines[:5], []string{activeCall, daemonCall, exitCall}),
 			wantPrefix: "pushing github token: ",
 		},
 		{
-			name:       "error - second token daemon restart fails",
+			name:       "error - token service signal fails",
+			responses:  replace(hupCall, response{Match: hupCall, Err: errFake}),
+			wantLines:  upTo(hupCall),
+			wantPrefix: "pushing github token: ",
+		},
+		{
+			name:       "error - second token service signal fails",
 			responses:  secondRestartFails,
-			wantLines:  slices.Concat(allLines[:6], missedTouches, []string{daemonCall, exitCall}),
+			wantLines:  slices.Concat(allLines[:7], missedTouches, []string{activeCall, hupCall, exitCall}),
 			wantPrefix: "pushing github token: ",
 		},
 		{
@@ -428,7 +470,7 @@ func TestProvisioner_Provision(t *testing.T) {
 		{
 			name:          "error - used vm is not logged in",
 			usedVM:        true,
-			responses:     slices.Concat(happy()[:14], []response{{Match: exitCall}}),
+			responses:     slices.Concat(happy()[:15], []response{{Match: exitCall}}),
 			wantErr:       ErrUsedVM,
 			wantPrefix:    "logging in to claude: ",
 			wantLines:     upTo(credsCall),
@@ -444,7 +486,7 @@ func TestProvisioner_Provision(t *testing.T) {
 		{
 			name:       "error - unreadable marker fails closed",
 			lockState:  true,
-			responses:  slices.Concat(happy()[:14], []response{{Match: exitCall}}),
+			responses:  slices.Concat(happy()[:15], []response{{Match: exitCall}}),
 			wantErr:    ErrUsedVM,
 			wantPrefix: "logging in to claude: ",
 			wantLines:  upTo(credsCall),
@@ -553,10 +595,14 @@ func TestProvisioner_Provision(t *testing.T) {
 				require.Contains(t, outAt[versionCall], wantTouch)
 			}
 
+			require.NotContains(t, out.String(), wantDaemon)
+			restarts := len(slices.DeleteFunc(slices.Clone(lines), func(l string) bool { return l != daemonCall }))
+			require.Equal(t, restarts, strings.Count(out.String(), wantWaiting))
+			signals := len(slices.DeleteFunc(slices.Clone(lines), func(l string) bool { return l != hupCall }))
+			require.Equal(t, signals, strings.Count(out.String(), wantWaking))
+
 			if slices.Contains(lines, daemonCall) {
-				require.NotContains(t, outAt[daemonCall], wantDaemon)
-				restarts := len(slices.DeleteFunc(slices.Clone(lines), func(l string) bool { return l != daemonCall }))
-				require.Equal(t, restarts, strings.Count(outAt[daemonCall], wantWaiting))
+				require.Contains(t, outAt[daemonCall], wantWaiting)
 			}
 
 			if slices.Contains(lines, loginCall) {

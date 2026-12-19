@@ -37,12 +37,15 @@ const (
 )
 
 func main() {
+	hangup := make(chan os.Signal, 1)
+	signal.Notify(hangup, syscall.SIGHUP)
+
 	useTerminal(terminal)
 
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	err := run(ctx, os.Args[1:], logger)
+	err := run(ctx, os.Args[1:], logger, hangup)
 	stop()
 
 	if err != nil {
@@ -51,7 +54,7 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, args []string, logger *slog.Logger) error {
+func run(ctx context.Context, args []string, logger *slog.Logger, hangup <-chan os.Signal) error {
 	flags := flag.NewFlagSet("xena-tokend", flag.ContinueOnError)
 	flags.SetOutput(os.Stdout)
 	dryRun := flags.Bool("dry-run", false, "mint and revoke one token without touching the VM")
@@ -90,6 +93,7 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 		Runner: runner,
 		Now:    time.Now,
 		Logger: logger,
+		Wake:   wakeOnHangup(ctx, hangup),
 	}
 
 	return loop.Run(ctx)

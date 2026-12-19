@@ -32,6 +32,7 @@ type Loop struct {
 	Runner vmexec.Runner
 	Now    func() time.Time
 	Logger *slog.Logger
+	Wake   <-chan struct{}
 	minter Minter
 	until  time.Time
 	failed int
@@ -81,6 +82,8 @@ func (l *Loop) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-time.After(wait):
+		case <-l.Wake:
+			l.Logger.Info("woken to push a token now")
 		}
 	}
 }

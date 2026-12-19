@@ -93,7 +93,7 @@ func TestRun(t *testing.T) {
 			logger := slog.New(slog.DiscardHandler)
 
 			// when
-			err := run(context.Background(), tt.args, logger)
+			err := run(context.Background(), tt.args, logger, nil)
 
 			// then
 			require.Error(t, err)
@@ -118,7 +118,7 @@ func TestRun(t *testing.T) {
 		logger := slog.New(slog.DiscardHandler)
 
 		// when
-		err := run(context.Background(), []string{"--help"}, logger)
+		err := run(context.Background(), []string{"--help"}, logger, nil)
 
 		// then
 		require.NoError(t, err)
