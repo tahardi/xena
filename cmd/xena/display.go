@@ -35,6 +35,7 @@ type displayDeps struct {
 	run     func(ctx context.Context, name string, args ...string) error
 	desktop touchShower
 	out     io.Writer
+	ready   io.Writer
 	logger  *slog.Logger
 	timeout time.Duration
 	poll    time.Duration
@@ -46,6 +47,7 @@ func defaultDisplayDeps(logger *slog.Logger) displayDeps {
 		run:     runDisplayCommand,
 		desktop: notify.Desktop{Run: notify.ExecRun},
 		out:     os.Stderr,
+		ready:   os.Stdout,
 		logger:  logger,
 		timeout: displayTimeout,
 		poll:    displayPoll,
@@ -96,6 +98,8 @@ func runDisplay(ctx context.Context, deps displayDeps, stateDir, sshConfig strin
 	if err != nil {
 		return err
 	}
+
+	_, _ = fmt.Fprintln(deps.ready, "xena: display ready")
 
 	err = deps.run(ctx, display.ViewerPath(), display.ViewerArgs(local)...)
 	if ctx.Err() != nil {

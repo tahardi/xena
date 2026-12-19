@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -85,13 +86,16 @@ func TestRunDisplay(t *testing.T) {
 		fake        *fakeDisplay
 		notifyErr   error
 		stale       bool
+		readyFails  bool
 		wantErr     string
+		wantReady   string
 		wantRan     bool
 		wantStopped bool
 	}{
 		{
 			name:        "happy path - socket appears and viewer exits",
 			fake:        &fakeDisplay{makeSock: true},
+			wantReady:   "xena: display ready\n",
 			wantRan:     true,
 			wantStopped: true,
 		},
@@ -99,6 +103,14 @@ func TestRunDisplay(t *testing.T) {
 			name:        "happy path - stale socket is removed first",
 			fake:        &fakeDisplay{makeSock: true},
 			stale:       true,
+			wantReady:   "xena: display ready\n",
+			wantRan:     true,
+			wantStopped: true,
+		},
+		{
+			name:        "happy path - viewer opens when the ready line cannot be written",
+			fake:        &fakeDisplay{makeSock: true},
+			readyFails:  true,
 			wantRan:     true,
 			wantStopped: true,
 		},
@@ -106,12 +118,14 @@ func TestRunDisplay(t *testing.T) {
 			name:        "happy path - notification fails",
 			fake:        &fakeDisplay{makeSock: true},
 			notifyErr:   errFakeNotify,
+			wantReady:   "xena: display ready\n",
 			wantRan:     true,
 			wantStopped: true,
 		},
 		{
 			name:        "happy path - ctrl-c while the viewer is open",
 			fake:        &fakeDisplay{makeSock: true, cancelRun: true, runErr: errFakeViewer},
+			wantReady:   "xena: display ready\n",
 			wantRan:     true,
 			wantStopped: true,
 		},
@@ -148,6 +162,7 @@ func TestRunDisplay(t *testing.T) {
 			name:        "error - viewer fails",
 			fake:        &fakeDisplay{makeSock: true, runErr: errFakeViewer},
 			wantErr:     "running vncviewer: exit status 1",
+			wantReady:   "xena: display ready\n",
 			wantRan:     true,
 			wantStopped: true,
 		},
@@ -171,11 +186,18 @@ func TestRunDisplay(t *testing.T) {
 			tt.fake.cancel = cancel
 			shower := &fakeShower{err: tt.notifyErr}
 			var out bytes.Buffer
+			var readyBuf bytes.Buffer
+			var ready io.Writer = &readyBuf
+			if tt.readyFails {
+				ready = failingWriter{}
+			}
+
 			deps := displayDeps{
 				start:   tt.fake.start,
 				run:     tt.fake.run,
 				desktop: shower,
 				out:     &out,
+				ready:   ready,
 				logger:  slog.New(slog.DiscardHandler),
 				timeout: 20 * time.Millisecond,
 				poll:    time.Millisecond,
@@ -191,6 +213,7 @@ func TestRunDisplay(t *testing.T) {
 			require.Equal(t, tt.wantStopped, tt.fake.stopped)
 
 			require.Equal(t, "touch your YubiKey to open the VM display\n", out.String())
+			require.Equal(t, tt.wantReady, readyBuf.String())
 			require.Equal(t, []string{"Touch your YubiKey: to open the VM display"}, shower.shown)
 			require.Equal(t, []bool{true}, shower.critical)
 			require.Equal(t, "ssh", tt.fake.started[0])
