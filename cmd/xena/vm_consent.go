@@ -16,7 +16,7 @@ var consentLines = map[string][]string{
 		"touch your YubiKey to unlock the new disk with a secret from the store",
 		"touch your YubiKey to read the Jira bot token",
 		"ask the GitHub token service to push a token, which asks for a touch when its key is locked or it restarts",
-		"open an SSH session to the vm, which asks for a touch",
+		"open an SSH session to the vm only for the Claude login, which asks for a touch",
 		"clone the configured repos into the vm",
 	},
 	"rebuild": {
@@ -25,14 +25,14 @@ var consentLines = map[string][]string{
 		"touch your YubiKey to unlock the new disk with a secret from the store",
 		"touch your YubiKey to read the Jira bot token",
 		"ask the GitHub token service to push a token, which asks for a touch when its key is locked or it restarts",
-		"open an SSH session to the vm, which asks for a touch",
+		"open an SSH session to the vm only for the Claude login, which asks for a touch",
 		"clone the configured repos into the vm",
 	},
 	"provision": {
 		"use admin access to check the vm is running",
 		"touch your YubiKey to read the Jira bot token",
 		"ask the GitHub token service to push a token, which asks for a touch when its key is locked or it restarts",
-		"open an SSH session to the vm, which asks for a touch",
+		"open an SSH session to the vm only for the Claude login, which asks for a touch",
 		"clone the configured repos into the vm",
 	},
 	"start": {

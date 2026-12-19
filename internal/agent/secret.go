@@ -10,13 +10,14 @@ import (
 )
 
 const (
-	dirMode  = 0o700
-	fileMode = 0o600
+	dirMode    = 0o700
+	fileMode   = 0o600
+	jiraSecret = "jira-token"
 )
 
 func isSecretName(name string) bool {
 	switch name {
-	case "jira-token", "aws-credentials", "gcp-token":
+	case jiraSecret, "aws-credentials", "gcp-token":
 		return true
 	default:
 		return false
@@ -60,8 +61,35 @@ func (a *Agent) writeSecret(name string) error {
 		return fmt.Errorf("setting mode on %s: %w", name, err)
 	}
 
-	if err := os.Rename(tmp.Name(), filepath.Join(dir, name)); err != nil {
+	path := filepath.Join(dir, name)
+	if err := os.Rename(tmp.Name(), path); err != nil {
 		return fmt.Errorf("replacing %s: %w", name, err)
+	}
+
+	if name == jiraSecret {
+		return a.linkJiraEnv(path)
+	}
+
+	return nil
+}
+
+func (a *Agent) linkJiraEnv(target string) error {
+	dir := filepath.Join(a.home, ".config", "jira")
+	if err := os.MkdirAll(dir, dirMode); err != nil {
+		return fmt.Errorf("linking jira env: %w", err)
+	}
+
+	tmp := filepath.Join(dir, ".env.link")
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("linking jira env: %w", err)
+	}
+
+	if err := os.Symlink(target, tmp); err != nil {
+		return fmt.Errorf("linking jira env: %w", err)
+	}
+
+	if err := os.Rename(tmp, filepath.Join(dir, "env")); err != nil {
+		return fmt.Errorf("linking jira env: %w", err)
 	}
 
 	return nil
