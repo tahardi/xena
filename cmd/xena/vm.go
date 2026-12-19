@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/tahardi/xena/internal/config"
@@ -22,6 +23,7 @@ import (
 const (
 	vmPollEvery  = 5 * time.Second
 	snapshotArgs = 2
+	scratchArgs  = 2
 	commitArgs   = 2
 )
 
@@ -53,6 +55,10 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 		if len(args) != snapshotArgs {
 			return fmt.Errorf("checking arguments: %w", errMissingSnapshotName)
 		}
+	case "scratch":
+		if len(args) != scratchArgs || (args[1] != "build" && args[1] != "destroy") {
+			return fmt.Errorf("%w: vm %s", errUnknownCommand, strings.Join(args, " "))
+		}
 	case "instructions":
 		if len(args) < commitArgs {
 			return fmt.Errorf("checking arguments: %w", errMissingCommit)
@@ -65,13 +71,22 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 		return fmt.Errorf("%w: vm %s", errUnknownCommand, sub)
 	}
 
-	if err := consent(os.Stderr, vmIn, sub); err != nil {
+	consentKey := sub
+	if sub == "scratch" {
+		consentKey = sub + " " + args[1]
+	}
+
+	if err := consent(os.Stderr, vmIn, consentKey); err != nil {
 		return err
 	}
 
 	cfg, err := config.LoadVM(filepath.Join(config.RepoConfigDir(), "vm.yaml"))
 	if err != nil {
 		return err
+	}
+
+	if sub == "scratch" {
+		return runScratch(ctx, cfg, args[1], logger)
 	}
 
 	m, err := newMachine(cfg, logger)
@@ -144,18 +159,28 @@ func newMachine(cfg config.VM, logger *slog.Logger) (*vm.Machine, error) {
 		return nil, err
 	}
 
+	keys := touchKeyPaths(home)
+
 	return vm.NewMachine(
 		cfg,
 		config.VMDir(),
 		filepath.Join(config.ConfigDir(), "known_hosts"),
-		filepath.Join(home, ".ssh", "id_ed25519_sk.pub"),
-		filepath.Join(home, ".ssh", "id_ed25519_sk_backup.pub"),
-		filepath.Join(home, ".ssh", "id_ed25519_sk_carry.pub"),
+		keys[0],
+		keys[1],
+		keys[2],
 		store,
 		newTokendRotator(os.Stderr),
 		vmPollEvery,
 		logger,
 	), nil
+}
+
+func touchKeyPaths(home string) [3]string {
+	return [3]string{
+		filepath.Join(home, ".ssh", "id_ed25519_sk.pub"),
+		filepath.Join(home, ".ssh", "id_ed25519_sk_backup.pub"),
+		filepath.Join(home, ".ssh", "id_ed25519_sk_carry.pub"),
+	}
 }
 
 func buildVM(ctx context.Context, m *vm.Machine, cfg config.VM, logger *slog.Logger) error {
@@ -208,6 +233,7 @@ func provisionVM(ctx context.Context, m *vm.Machine, cfg config.VM, logger *slog
 	sshConfig := vmSSHConfigPath()
 	err = vm.WriteSSHConfig(
 		sshConfig,
+		vm.SSHHost,
 		cfg.Network.VMAddress,
 		filepath.Join(home, ".ssh", "id_ed25519_sk"),
 		filepath.Join(config.ConfigDir(), "known_hosts"),

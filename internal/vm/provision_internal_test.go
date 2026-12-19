@@ -80,7 +80,7 @@ func TestWriteSSHConfig(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "ssh_config")
 
 		// when
-		err := WriteSSHConfig(path, "192.168.150.10", "/h/.ssh/id_ed25519_sk", "/c/known_hosts", "/c")
+		err := WriteSSHConfig(path, SSHHost, "192.168.150.10", "/h/.ssh/id_ed25519_sk", "/c/known_hosts", "/c")
 
 		// then
 		require.NoError(t, err)
@@ -107,12 +107,34 @@ func TestWriteSSHConfig(t *testing.T) {
 		}, strings.Split(strings.TrimSuffix(string(content), "\n"), "\n"))
 	})
 
+	t.Run("happy path - scratch host", func(t *testing.T) {
+		// given
+		path := filepath.Join(t.TempDir(), "ssh_config")
+
+		// when
+		err := WriteSSHConfig(path, "xena-scratch", "192.168.150.11", "/h/key", "/c/scratch_known_hosts", "/c")
+
+		// then
+		require.NoError(t, err)
+
+		content, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Equal(t, "Host xena-scratch", strings.Split(string(content), "\n")[0])
+	})
+
 	t.Run("happy path - creates a missing parent directory", func(t *testing.T) {
 		// given
 		dir := filepath.Join(t.TempDir(), "nested")
 
 		// when
-		err := WriteSSHConfig(filepath.Join(dir, "ssh_config"), "192.168.150.10", "/h/key", "/c/known_hosts", "/c")
+		err := WriteSSHConfig(
+			filepath.Join(dir, "ssh_config"),
+			SSHHost,
+			"192.168.150.10",
+			"/h/key",
+			"/c/known_hosts",
+			"/c",
+		)
 
 		// then
 		require.NoError(t, err)
@@ -128,7 +150,14 @@ func TestWriteSSHConfig(t *testing.T) {
 		require.NoError(t, os.WriteFile(parent, nil, 0o600))
 
 		// when
-		err := WriteSSHConfig(filepath.Join(parent, "ssh_config"), "192.168.150.10", "/h/key", "/c/known_hosts", "/c")
+		err := WriteSSHConfig(
+			filepath.Join(parent, "ssh_config"),
+			SSHHost,
+			"192.168.150.10",
+			"/h/key",
+			"/c/known_hosts",
+			"/c",
+		)
 
 		// then
 		requireErr(t, err, nil, "writing ssh config: ")
@@ -139,7 +168,7 @@ func TestWriteSSHConfig(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "ssh_config")
 
 		// when
-		err := WriteSSHConfig(path, "example", "/h/.ssh/id_ed25519_sk", "/c/known_hosts", "/c")
+		err := WriteSSHConfig(path, SSHHost, "example", "/h/.ssh/id_ed25519_sk", "/c/known_hosts", "/c")
 
 		// then
 		require.ErrorIs(t, err, ErrInvalidAddress)

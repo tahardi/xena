@@ -54,6 +54,12 @@ var consentLines = map[string][]string{
 		"touch your YubiKey to unlock the vm disk with a secret from the store",
 		"restart the GitHub token service, which asks for a touch",
 	},
+	"scratch build": {
+		"use admin access to replace the scratch vm and its unencrypted disk, leaving the work vm alone",
+	},
+	"scratch destroy": {
+		"use admin access to remove the scratch vm, its disk, and its pinned host key",
+	},
 	"update": {
 		"use admin access to write this checkout's vm setup files through the guest agent",
 		"reload the vm services that read those files",

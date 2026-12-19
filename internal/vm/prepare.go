@@ -9,12 +9,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
+
+	"github.com/tahardi/xena/internal/config"
 )
 
 const (
 	preparedMaxAge = 7 * 24 * time.Hour
-	preparedSize   = "20G"
 )
 
 func (m *Machine) prepareImage(ctx context.Context, client *http.Client, base string, now time.Time) (string, error) {
@@ -80,28 +82,20 @@ func (m *Machine) makePreparedImage(ctx context.Context, base, prepared string, 
 }
 
 func (m *Machine) bootPreparedImage(ctx context.Context, base, tmp string, seed Seed) error {
-	_, err := m.run(ctx, nil, "qemu-img", "convert", "-f", "qcow2", "-O", "qcow2", base, tmp)
-	if err != nil {
+	if err := m.copyPlainImage(ctx, base, tmp, strconv.Itoa(config.PreparedDiskGiB)+"G"); err != nil {
 		return err
 	}
 
-	if err = os.Chmod(tmp, privateFile); err != nil {
-		return err
-	}
-
-	if _, err = m.run(ctx, nil, "qemu-img", "resize", "-f", "qcow2", tmp, preparedSize); err != nil {
-		return err
-	}
-
-	if err = m.writeSeedISO(ctx, seed, m.prepareSeedPath()); err != nil {
+	if err := m.writeSeedISO(ctx, seed, m.prepareSeedPath()); err != nil {
 		return fmt.Errorf("making prepare seed iso: %w", err)
 	}
 
-	if err = m.defineDomain(ctx, tmp, m.prepareSeedPath(), false); err != nil {
+	if err := m.defineDomain(ctx, tmp, m.prepareSeedPath(), false); err != nil {
 		return err
 	}
 
-	if err = checkStartable(); err != nil {
+	err := checkStartable()
+	if err != nil {
 		return err
 	}
 

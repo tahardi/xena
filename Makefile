@@ -55,6 +55,14 @@ vm: agent
 vm-rebuild: agent
 	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm rebuild
 
+.PHONY: vm-scratch
+vm-scratch: agent
+	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm scratch build
+
+.PHONY: vm-scratch-destroy
+vm-scratch-destroy: agent
+	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm scratch destroy
+
 .PHONY: vm-provision
 vm-provision: agent
 	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm provision
