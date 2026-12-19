@@ -92,6 +92,25 @@ func TestAgent_writeSecret(t *testing.T) {
 		require.Equal(t, "jira-fake", string(got))
 	})
 
+	t.Run("happy path - replaces an existing jira env file and leftover link", func(t *testing.T) {
+		// given
+		h := newHarness(t, "jira-fake-2")
+		dir := filepath.Join(h.agent.home, ".config", "jira")
+		writeFile(t, filepath.Join(dir, "env"), "old")
+		require.NoError(t, os.Symlink("/nowhere", filepath.Join(dir, ".env.link")))
+
+		// when
+		err := h.agent.writeSecret("jira-token")
+
+		// then
+		require.NoError(t, err)
+
+		target, err := os.Readlink(filepath.Join(dir, "env"))
+		require.NoError(t, err)
+		require.Equal(t, filepath.Join(h.agent.home, ".config", "xena", "jira-token"), target)
+		require.NoFileExists(t, filepath.Join(dir, ".env.link"))
+	})
+
 	t.Run("happy path - makes no link for other secrets", func(t *testing.T) {
 		// given
 		h := newHarness(t, "gcp-fake")

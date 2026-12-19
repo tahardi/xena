@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -130,6 +131,24 @@ func TestAgent_Run(t *testing.T) {
 			wantStderr: "refusing verb\n",
 		},
 		{name: "error - secret-clear no name", command: "secret-clear", wantCode: 2, wantStderr: "refusing verb\n"},
+		{
+			name:       "error - hooks-check without settings",
+			command:    "hooks-check",
+			wantCode:   1,
+			wantStderr: "reading managed settings: open " + "SETTINGS" + ": no such file or directory\n",
+		},
+		{
+			name:       "error - token-ready without token",
+			command:    "token-ready",
+			wantCode:   1,
+			wantStderr: "checking github token: finding the file missing or empty\n",
+		},
+		{
+			name:       "error - login-check without credentials",
+			command:    "login-check",
+			wantCode:   1,
+			wantStderr: "checking claude login: finding the file missing or empty\n",
+		},
 		{name: "error - repo-clone no name", command: "repo-clone", wantCode: 2, wantStderr: "refusing verb\n"},
 		{
 			name:       "error - repo-clone two names",
@@ -171,7 +190,7 @@ func TestAgent_Run(t *testing.T) {
 
 			// then
 			require.Equal(t, tt.wantCode, code, h.stderr.String())
-			require.Equal(t, tt.wantStderr, h.stderr.String())
+			require.Equal(t, strings.ReplaceAll(tt.wantStderr, "SETTINGS", h.agent.settings), h.stderr.String())
 
 			if tt.wantStdout != "" {
 				require.Equal(t, tt.wantStdout, h.stdout.String())

@@ -94,6 +94,35 @@ func TestSSH_Run(t *testing.T) {
 			wantSuffix: []string{"secret-put", "jira-token"},
 		},
 		{
+			name:       "happy path - repo-clone with repo name",
+			verb:       "repo-clone",
+			args:       []string{"tahardi/My.Repo_2"},
+			wantSuffix: []string{"repo-clone", "tahardi/My.Repo_2"},
+		},
+		{
+			name:    "error - repo-clone other owner",
+			verb:    "repo-clone",
+			args:    []string{"other/repo"},
+			wantErr: ErrInvalidArgument,
+		},
+		{
+			name:    "error - repo-clone with space",
+			verb:    "repo-clone",
+			args:    []string{"tahardi/x y"},
+			wantErr: ErrInvalidArgument,
+		},
+		{
+			name:    "error - repo-clone with semicolon",
+			verb:    "repo-clone",
+			args:    []string{"tahardi/x;id"},
+			wantErr: ErrInvalidArgument,
+		},
+		{
+			name:    "error - verb shaped like a repo",
+			verb:    "tahardi/xena",
+			wantErr: ErrInvalidArgument,
+		},
+		{
 			name:    "error - verb with shell characters",
 			verb:    "health;id",
 			wantErr: ErrInvalidArgument,

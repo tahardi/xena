@@ -37,6 +37,7 @@ const (
 	loginCall   = "interactive-ssh -F /c/ssh_config -t xena-dev -- claude"
 	loginCheck  = "agent login-check"
 	exitCall    = "ssh -F /c/ssh_config -O exit xena-dev"
+	wantTouch   = "touch your YubiKey to open the SSH session to the VM for the Claude login"
 	wantDaemon  = "touch your YubiKey to unlock the GitHub token service"
 	wantWaiting = "starting the GitHub token service: take your finger off the YubiKey and touch it when the " +
 		"desktop notification asks; if a touch does nothing, wait for the next notification"
@@ -622,8 +623,10 @@ func TestProvisioner_Provision(t *testing.T) {
 
 			if slices.Contains(lines, loginCall) {
 				require.Contains(t, outAt[loginCall], wantLogin)
+				require.Contains(t, outAt[loginCall], wantTouch)
 			} else {
 				require.NotContains(t, out.String(), wantLogin)
+				require.NotContains(t, out.String(), wantTouch)
 			}
 
 			firstClone := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "repo-clone") })

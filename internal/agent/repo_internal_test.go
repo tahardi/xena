@@ -57,6 +57,29 @@ func TestAgent_cloneRepo(t *testing.T) {
 		require.Equal(t, "clone -- https://github.com/tahardi/xena "+dest+"\n", string(calls))
 	})
 
+	t.Run("happy path - passes the proxy settings to git", func(t *testing.T) {
+		// given
+		h := newHarness(t, "")
+		t.Setenv("HTTPS_PROXY", "http://192.168.150.1:3128")
+		t.Setenv("NO_PROXY", "localhost")
+		t.Setenv("XENA_UNRELATED", "leak")
+		envFile := filepath.Join(h.tmp, "git-env")
+		writeScript(t, h.agent.git, "env >\""+envFile+"\"\n")
+
+		// when
+		err := h.agent.cloneRepo(context.Background(), "tahardi/xena")
+
+		// then
+		require.NoError(t, err)
+
+		env, err := os.ReadFile(envFile)
+		require.NoError(t, err)
+		require.Contains(t, string(env), "HTTPS_PROXY=http://192.168.150.1:3128\n")
+		require.Contains(t, string(env), "NO_PROXY=localhost\n")
+		require.Contains(t, string(env), "GIT_TERMINAL_PROMPT=0\n")
+		require.NotContains(t, string(env), "XENA_UNRELATED")
+	})
+
 	t.Run("happy path - skips a repo already there", func(t *testing.T) {
 		// given
 		h := newHarness(t, "")

@@ -28,6 +28,7 @@ const (
 	jiraVMSecret  = "jira-token"
 	memoryExists  = 3
 	freshMarker   = "vm-fresh"
+	touchText     = "touch your YubiKey to open the SSH session to the VM for the Claude login"
 	loginText     = "Log in to Claude in the VM: type /login, choose your Claude subscription, " +
 		"open the link on this desktop, check that the consent screen names Claude Code, paste the code, " +
 		"then type /exit."
@@ -317,6 +318,7 @@ func (p *Provisioner) login(ctx context.Context) error {
 	}
 
 	_, _ = fmt.Fprintln(p.out, loginText)
+	_, _ = fmt.Fprintln(p.out, touchText)
 
 	if err := p.interactive(ctx, "ssh", "-F", p.sshConfig, "-t", SSHHost, "--", "claude"); err != nil {
 		return fmt.Errorf("logging in to claude: %w", err)
