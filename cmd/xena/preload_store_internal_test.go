@@ -10,9 +10,11 @@ import (
 )
 
 type fakeSecretStore struct {
-	values map[string]string
-	gets   []string
-	putErr error
+	values   map[string]string
+	gets     []string
+	returned [][]byte
+	puts     int
+	putErr   error
 }
 
 func (s *fakeSecretStore) Get(_ context.Context, name string) ([]byte, error) {
@@ -23,10 +25,15 @@ func (s *fakeSecretStore) Get(_ context.Context, name string) ([]byte, error) {
 		return nil, errStore
 	}
 
-	return []byte(value), nil
+	data := []byte(value)
+	s.returned = append(s.returned, data)
+
+	return data, nil
 }
 
 func (s *fakeSecretStore) Put(name string, value io.Reader) error {
+	s.puts++
+
 	if s.putErr != nil {
 		return s.putErr
 	}
@@ -77,6 +84,9 @@ func TestNewPreloadStore(t *testing.T) {
 
 			require.ErrorIs(t, err, errStore)
 			require.True(t, strings.HasPrefix(err.Error(), tt.wantErrPrefix), err.Error())
+			for _, value := range inner.returned {
+				require.Equal(t, make([]byte, len(value)), value)
+			}
 		})
 	}
 }
@@ -140,17 +150,21 @@ func TestPreloadStore_Get(t *testing.T) {
 
 func TestPreloadStore_Put(t *testing.T) {
 	tests := []struct {
-		name      string
-		putErr    error
-		wantGet   string
-		wantGets  []string
-		wantInner string
+		name          string
+		value         io.Reader
+		putErr        error
+		wantErrPrefix string
+		wantGet       string
+		wantGets      []string
+		wantInner     string
+		wantPuts      int
 	}{
 		{
 			name:      "happy path - serves the saved value without a read",
 			wantGet:   "new-key",
 			wantGets:  []string{"vm-disk-key"},
 			wantInner: "new-key",
+			wantPuts:  1,
 		},
 		{
 			name:      "error - a failed save keeps the old value",
@@ -158,6 +172,15 @@ func TestPreloadStore_Put(t *testing.T) {
 			wantGet:   "old-key",
 			wantGets:  []string{"vm-disk-key"},
 			wantInner: "old-key",
+			wantPuts:  1,
+		},
+		{
+			name:          "error - reading the value fails",
+			value:         failingReader{},
+			wantErrPrefix: "reading secret ",
+			wantGet:       "old-key",
+			wantGets:      []string{"vm-disk-key"},
+			wantInner:     "old-key",
 		},
 	}
 
@@ -168,17 +191,28 @@ func TestPreloadStore_Put(t *testing.T) {
 			store, err := newPreloadStore(context.Background(), inner, "vm-disk-key")
 			require.NoError(t, err)
 
+			value := tt.value
+			if value == nil {
+				value = strings.NewReader("new-key")
+			}
+
 			// when
-			err = store.Put("vm-disk-key", strings.NewReader("new-key"))
+			err = store.Put("vm-disk-key", value)
 
 			// then
-			require.ErrorIs(t, err, tt.putErr)
+			if tt.wantErrPrefix != "" {
+				require.ErrorIs(t, err, errFakeRead)
+				require.True(t, strings.HasPrefix(err.Error(), tt.wantErrPrefix), err.Error())
+			} else {
+				require.ErrorIs(t, err, tt.putErr)
+			}
 
 			got, err := store.Get(context.Background(), "vm-disk-key")
 			require.NoError(t, err)
 			require.Equal(t, tt.wantGet, string(got))
 			require.Equal(t, tt.wantGets, inner.gets)
 			require.Equal(t, tt.wantInner, inner.values["vm-disk-key"])
+			require.Equal(t, tt.wantPuts, inner.puts)
 		})
 	}
 }

@@ -21,8 +21,6 @@ import (
 )
 
 const (
-	jiraBotEntry = "jira-bot-token"
-
 	vmPollEvery  = 5 * time.Second
 	snapshotArgs = 2
 	scratchArgs  = 2
@@ -91,8 +89,8 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 		return runScratch(ctx, cfg, args[1], logger)
 	}
 
-	if sub == "rebuild" {
-		return runRebuild(ctx, cfg, logger)
+	if sub == "build" || sub == "rebuild" {
+		return runBuild(ctx, sub, cfg, logger)
 	}
 
 	m, err := newMachine(cfg, logger)
@@ -102,8 +100,6 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 	defer func() { _ = m.Close() }()
 
 	switch sub {
-	case "build":
-		err = buildVM(ctx, m, cfg, nil, logger)
 	case "provision":
 		err = provisionVM(ctx, m, cfg, nil, logger)
 	case "start":
@@ -139,8 +135,8 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 	return nil
 }
 
-func runRebuild(ctx context.Context, cfg config.VM, logger *slog.Logger) error {
-	store, err := newRebuildStore(ctx, logger)
+func runBuild(ctx context.Context, sub string, cfg config.VM, logger *slog.Logger) error {
+	store, err := newBuildStore(ctx, logger)
 	if err != nil {
 		return err
 	}
@@ -152,21 +148,26 @@ func runRebuild(ctx context.Context, cfg config.VM, logger *slog.Logger) error {
 	}
 	defer func() { _ = m.Close() }()
 
-	if err = rebuildVM(ctx, m, cfg, store, logger); err != nil {
+	if sub == "build" {
+		err = buildVM(ctx, m, cfg, store, logger)
+	} else {
+		err = rebuildVM(ctx, m, cfg, store, logger)
+	}
+	if err != nil {
 		return err
 	}
 
-	logger.Info("vm command finished", "command", "rebuild")
+	logger.Info("vm command finished", "command", sub)
 	return nil
 }
 
-func newRebuildStore(ctx context.Context, logger *slog.Logger) (*preloadStore, error) {
+func newBuildStore(ctx context.Context, logger *slog.Logger) (*preloadStore, error) {
 	jira, err := newSecretTouchStore("read the Jira bot token", logger)
 	if err != nil {
 		return nil, err
 	}
 
-	return newPreloadStore(ctx, jira, jiraBotEntry)
+	return newPreloadStore(ctx, jira, vm.JiraBotEntry)
 }
 
 func printVMRecipe(out io.Writer, detail string, err error) error {

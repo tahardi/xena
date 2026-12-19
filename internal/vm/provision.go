@@ -24,7 +24,7 @@ const SSHHost = "xena-dev"
 const (
 	tokenAttempts = 60
 	vmHome        = "/home/dev"
-	jiraBotEntry  = "jira-bot-token"
+	JiraBotEntry  = "jira-bot-token"
 	jiraVMSecret  = "jira-token"
 	memoryExists  = 3
 	freshMarker   = "vm-fresh"
@@ -243,7 +243,7 @@ func (p *Provisioner) refreshTokenDaemon(ctx context.Context) error {
 }
 
 func (p *Provisioner) pushJiraToken(ctx context.Context) error {
-	env, err := p.secrets.Get(ctx, jiraBotEntry)
+	env, err := p.secrets.Get(ctx, JiraBotEntry)
 	if err != nil {
 		return fmt.Errorf("reading jira bot token: %w", err)
 	}
