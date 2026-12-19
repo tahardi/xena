@@ -50,7 +50,7 @@ func mapleVMConfig(path string) ([]byte, error) {
 
 	content, err := json.MarshalIndent(fields, "", "  ")
 	if err != nil {
-		return nil, fmt.Errorf("parsing maple vm config: %w", err)
+		return nil, fmt.Errorf("encoding maple vm config: %w", err)
 	}
 
 	return append(content, '\n'), nil

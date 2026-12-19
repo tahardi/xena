@@ -13,11 +13,13 @@ func TestAgent_writeMapleConfig(t *testing.T) {
 		name     string
 		stdin    string
 		existing string
+		looseDir bool
 		want     string
 		wantErr  error
 	}{
 		{name: "happy path - writes the config", stdin: `{"a":1}`, want: `{"a":1}`},
 		{name: "happy path - replaces existing config", stdin: `{"a":2}`, existing: `{"a":1}`, want: `{"a":2}`},
+		{name: "happy path - tightens a loose folder", stdin: `{"a":1}`, looseDir: true, want: `{"a":1}`},
 		{name: "error - empty value keeps existing", existing: `{"a":1}`, want: `{"a":1}`, wantErr: ErrEmptyValue},
 	}
 
@@ -30,6 +32,11 @@ func TestAgent_writeMapleConfig(t *testing.T) {
 
 			if tt.existing != "" {
 				writeFile(t, path, tt.existing)
+			}
+
+			if tt.looseDir {
+				require.NoError(t, os.MkdirAll(dir, 0o700))
+				require.NoError(t, os.Chmod(dir, 0o755))
 			}
 
 			// when

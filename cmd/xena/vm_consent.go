@@ -17,6 +17,7 @@ var consentLines = map[string][]string{
 		"keep the new disk key in memory too, so unlocking the new disk needs no touch",
 		"ask the GitHub token service to push a token, which asks for a touch when its key is locked or it restarts",
 		"open an SSH session to the vm only for the Claude login, which asks for a touch",
+		"copy the desktop's Maple VM config, without its remote section, into the vm",
 		"clone the configured repos into the vm",
 	},
 	"rebuild": {
@@ -26,6 +27,7 @@ var consentLines = map[string][]string{
 		"keep the new disk key in memory too, so unlocking the new disk needs no touch",
 		"ask the GitHub token service to push a token, which asks for a touch when its key is locked or it restarts",
 		"open an SSH session to the vm only for the Claude login, which asks for a touch",
+		"copy the desktop's Maple VM config, without its remote section, into the vm",
 		"clone the configured repos into the vm",
 	},
 	"provision": {
@@ -33,6 +35,7 @@ var consentLines = map[string][]string{
 		"touch your YubiKey to read the Jira bot token",
 		"ask the GitHub token service to push a token, which asks for a touch when its key is locked or it restarts",
 		"open an SSH session to the vm only for the Claude login, which asks for a touch",
+		"copy the desktop's Maple VM config, without its remote section, into the vm",
 		"clone the configured repos into the vm",
 	},
 	"start": {
