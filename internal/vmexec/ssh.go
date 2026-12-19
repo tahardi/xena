@@ -7,6 +7,8 @@ import (
 	"io"
 	"os/exec"
 	"regexp"
+
+	"github.com/tahardi/xena/internal/agent"
 )
 
 var ErrInvalidArgument = errors.New("invalid argument")
@@ -30,8 +32,12 @@ func NewSSH(key, knownHosts, user, addr string) *SSH {
 }
 
 func (s *SSH) Run(ctx context.Context, verb string, args []string, stdin io.Reader) ([]byte, error) {
-	for _, a := range append([]string{verb}, args...) {
-		if !validWord.MatchString(a) {
+	if !validWord.MatchString(verb) {
+		return nil, fmt.Errorf("checking argument %q: %w", verb, ErrInvalidArgument)
+	}
+
+	for _, a := range args {
+		if !validWord.MatchString(a) && (verb != "repo-clone" || !agent.IsRepoName(a)) {
 			return nil, fmt.Errorf("checking argument %q: %w", a, ErrInvalidArgument)
 		}
 	}

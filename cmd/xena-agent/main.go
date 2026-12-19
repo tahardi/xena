@@ -29,8 +29,11 @@ func run() int {
 	a := agent.NewAgent(
 		home,
 		filepath.Join(filepath.Dir(exe), "guard"),
+		"/etc/claude-code/managed-settings.json",
 		"/bin/bash",
 		"/usr/bin/sqlite3",
+		"/usr/local/bin/claude",
+		"/usr/bin/git",
 		os.Stdin,
 		os.Stdout,
 		os.Stderr,

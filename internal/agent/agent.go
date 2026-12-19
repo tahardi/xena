@@ -23,14 +23,18 @@ var (
 	ErrUnsafeArchive = errors.New("refusing import: archive holds links, special files, or paths outside it")
 	ErrUnsafeSchema  = errors.New("refusing import: dump holds a schema row that is not an allowed full-text table")
 
-	validCommand = regexp.MustCompile(`^[a-z0-9 -]+$`)
+	validCommand = regexp.MustCompile(`^[A-Za-z0-9 ._/-]+$`)
+	validName    = regexp.MustCompile(`^[a-z0-9-]+$`)
 )
 
 type Agent struct {
 	home     string
 	guardDir string
+	settings string
 	bash     string
 	sqlite   string
+	claude   string
+	git      string
 	stdin    io.Reader
 	stdout   io.Writer
 	stderr   io.Writer
@@ -39,8 +43,11 @@ type Agent struct {
 func NewAgent(
 	home string,
 	guardDir string,
+	settings string,
 	bash string,
 	sqlite string,
+	claude string,
+	git string,
 	stdin io.Reader,
 	stdout io.Writer,
 	stderr io.Writer,
@@ -48,8 +55,11 @@ func NewAgent(
 	return &Agent{
 		home:     home,
 		guardDir: guardDir,
+		settings: settings,
 		bash:     bash,
 		sqlite:   sqlite,
+		claude:   claude,
+		git:      git,
 		stdin:    stdin,
 		stdout:   stdout,
 		stderr:   stderr,
@@ -87,7 +97,19 @@ func (a *Agent) dispatch(ctx context.Context, command string) (int, error) {
 		return result(a.exportMemory(ctx))
 	case verb == "memory-import" && len(args) == 0:
 		return result(a.importMemory(ctx))
-	case verb == "guard" && len(args) == 1:
+	case verb == "claude-version" && len(args) == 0:
+		return result(a.claudeVersion(ctx))
+	case verb == "hooks-check" && len(args) == 0:
+		return result(a.checkHooks())
+	case verb == "token-clear" && len(args) == 0:
+		return result(a.clearToken())
+	case verb == "token-ready" && len(args) == 0:
+		return result(a.tokenReady())
+	case verb == "login-check" && len(args) == 0:
+		return result(a.loginReady())
+	case verb == "repo-clone" && len(args) == 1 && IsRepoName(args[0]):
+		return result(a.cloneRepo(ctx, args[0]))
+	case verb == "guard" && len(args) == 1 && validName.MatchString(args[0]):
 		return a.runGuard(ctx, args[0])
 	default:
 		return result(ErrRefusedVerb)

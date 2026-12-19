@@ -22,27 +22,22 @@ import (
 const (
 	sshCfg      = "ssh -F /c/ssh_config xena-dev -- "
 	jiraEnv     = "JIRA_SITE=https://example.atlassian.net\nJIRA_EMAIL=bot@example.com\nJIRA_TOKEN=jira-fake-0000\n"
-	versionCall = sshCfg + "claude --version"
-	settingCall = sshCfg + "jq -e '.hooks | has(\"Notification\") and has(\"SessionStart\") and has(\"Stop\") and " +
-		"has(\"UserPromptSubmit\") and has(\"PreToolUse\")' /etc/claude-code/managed-settings.json"
-	clearCall  = sshCfg + "rm -f /home/dev/.config/xena/github-token"
-	daemonCall = "systemctl --user restart xena-tokend.service"
-	activeCall = "systemctl --user is-active xena-tokend.service"
-	hupCall    = "systemctl --user kill --kill-whom=main -s HUP xena-tokend.service"
-	tokenCall  = sshCfg + "test -s /home/dev/.config/xena/github-token"
-	healthCall = "agent health"
-	jiraPut    = "agent secret-put jira-token"
-	linkCall   = sshCfg + "mkdir -p /home/dev/.config/jira && " +
-		"ln -sfn /home/dev/.config/xena/jira-token /home/dev/.config/jira/env"
-	cloneXena = sshCfg + "test -d /home/dev/Documents/code/xena || " +
-		"git clone https://github.com/tahardi/xena /home/dev/Documents/code/xena"
-	cloneMaple = sshCfg + "test -d /home/dev/Documents/code/maple || " +
-		"git clone https://github.com/tahardi/maple /home/dev/Documents/code/maple"
+	versionCall = "agent claude-version"
+	settingCall = "agent hooks-check"
+	clearCall   = "agent token-clear"
+	daemonCall  = "systemctl --user restart xena-tokend.service"
+	activeCall  = "systemctl --user is-active xena-tokend.service"
+	hupCall     = "systemctl --user kill --kill-whom=main -s HUP xena-tokend.service"
+	tokenCall   = "agent token-ready"
+	healthCall  = "agent health"
+	jiraPut     = "agent secret-put jira-token"
+	cloneXena   = "agent repo-clone tahardi/xena"
+	cloneMaple  = "agent repo-clone tahardi/maple"
 	restoreCall = "memory restore true"
 	loginCall   = "interactive-ssh -F /c/ssh_config -t xena-dev -- claude"
-	credsCall   = sshCfg + "test -s /home/dev/.claude/.credentials.json"
+	loginCheck  = "agent login-check"
 	exitCall    = "ssh -F /c/ssh_config -O exit xena-dev"
-	wantTouch   = "touch your YubiKey to open the SSH session to the VM"
+	wantTouch   = "touch your YubiKey to open the SSH session to the VM for the Claude login"
 	wantDaemon  = "touch your YubiKey to unlock the GitHub token service"
 	wantWaiting = "starting the GitHub token service: take your finger off the YubiKey and touch it when the " +
 		"desktop notification asks; if a touch does nothing, wait for the next notification"
@@ -191,13 +186,12 @@ func TestProvisioner_Provision(t *testing.T) {
 			{Match: tokenCall, Err: errFake},
 			{Match: tokenCall},
 			{Match: jiraPut},
-			{Match: linkCall},
 			{Match: cloneXena},
 			{Match: cloneMaple},
 			{Match: restoreCall},
-			{Match: credsCall, Err: errFake},
+			{Match: loginCheck, Err: errFake},
 			{Match: loginCall},
-			{Match: credsCall},
+			{Match: loginCheck},
 			{Match: exitCall},
 		}
 	}
@@ -277,13 +271,12 @@ func TestProvisioner_Provision(t *testing.T) {
 		tokenCall,
 		tokenCall,
 		jiraPut,
-		linkCall,
 		cloneXena,
 		cloneMaple,
 		restoreCall,
-		credsCall,
+		loginCheck,
 		loginCall,
-		credsCall,
+		loginCheck,
 		exitCall,
 	}
 
@@ -311,7 +304,7 @@ func TestProvisioner_Provision(t *testing.T) {
 
 	loggedIn := func() []response {
 		rs := slices.DeleteFunc(happy(), func(r response) bool { return r.Match == loginCall })
-		i := slices.IndexFunc(rs, func(r response) bool { return r.Match == credsCall })
+		i := slices.IndexFunc(rs, func(r response) bool { return r.Match == loginCheck })
 
 		return slices.Delete(rs, i, i+1)
 	}
@@ -363,7 +356,7 @@ func TestProvisioner_Provision(t *testing.T) {
 		{
 			name:          "happy path - already logged in",
 			responses:     loggedIn(),
-			wantLines:     append(upTo(restoreCall)[:len(upTo(restoreCall))-1], credsCall, exitCall),
+			wantLines:     append(upTo(restoreCall)[:len(upTo(restoreCall))-1], loginCheck, exitCall),
 			wantFreshGone: true,
 		},
 		{
@@ -473,12 +466,6 @@ func TestProvisioner_Provision(t *testing.T) {
 			wantPrefix: "pushing jira token: ",
 		},
 		{
-			name:       "error - jira env link fails",
-			responses:  replace(linkCall, response{Match: linkCall, Err: errFake}),
-			wantLines:  upTo(linkCall),
-			wantPrefix: "linking jira env: ",
-		},
-		{
 			name:       "error - login session fails",
 			responses:  replace(loginCall, response{Match: loginCall, Err: errFake}),
 			wantLines:  upTo(loginCall),
@@ -499,32 +486,32 @@ func TestProvisioner_Provision(t *testing.T) {
 		{
 			name:          "error - used vm is not logged in",
 			usedVM:        true,
-			responses:     slices.Concat(happy()[:15], []response{{Match: exitCall}}),
+			responses:     slices.Concat(happy()[:14], []response{{Match: exitCall}}),
 			wantErr:       ErrUsedVM,
 			wantPrefix:    "logging in to claude: ",
-			wantLines:     upTo(credsCall),
+			wantLines:     upTo(loginCheck),
 			wantFreshGone: true,
 		},
 		{
 			name:          "happy path - used vm already logged in",
 			usedVM:        true,
 			responses:     loggedIn(),
-			wantLines:     append(upTo(restoreCall)[:len(upTo(restoreCall))-1], credsCall, exitCall),
+			wantLines:     append(upTo(restoreCall)[:len(upTo(restoreCall))-1], loginCheck, exitCall),
 			wantFreshGone: true,
 		},
 		{
 			name:       "error - unreadable marker fails closed",
 			lockState:  true,
-			responses:  slices.Concat(happy()[:15], []response{{Match: exitCall}}),
+			responses:  slices.Concat(happy()[:14], []response{{Match: exitCall}}),
 			wantErr:    ErrUsedVM,
 			wantPrefix: "logging in to claude: ",
-			wantLines:  upTo(credsCall),
+			wantLines:  upTo(loginCheck),
 		},
 		{
 			name:       "error - marker cannot be cleared",
 			freshDir:   true,
 			responses:  loggedIn(),
-			wantLines:  append(upTo(restoreCall)[:len(upTo(restoreCall))-1], credsCall, exitCall),
+			wantLines:  append(upTo(restoreCall)[:len(upTo(restoreCall))-1], loginCheck, exitCall),
 			wantPrefix: "clearing the fresh vm marker: ",
 		},
 		{
@@ -620,8 +607,8 @@ func TestProvisioner_Provision(t *testing.T) {
 				require.Equal(t, []string{jiraEnv}, jira)
 			}
 
-			if slices.Contains(lines, versionCall) {
-				require.Contains(t, outAt[versionCall], wantTouch)
+			for _, l := range lines {
+				require.False(t, strings.HasPrefix(l, sshCfg), "ssh session opened: %s", l)
 			}
 
 			require.NotContains(t, out.String(), wantDaemon)
@@ -636,11 +623,13 @@ func TestProvisioner_Provision(t *testing.T) {
 
 			if slices.Contains(lines, loginCall) {
 				require.Contains(t, outAt[loginCall], wantLogin)
+				require.Contains(t, outAt[loginCall], wantTouch)
 			} else {
 				require.NotContains(t, out.String(), wantLogin)
+				require.NotContains(t, out.String(), wantTouch)
 			}
 
-			firstClone := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "git clone") })
+			firstClone := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "repo-clone") })
 			if firstClone >= 0 {
 				tokenLine := slices.Index(lines, tokenCall)
 				require.GreaterOrEqual(t, tokenLine, 0)
