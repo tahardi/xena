@@ -252,24 +252,28 @@ func (s Store) Migrate(ctx context.Context) ([]string, []string, error) {
 	return moved, already, nil
 }
 
-func (s Store) WriteAll(ctx context.Context, bundle map[string][]byte, stamp string) error {
+func (s Store) WriteAll(ctx context.Context, bundle map[string][]byte, stamp string) (string, error) {
 	unlock, err := s.lock()
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	defer unlock()
 
 	current, err := s.Stamp()
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	if current != stamp {
-		return ErrChanged
+		return "", ErrChanged
 	}
 
-	return s.writeBundle(ctx, bundle)
+	if err := s.writeBundle(ctx, bundle); err != nil {
+		return "", err
+	}
+
+	return s.Stamp()
 }
 
 func (s Store) update(

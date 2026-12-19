@@ -41,15 +41,15 @@ func (s *fakeBundleStore) All(_ context.Context) (map[string][]byte, error) {
 	return out, nil
 }
 
-func (s *fakeBundleStore) WriteAll(_ context.Context, bundle map[string][]byte, stamp string) error {
+func (s *fakeBundleStore) WriteAll(_ context.Context, bundle map[string][]byte, stamp string) (string, error) {
 	s.writes++
 
 	if s.writeErr != nil {
-		return s.writeErr
+		return "", s.writeErr
 	}
 
 	if stamp != s.stamp {
-		return secrets.ErrChanged
+		return "", secrets.ErrChanged
 	}
 
 	s.stamp += "+"
@@ -59,7 +59,7 @@ func (s *fakeBundleStore) WriteAll(_ context.Context, bundle map[string][]byte, 
 		s.values[name] = string(value)
 	}
 
-	return nil
+	return s.stamp, nil
 }
 
 func (s *fakeBundleStore) announce(context.Context) {
@@ -251,6 +251,22 @@ func TestPreloadStore_Put(t *testing.T) {
 		// then
 		require.NoError(t, err)
 		require.Equal(t, "two", inner.values["vm-disk-key"])
+	})
+
+	t.Run("error - a change between two saves is not overwritten", func(t *testing.T) {
+		// given
+		inner := &fakeBundleStore{values: map[string]string{"jira-bot-token": "token"}, stamp: "v1"}
+		store := newFakePreload(inner)
+		require.NoError(t, store.Load(context.Background(), "jira-bot-token"))
+		require.NoError(t, store.Put("vm-disk-key", strings.NewReader("one")))
+		inner.stamp = "v2"
+
+		// when
+		err := store.Put("vm-disk-key", strings.NewReader("two"))
+
+		// then
+		require.ErrorIs(t, err, secrets.ErrChanged)
+		require.Equal(t, "one", inner.values["vm-disk-key"])
 	})
 
 	t.Run("error - a file changed since the load is not overwritten", func(t *testing.T) {

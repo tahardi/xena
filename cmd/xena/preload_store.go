@@ -15,7 +15,7 @@ var errNotLoaded = errors.New("refusing to save a secret before the secrets are 
 
 type bundleStore interface {
 	All(ctx context.Context) (map[string][]byte, error)
-	WriteAll(ctx context.Context, bundle map[string][]byte, stamp string) error
+	WriteAll(ctx context.Context, bundle map[string][]byte, stamp string) (string, error)
 	Stamp() (string, error)
 }
 
@@ -83,19 +83,14 @@ func (s *preloadStore) Put(name string, value io.Reader) error {
 	next := maps.Clone(s.values)
 	next[name] = data
 
-	if err := s.store.WriteAll(context.Background(), next, s.stamp); err != nil {
+	stamp, err := s.store.WriteAll(context.Background(), next, s.stamp)
+	if err != nil {
 		clear(data)
 		return fmt.Errorf("saving secret %s: %w", name, err)
 	}
 
 	clear(s.values[name])
 	s.values[name] = data
-
-	stamp, err := s.store.Stamp()
-	if err != nil {
-		return fmt.Errorf("checking saved secret %s: %w", name, err)
-	}
-
 	s.stamp = stamp
 
 	return nil

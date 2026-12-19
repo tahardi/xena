@@ -561,7 +561,7 @@ func TestStore_Bundle(t *testing.T) {
 		require.NoError(t, store.Put("b", strings.NewReader("made-up-b")))
 
 		// when
-		err = store.WriteAll(context.Background(), map[string][]byte{"a": []byte("made-up")}, stamp)
+		_, err = store.WriteAll(context.Background(), map[string][]byte{"a": []byte("made-up")}, stamp)
 
 		// then
 		require.ErrorIs(t, err, secrets.ErrChanged)
@@ -577,7 +577,7 @@ func TestStore_Bundle(t *testing.T) {
 		require.NoError(t, store.Put("a", strings.NewReader("made-up-a")))
 
 		// when
-		err := store.WriteAll(context.Background(), map[string][]byte{}, "")
+		_, err := store.WriteAll(context.Background(), map[string][]byte{}, "")
 
 		// then
 		require.ErrorIs(t, err, secrets.ErrChanged)
@@ -588,10 +588,14 @@ func TestStore_Bundle(t *testing.T) {
 		store := newStore(t)
 
 		// when
-		err := store.WriteAll(context.Background(), map[string][]byte{"a": []byte("made-up-a")}, "")
+		stamp, err := store.WriteAll(context.Background(), map[string][]byte{"a": []byte("made-up-a")}, "")
 
 		// then
 		require.NoError(t, err)
+
+		want, err := store.Stamp()
+		require.NoError(t, err)
+		assert.Equal(t, want, stamp)
 
 		got, err := store.Get(context.Background(), "a")
 		require.NoError(t, err)
