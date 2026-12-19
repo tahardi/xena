@@ -40,7 +40,8 @@ var consentLines = map[string][]string{
 		"touch your YubiKey to unlock the vm disk with a secret from the store",
 	},
 	"up": {
-		"use admin access to start the vm if it is off, and nothing at all if it is already running",
+		"use admin access to start the vm if it is off, resume it if it is paused, " +
+			"and nothing at all if it is already running",
 		"touch your YubiKey to unlock the vm disk, only when the vm has to start",
 	},
 	"stop": {

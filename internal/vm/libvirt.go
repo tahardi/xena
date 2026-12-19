@@ -20,9 +20,9 @@ var errUnknownSecret = errors.New("unknown secret")
 var domainStates = map[libvirt.DomainState]string{
 	libvirt.DomainNostate:     "no state",
 	libvirt.DomainRunning:     StateRunning,
-	libvirt.DomainBlocked:     "idle",
-	libvirt.DomainPaused:      "paused",
-	libvirt.DomainShutdown:    "in shutdown",
+	libvirt.DomainBlocked:     stateIdle,
+	libvirt.DomainPaused:      statePaused,
+	libvirt.DomainShutdown:    stateInShutdown,
 	libvirt.DomainShutoff:     stateShutOff,
 	libvirt.DomainCrashed:     "crashed",
 	libvirt.DomainPmsuspended: "pmsuspended",
@@ -35,6 +35,7 @@ type hypervisor interface {
 	SetSecretValue(ctx context.Context, uuid string, value []byte) error
 	UndefineSecret(ctx context.Context, uuid string) error
 	StartDomain(ctx context.Context, name string) error
+	ResumeDomain(ctx context.Context, name string) error
 	ShutdownDomain(ctx context.Context, name string) error
 	DestroyDomain(ctx context.Context, name string) error
 	UndefineDomain(ctx context.Context, name string) error
@@ -151,6 +152,10 @@ func (c *libvirtConn) UndefineSecret(ctx context.Context, uuid string) error {
 
 func (c *libvirtConn) StartDomain(ctx context.Context, name string) error {
 	return c.onDomain(ctx, name, (*libvirt.Libvirt).DomainCreate)
+}
+
+func (c *libvirtConn) ResumeDomain(ctx context.Context, name string) error {
+	return c.onDomain(ctx, name, (*libvirt.Libvirt).DomainResume)
 }
 
 func (c *libvirtConn) ShutdownDomain(ctx context.Context, name string) error {

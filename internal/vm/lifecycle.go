@@ -30,6 +30,9 @@ const (
 	diskKeyName       = "vm-disk-key"
 	StateRunning      = "running"
 	stateShutOff      = "shut off"
+	stateIdle         = "idle"
+	statePaused       = "paused"
+	stateInShutdown   = "in shutdown"
 	stateUndef        = "undefined"
 	networkName       = "xena"
 	seedDevice        = "sda"
@@ -121,6 +124,7 @@ var (
 	errInvalidImageSHA = errors.New("invalid image sha256")
 	errBooting         = errors.New("vm is still booting")
 	errNoVM            = errors.New("no vm defined, run make vm first")
+	errUnexpectedState = errors.New("vm is in a state up cannot fix, check it with virsh")
 
 	xmlFuncs       = template.FuncMap{"x": xmlText}
 	domainTemplate = template.Must(template.New("domain").Funcs(xmlFuncs).Parse(domainXML))
@@ -226,10 +230,21 @@ func (m *Machine) Up(ctx context.Context) (string, error) {
 	}
 
 	switch state {
-	case StateRunning:
-		return state, nil
+	case StateRunning, stateIdle:
+		return StateRunning, nil
 	case stateUndef:
 		return state, fmt.Errorf("bringing the vm up: %w", errNoVM)
+	case statePaused:
+		return state, m.resume(ctx)
+	case stateInShutdown:
+		m.logger.Info("waiting for vm to finish shutting down", "name", m.config.Name)
+
+		if err = m.waitShutOff(ctx); err != nil {
+			return state, fmt.Errorf("waiting for vm shutdown: %w", err)
+		}
+	case stateShutOff:
+	default:
+		return state, fmt.Errorf("bringing the vm up: %w: %s", errUnexpectedState, state)
 	}
 
 	if err = m.Start(ctx); err != nil {
@@ -255,19 +270,13 @@ func (m *Machine) Stop(ctx context.Context) error {
 		return fmt.Errorf("stopping vm: %w", err)
 	}
 
-	for range stopAttempts {
-		state, err := m.virt.DomainState(ctx, m.config.Name)
-		if err != nil {
-			return fmt.Errorf("reading vm state: %w", err)
-		}
+	err = m.waitShutOff(ctx)
+	if err == nil {
+		return nil
+	}
 
-		if state == stateShutOff {
-			return nil
-		}
-
-		if err = m.sleep(ctx); err != nil {
-			return fmt.Errorf("stopping vm: %w", err)
-		}
+	if !errors.Is(err, ErrTimeout) {
+		return fmt.Errorf("stopping vm: %w", err)
 	}
 
 	m.logger.Warn("vm did not shut down in time, forcing it off", "name", m.config.Name)
@@ -585,6 +594,35 @@ func checkStartable() error {
 	}
 
 	return nil
+}
+
+func (m *Machine) resume(ctx context.Context) error {
+	m.logger.Info("resuming paused vm", "name", m.config.Name)
+
+	if err := m.virt.ResumeDomain(ctx, m.config.Name); err != nil {
+		return fmt.Errorf("resuming vm: %w", err)
+	}
+
+	return m.waitLogin(ctx)
+}
+
+func (m *Machine) waitShutOff(ctx context.Context) error {
+	for range stopAttempts {
+		state, err := m.virt.DomainState(ctx, m.config.Name)
+		if err != nil {
+			return fmt.Errorf("reading vm state: %w", err)
+		}
+
+		if state == stateShutOff {
+			return nil
+		}
+
+		if err = m.sleep(ctx); err != nil {
+			return err
+		}
+	}
+
+	return ErrTimeout
 }
 
 func (m *Machine) start(ctx context.Context) error {

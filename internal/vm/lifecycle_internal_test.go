@@ -155,6 +155,11 @@ func (f fakeHypervisor) StartDomain(ctx context.Context, name string) error {
 	return err
 }
 
+func (f fakeHypervisor) ResumeDomain(ctx context.Context, name string) error {
+	_, err := f.exec.run(ctx, nil, "libvirt", "resume", name)
+	return err
+}
+
 func (f fakeHypervisor) ShutdownDomain(ctx context.Context, name string) error {
 	_, err := f.exec.run(ctx, nil, "libvirt", "shutdown", name)
 	return err
@@ -698,6 +703,66 @@ func TestMachine_Up(t *testing.T) {
 			responses: []response{{Match: stateCall, Out: "running\n"}},
 			wantCalls: []string{stateCall},
 			wantState: StateRunning,
+		},
+		{
+			name:      "happy path - treats an idle vm as running",
+			responses: []response{{Match: stateCall, Out: "idle\n"}},
+			wantCalls: []string{stateCall},
+			wantState: StateRunning,
+		},
+		{
+			name: "happy path - resumes a paused vm",
+			responses: slices.Concat(
+				[]response{{Match: stateCall, Out: "paused\n"}, {Match: lv + "resume xena-dev"}},
+				loginResponses(),
+			),
+			wantCalls: slices.Concat([]string{stateCall, lv + "resume xena-dev"}, loginCalls()),
+			wantState: "paused",
+		},
+		{
+			name: "error - resuming a paused vm fails",
+			responses: []response{
+				{Match: stateCall, Out: "paused\n"},
+				{Match: lv + "resume xena-dev", Err: errFake},
+			},
+			wantCalls:     []string{stateCall, lv + "resume xena-dev"},
+			wantState:     "paused",
+			wantErr:       errFake,
+			wantErrPrefix: "resuming vm: ",
+		},
+		{
+			name: "happy path - waits out a shutdown then starts",
+			responses: slices.Concat(
+				[]response{
+					{Match: stateCall, Out: "in shutdown\n"},
+					{Match: stateCall, Out: "in shutdown\n"},
+					{Match: stateCall, Out: "shut off\n"},
+				},
+				startResponses(nil, nil),
+				loginResponses(),
+			),
+			wantCalls: slices.Concat([]string{stateCall, stateCall, stateCall}, startCalls(), loginCalls()),
+			wantGets:  []string{"vm-disk-key"},
+			wantState: "in shutdown",
+		},
+		{
+			name: "error - shutdown never finishes",
+			responses: slices.Concat(
+				[]response{{Match: stateCall, Out: "in shutdown\n"}},
+				repeat(response{Match: stateCall, Out: "in shutdown\n"}, stopAttempts),
+			),
+			wantCalls:     repeatLine(stateCall, stopAttempts+1),
+			wantState:     "in shutdown",
+			wantErr:       ErrTimeout,
+			wantErrPrefix: "waiting for vm shutdown: ",
+		},
+		{
+			name:          "error - a state up cannot handle",
+			responses:     []response{{Match: stateCall, Out: "crashed\n"}},
+			wantCalls:     []string{stateCall},
+			wantState:     "crashed",
+			wantErr:       errUnexpectedState,
+			wantErrPrefix: "bringing the vm up: ",
 		},
 		{
 			name:          "error - no vm defined",

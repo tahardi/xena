@@ -69,7 +69,7 @@ func TestConsent(t *testing.T) {
 			in:            strings.NewReader("y\n"),
 			wantFirstLine: "xena vm up will:",
 			wantContains: []string{
-				"start the vm if it is off, and nothing at all if it is already running",
+				"start the vm if it is off, resume it if it is paused, and nothing at all if it is already running",
 				"only when the vm has to start",
 			},
 		},
