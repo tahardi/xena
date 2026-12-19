@@ -136,6 +136,69 @@ func TestRunSecrets_Migrate(t *testing.T) {
 		assert.NoFileExists(t, filepath.Join(store.Dir, "secrets.age"))
 	})
 
+	t.Run("happy path - migrate keeps names the bundle already holds", func(t *testing.T) {
+		// given
+		ctx := context.Background()
+		store := newSecretsStore(t)
+		require.NoError(t, store.Put("jira-bot-token", strings.NewReader("made-up-new")))
+		writeOldSecret(t, store, "jira-bot-token", "made-up-old")
+		writeOldSecret(t, store, "vm-disk-key", "made-up-disk")
+
+		var out bytes.Buffer
+
+		// when
+		err := runSecrets(ctx, store, []string{"migrate"}, strings.NewReader(""), &out)
+
+		// then
+		require.NoError(t, err)
+
+		want := "moved 1 secrets into one file, delete the old jira-bot-token.age, vm-disk-key.age files when you are happy\n"
+		assert.Equal(t, want, out.String())
+
+		got, err := store.Get(ctx, "jira-bot-token")
+		require.NoError(t, err)
+		assert.Equal(t, "made-up-new", string(got))
+	})
+
+	t.Run("happy path - a second migrate says the old files are already moved", func(t *testing.T) {
+		// given
+		ctx := context.Background()
+		store := newSecretsStore(t)
+		writeOldSecret(t, store, "vm-disk-key", "made-up-disk")
+		require.NoError(t, runSecrets(ctx, store, []string{"migrate"}, strings.NewReader(""), &bytes.Buffer{}))
+
+		var out bytes.Buffer
+
+		// when
+		err := runSecrets(ctx, store, []string{"migrate"}, strings.NewReader(""), &out)
+
+		// then
+		require.NoError(t, err)
+		assert.Equal(t, "nothing new to move, delete the old vm-disk-key.age files when you are happy\n", out.String())
+	})
+
+	t.Run("error - migrate onto a damaged bundle writes nothing", func(t *testing.T) {
+		// given
+		ctx := context.Background()
+		store := newSecretsStore(t)
+		writeOldSecret(t, store, "vm-disk-key", "made-up-disk")
+		bundle := filepath.Join(store.Dir, "secrets.age")
+		require.NoError(t, os.WriteFile(bundle, []byte("damaged"), 0o600))
+
+		var out bytes.Buffer
+
+		// when
+		err := runSecrets(ctx, store, []string{"migrate"}, strings.NewReader(""), &out)
+
+		// then
+		require.Error(t, err)
+		assert.Empty(t, out.String())
+
+		data, err := os.ReadFile(bundle)
+		require.NoError(t, err)
+		assert.Equal(t, "damaged", string(data))
+	})
+
 	t.Run("error - migrate when a file will not decrypt", func(t *testing.T) {
 		// given
 		ctx := context.Background()

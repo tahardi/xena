@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/tahardi/xena/internal/secrets"
@@ -71,23 +72,28 @@ func migrateSecrets(ctx context.Context, store secrets.Store, args []string, out
 		return errUsage
 	}
 
-	moved, err := store.Migrate(ctx)
+	moved, already, err := store.Migrate(ctx)
 	if err != nil {
 		return err
 	}
 
-	if len(moved) == 0 {
+	old := slices.Sorted(slices.Values(append(moved, already...)))
+	if len(old) == 0 {
 		_, err = fmt.Fprintln(out, "no old secret files to move")
 		return err
 	}
 
-	files := make([]string, len(moved))
-	for i, name := range moved {
+	files := make([]string, len(old))
+	for i, name := range old {
 		files[i] = name + ".age"
 	}
 
-	_, err = fmt.Fprintf(out, "moved %d secrets into one file, delete the old %s files when you are happy\n",
-		len(moved), strings.Join(files, ", "))
+	done := "nothing new to move"
+	if len(moved) > 0 {
+		done = fmt.Sprintf("moved %d secrets into one file", len(moved))
+	}
+
+	_, err = fmt.Fprintf(out, "%s, delete the old %s files when you are happy\n", done, strings.Join(files, ", "))
 	return err
 }
 

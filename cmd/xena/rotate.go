@@ -94,8 +94,14 @@ func runRotate(ctx context.Context, args []string, in io.Reader, out io.Writer) 
 		return fmt.Errorf("building secrets store: %w", err)
 	}
 
+	held := newPreloadStore(store, func(context.Context) {})
+	if err := held.Load(ctx, name); err != nil {
+		return err
+	}
+	defer held.Close()
+
 	rotation := inventory.Rotation{
-		Store:     store,
+		Store:     held,
 		Inventory: inventoryPath(),
 		Now:       time.Now,
 		Sleep:     inventory.Sleep,

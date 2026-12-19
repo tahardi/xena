@@ -18,6 +18,11 @@ type fakeBundleStore struct {
 	returned  [][]byte
 	writeErr  error
 	announced int
+	stamp     string
+}
+
+func (s *fakeBundleStore) Stamp() (string, error) {
+	return s.stamp, nil
 }
 
 func (s *fakeBundleStore) All(_ context.Context) (map[string][]byte, error) {
@@ -36,12 +41,18 @@ func (s *fakeBundleStore) All(_ context.Context) (map[string][]byte, error) {
 	return out, nil
 }
 
-func (s *fakeBundleStore) WriteAll(_ context.Context, bundle map[string][]byte) error {
+func (s *fakeBundleStore) WriteAll(_ context.Context, bundle map[string][]byte, stamp string) error {
 	s.writes++
 
 	if s.writeErr != nil {
 		return s.writeErr
 	}
+
+	if stamp != s.stamp {
+		return secrets.ErrChanged
+	}
+
+	s.stamp += "+"
 
 	s.values = map[string]string{}
 	for name, value := range bundle {
@@ -226,6 +237,36 @@ func TestPreloadStore_Put(t *testing.T) {
 			require.Equal(t, tt.wantWrites, inner.writes)
 		})
 	}
+
+	t.Run("happy path - two puts in a row both save", func(t *testing.T) {
+		// given
+		inner := &fakeBundleStore{values: map[string]string{"jira-bot-token": "token"}, stamp: "v1"}
+		store := newFakePreload(inner)
+		require.NoError(t, store.Load(context.Background(), "jira-bot-token"))
+		require.NoError(t, store.Put("vm-disk-key", strings.NewReader("one")))
+
+		// when
+		err := store.Put("vm-disk-key", strings.NewReader("two"))
+
+		// then
+		require.NoError(t, err)
+		require.Equal(t, "two", inner.values["vm-disk-key"])
+	})
+
+	t.Run("error - a file changed since the load is not overwritten", func(t *testing.T) {
+		// given
+		inner := &fakeBundleStore{values: map[string]string{"jira-bot-token": "token"}, stamp: "v1"}
+		store := newFakePreload(inner)
+		require.NoError(t, store.Load(context.Background(), "jira-bot-token"))
+		inner.stamp = "v2"
+
+		// when
+		err := store.Put("vm-disk-key", strings.NewReader("new-key"))
+
+		// then
+		require.ErrorIs(t, err, secrets.ErrChanged)
+		require.NotContains(t, inner.values, "vm-disk-key")
+	})
 
 	t.Run("error - a put before any load writes nothing", func(t *testing.T) {
 		// given

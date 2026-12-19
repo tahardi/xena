@@ -158,7 +158,7 @@ func TestServe(t *testing.T) {
 			ln, err := Listen(t.Context(), path)
 			require.NoError(t, err)
 
-			keyring := NewKeyring(mapStore{"vm-disk-key": "hello", "github-app-key": "app"}, time.Now, time.Hour)
+			keyring := NewKeyring(mapStore{"vm-disk-key": "hello", "github-app-key": "app"}, time.Now, time.Hour, served)
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan error, 1)
 			go func() { done <- Serve(ctx, ln, keyring, slog.New(slog.DiscardHandler)) }()
@@ -206,7 +206,7 @@ func TestServe(t *testing.T) {
 		ln, err := Listen(t.Context(), path)
 		require.NoError(t, err)
 
-		keyring := NewKeyring(mapStore{}, time.Now, time.Hour)
+		keyring := NewKeyring(mapStore{}, time.Now, time.Hour, served)
 		ctx, cancel := context.WithCancel(t.Context())
 
 		// when

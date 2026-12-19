@@ -34,6 +34,9 @@ var (
 	ErrNotFound    = errors.New("secret not found")
 	ErrInvalidName = errors.New("invalid secret name")
 
+	ErrNeedsMigrate = errors.New("secrets are still in one file per secret: run xena secrets migrate first")
+	ErrChanged      = errors.New("refusing to overwrite secrets that changed since they were read")
+
 	errBundleParse = errors.New("parsing secrets bundle: not a JSON object of names to values")
 
 	ownFile = []string{"touch-check"}
@@ -86,20 +89,13 @@ func (s Store) Put(name string, value io.Reader) error {
 		return fmt.Errorf("reading secret %s: %w", name, err)
 	}
 
-	bundle, err := s.readBundle(ctx, "update secret "+name)
-	if errors.Is(err, ErrNotFound) {
-		bundle, err = map[string][]byte{}, nil
-	}
+	err = s.update(ctx, "update secret "+name, false, func(bundle map[string][]byte) (bool, error) {
+		bundle[name] = data
+		return true, nil
+	})
 	if err != nil {
 		clear(data)
-		return fmt.Errorf("reading secrets for %s: %w", name, err)
-	}
-
-	defer clearBundle(bundle)
-
-	bundle[name] = data
-	if err := s.WriteAll(ctx, bundle); err != nil {
-		return fmt.Errorf("encrypting secret %s: %w", name, err)
+		return fmt.Errorf("storing secret %s: %w", name, err)
 	}
 
 	return nil
@@ -149,20 +145,25 @@ func (s Store) Version(name string) (string, error) {
 		path = s.path(name)
 	}
 
-	info, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("checking secret %s: %w", name, ErrNotFound)
-	}
+	stamp, err := stampOf(path)
 	if err != nil {
 		return "", fmt.Errorf("checking secret %s: %w", name, err)
 	}
 
-	var inode uint64
-	if st, ok := info.Sys().(*syscall.Stat_t); ok {
-		inode = st.Ino
+	if stamp == "" {
+		return "", fmt.Errorf("checking secret %s: %w", name, ErrNotFound)
 	}
 
-	return fmt.Sprintf("%d-%d-%d", inode, info.Size(), info.ModTime().UnixNano()), nil
+	return stamp, nil
+}
+
+func (s Store) Stamp() (string, error) {
+	stamp, err := stampOf(s.bundlePath())
+	if err != nil {
+		return "", fmt.Errorf("checking secrets file: %w", err)
+	}
+
+	return stamp, nil
 }
 
 func (s Store) List(ctx context.Context) ([]string, error) {
@@ -197,28 +198,141 @@ func (s Store) Delete(ctx context.Context, name string) error {
 		return s.deleteOwnFile(name)
 	}
 
-	bundle, err := s.readBundle(ctx, "delete secret "+name)
+	err := s.update(ctx, "delete secret "+name, false, func(bundle map[string][]byte) (bool, error) {
+		if _, ok := bundle[name]; !ok {
+			return false, ErrNotFound
+		}
+
+		clear(bundle[name])
+		delete(bundle, name)
+
+		return true, nil
+	})
 	if err != nil {
-		return fmt.Errorf("deleting secret %s: %w", name, err)
-	}
-
-	defer clearBundle(bundle)
-
-	if _, ok := bundle[name]; !ok {
-		return fmt.Errorf("deleting secret %s: %w", name, ErrNotFound)
-	}
-
-	clear(bundle[name])
-	delete(bundle, name)
-
-	if err := s.WriteAll(ctx, bundle); err != nil {
 		return fmt.Errorf("deleting secret %s: %w", name, err)
 	}
 
 	return nil
 }
 
-func (s Store) Migrate(ctx context.Context) ([]string, error) {
+func (s Store) Migrate(ctx context.Context) ([]string, []string, error) {
+	old, err := s.oldNames()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if len(old) == 0 {
+		return nil, nil, nil
+	}
+
+	var moved, already []string
+
+	err = s.update(ctx, "read your secrets", true, func(bundle map[string][]byte) (bool, error) {
+		for _, name := range old {
+			if _, ok := bundle[name]; ok {
+				already = append(already, name)
+				continue
+			}
+
+			value, err := s.decrypt(ctx, s.path(name), "read secret "+name)
+			if err != nil {
+				return false, fmt.Errorf("decrypting old secret file %s%s: %w", name, suffix, err)
+			}
+
+			bundle[name] = value
+			moved = append(moved, name)
+		}
+
+		return len(moved) > 0, nil
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("moving secrets: %w", err)
+	}
+
+	return moved, already, nil
+}
+
+func (s Store) WriteAll(ctx context.Context, bundle map[string][]byte, stamp string) error {
+	unlock, err := s.lock()
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
+
+	current, err := s.Stamp()
+	if err != nil {
+		return err
+	}
+
+	if current != stamp {
+		return ErrChanged
+	}
+
+	return s.writeBundle(ctx, bundle)
+}
+
+func (s Store) update(
+	ctx context.Context,
+	reason string,
+	migrating bool,
+	change func(map[string][]byte) (bool, error),
+) error {
+	unlock, err := s.lock()
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
+
+	bundle, err := s.readBundle(ctx, reason)
+	if errors.Is(err, ErrNotFound) || (migrating && errors.Is(err, ErrNeedsMigrate)) {
+		bundle, err = map[string][]byte{}, nil
+	}
+	if err != nil {
+		return err
+	}
+
+	defer clearBundle(bundle)
+
+	write, err := change(bundle)
+	if err != nil || !write {
+		return err
+	}
+
+	return s.writeBundle(ctx, bundle)
+}
+
+func (s Store) writeBundle(ctx context.Context, bundle map[string][]byte) error {
+	data, err := json.Marshal(bundle)
+	if err != nil {
+		return err
+	}
+
+	defer clear(data)
+
+	return s.encrypt(ctx, s.bundlePath(), bytes.NewReader(data))
+}
+
+func (s Store) lock() (func(), error) {
+	if err := os.MkdirAll(s.Dir, dirMode); err != nil {
+		return nil, fmt.Errorf("locking secrets: %w", err)
+	}
+
+	file, err := os.Open(s.Dir)
+	if err != nil {
+		return nil, fmt.Errorf("locking secrets: %w", err)
+	}
+
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("locking secrets: %w", err)
+	}
+
+	return func() { _ = file.Close() }, nil
+}
+
+func (s Store) oldNames() ([]string, error) {
 	paths, err := filepath.Glob(filepath.Join(s.Dir, "*"+suffix))
 	if err != nil {
 		return nil, fmt.Errorf("listing old secret files: %w", err)
@@ -232,55 +346,7 @@ func (s Store) Migrate(ctx context.Context) ([]string, error) {
 		}
 	}
 
-	if len(old) == 0 {
-		return nil, nil
-	}
-
-	bundle, err := s.readBundle(ctx, "read your secrets")
-	if errors.Is(err, ErrNotFound) {
-		bundle, err = map[string][]byte{}, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("reading secrets: %w", err)
-	}
-
-	defer clearBundle(bundle)
-
-	var moved []string
-	for _, name := range old {
-		if _, ok := bundle[name]; ok {
-			continue
-		}
-
-		value, err := s.decrypt(ctx, s.path(name), "read secret "+name)
-		if err != nil {
-			return nil, fmt.Errorf("decrypting old secret file %s%s: %w", name, suffix, err)
-		}
-
-		bundle[name] = value
-		moved = append(moved, name)
-	}
-
-	if len(moved) == 0 {
-		return nil, nil
-	}
-
-	if err := s.WriteAll(ctx, bundle); err != nil {
-		return nil, fmt.Errorf("writing secrets: %w", err)
-	}
-
-	return moved, nil
-}
-
-func (s Store) WriteAll(ctx context.Context, bundle map[string][]byte) error {
-	data, err := json.Marshal(bundle)
-	if err != nil {
-		return err
-	}
-
-	defer clear(data)
-
-	return s.encrypt(ctx, s.bundlePath(), bytes.NewReader(data))
+	return old, nil
 }
 
 func (s Store) getOwnFile(ctx context.Context, name string) ([]byte, error) {
@@ -312,6 +378,15 @@ func (s Store) deleteOwnFile(name string) error {
 func (s Store) readBundle(ctx context.Context, reason string) (map[string][]byte, error) {
 	path := s.bundlePath()
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		old, err := s.oldNames()
+		if err != nil {
+			return nil, err
+		}
+
+		if len(old) > 0 {
+			return nil, ErrNeedsMigrate
+		}
+
 		return nil, ErrNotFound
 	}
 
@@ -401,6 +476,23 @@ func (s Store) path(name string) string {
 
 func (s Store) bundlePath() string {
 	return filepath.Join(s.Dir, bundleFile)
+}
+
+func stampOf(path string) (string, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+
+	var inode uint64
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		inode = st.Ino
+	}
+
+	return fmt.Sprintf("%d-%d-%d", inode, info.Size(), info.ModTime().UnixNano()), nil
 }
 
 func clearBundle(bundle map[string][]byte) {

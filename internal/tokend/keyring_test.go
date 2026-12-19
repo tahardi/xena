@@ -12,7 +12,11 @@ import (
 	"github.com/tahardi/xena/internal/tokend"
 )
 
-var errDecrypt = errors.New("made-up decrypt failure")
+var (
+	errDecrypt = errors.New("made-up decrypt failure")
+
+	keep = []string{"vm-disk-key", "jira-bot-token"}
+)
 
 type fakeSecretStore struct {
 	values   map[string]string
@@ -21,6 +25,7 @@ type fakeSecretStore struct {
 	stampErr error
 	calls    int
 	returned [][]byte
+	dropped  []byte
 }
 
 func (f *fakeSecretStore) Version(name string) (string, error) {
@@ -43,6 +48,10 @@ func (f *fakeSecretStore) All(_ context.Context) (map[string][]byte, error) {
 		values[name] = []byte(value)
 		if name == "vm-disk-key" {
 			f.returned = append(f.returned, values[name])
+		}
+
+		if name == "aws-grant" {
+			f.dropped = values[name]
 		}
 	}
 
@@ -116,9 +125,9 @@ func TestKeyring_Get(t *testing.T) {
 			wantZero:  true,
 		},
 		{
-			name:      "error - a name the store does not hold",
+			name:      "error - a name the keyring does not keep is refused without a decrypt",
 			last:      "github-pat",
-			wantCalls: 1,
+			wantCalls: 0,
 			wantErr:   tokend.ErrNotHeld,
 		},
 		{
@@ -146,7 +155,7 @@ func TestKeyring_Get(t *testing.T) {
 				stampErr: tt.stampErr,
 			}
 			clock := &fakeClock{now: start}
-			keyring := tokend.NewKeyring(store, clock.Now, ttl)
+			keyring := tokend.NewKeyring(store, clock.Now, ttl, keep)
 
 			for _, name := range tt.reads {
 				_, err := keyring.Get(context.Background(), name)
@@ -176,7 +185,7 @@ func TestKeyring_Get(t *testing.T) {
 		// given
 		store := &fakeSecretStore{values: map[string]string{"vm-disk-key": "disk", "jira-bot-token": "jira"}}
 		clock := &fakeClock{now: start}
-		keyring := tokend.NewKeyring(store, clock.Now, ttl)
+		keyring := tokend.NewKeyring(store, clock.Now, ttl, keep)
 
 		_, err := keyring.Get(context.Background(), "vm-disk-key")
 		require.NoError(t, err)
@@ -199,7 +208,7 @@ func TestKeyring_Get(t *testing.T) {
 		// given
 		store := &fakeSecretStore{values: map[string]string{"vm-disk-key": "disk"}}
 		clock := &fakeClock{now: start}
-		keyring := tokend.NewKeyring(store, clock.Now, 10*time.Millisecond)
+		keyring := tokend.NewKeyring(store, clock.Now, 10*time.Millisecond, keep)
 
 		_, err := keyring.Get(context.Background(), "vm-disk-key")
 		require.NoError(t, err)
@@ -218,11 +227,47 @@ func TestKeyring_Get(t *testing.T) {
 		assert.Equal(t, make([]byte, len("disk")), store.returned[0])
 	})
 
+	t.Run("error - a kept name the store lacks does not decrypt again", func(t *testing.T) {
+		// given
+		store := &fakeSecretStore{values: map[string]string{"vm-disk-key": "disk"}}
+		clock := &fakeClock{now: start}
+		keyring := tokend.NewKeyring(store, clock.Now, ttl, keep)
+
+		_, err := keyring.Get(context.Background(), "vm-disk-key")
+		require.NoError(t, err)
+
+		// when
+		_, err = keyring.Get(context.Background(), "jira-bot-token")
+
+		// then
+		require.ErrorIs(t, err, tokend.ErrNotHeld)
+		assert.Equal(t, 1, store.calls)
+
+		got, err := keyring.Get(context.Background(), "vm-disk-key")
+		require.NoError(t, err)
+		assert.Equal(t, "disk", string(got))
+		assert.Equal(t, 1, store.calls)
+	})
+
+	t.Run("happy path - names it does not keep are zeroed and dropped", func(t *testing.T) {
+		// given
+		store := &fakeSecretStore{values: map[string]string{"vm-disk-key": "disk", "aws-grant": "aws"}}
+		clock := &fakeClock{now: start}
+		keyring := tokend.NewKeyring(store, clock.Now, ttl, keep)
+
+		// when
+		_, err := keyring.Get(context.Background(), "vm-disk-key")
+
+		// then
+		require.NoError(t, err)
+		assert.Equal(t, make([]byte, len("aws")), store.dropped)
+	})
+
 	t.Run("error - a failed read caches nothing", func(t *testing.T) {
 		// given
 		store := &fakeSecretStore{err: errDecrypt}
 		clock := &fakeClock{now: start}
-		keyring := tokend.NewKeyring(store, clock.Now, ttl)
+		keyring := tokend.NewKeyring(store, clock.Now, ttl, keep)
 
 		_, err := keyring.Get(context.Background(), "vm-disk-key")
 		require.ErrorIs(t, err, errDecrypt)
@@ -243,7 +288,7 @@ func TestKeyring_Get(t *testing.T) {
 		// given
 		store := &fakeSecretStore{values: map[string]string{"vm-disk-key": "disk"}}
 		clock := &fakeClock{now: start}
-		keyring := tokend.NewKeyring(store, clock.Now, ttl)
+		keyring := tokend.NewKeyring(store, clock.Now, ttl, keep)
 
 		first, err := keyring.Get(context.Background(), "vm-disk-key")
 		require.NoError(t, err)

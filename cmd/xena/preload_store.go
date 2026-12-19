@@ -15,13 +15,15 @@ var errNotLoaded = errors.New("refusing to save a secret before the secrets are 
 
 type bundleStore interface {
 	All(ctx context.Context) (map[string][]byte, error)
-	WriteAll(ctx context.Context, bundle map[string][]byte) error
+	WriteAll(ctx context.Context, bundle map[string][]byte, stamp string) error
+	Stamp() (string, error)
 }
 
 type preloadStore struct {
 	store    bundleStore
 	announce func(ctx context.Context)
 	values   map[string][]byte
+	stamp    string
 	loaded   bool
 }
 
@@ -32,6 +34,11 @@ func newPreloadStore(store bundleStore, announce func(ctx context.Context)) *pre
 func (s *preloadStore) Load(ctx context.Context, names ...string) error {
 	s.announce(ctx)
 
+	stamp, err := s.store.Stamp()
+	if err != nil {
+		return fmt.Errorf("preloading secrets: %w", err)
+	}
+
 	values, err := s.store.All(ctx)
 	if err != nil {
 		return fmt.Errorf("preloading secrets: %w", err)
@@ -39,6 +46,7 @@ func (s *preloadStore) Load(ctx context.Context, names ...string) error {
 
 	s.Close()
 	s.values = values
+	s.stamp = stamp
 
 	for _, name := range names {
 		if _, ok := values[name]; !ok {
@@ -75,13 +83,20 @@ func (s *preloadStore) Put(name string, value io.Reader) error {
 	next := maps.Clone(s.values)
 	next[name] = data
 
-	if err := s.store.WriteAll(context.Background(), next); err != nil {
+	if err := s.store.WriteAll(context.Background(), next, s.stamp); err != nil {
 		clear(data)
 		return fmt.Errorf("saving secret %s: %w", name, err)
 	}
 
 	clear(s.values[name])
 	s.values[name] = data
+
+	stamp, err := s.store.Stamp()
+	if err != nil {
+		return fmt.Errorf("checking saved secret %s: %w", name, err)
+	}
+
+	s.stamp = stamp
 
 	return nil
 }

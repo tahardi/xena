@@ -519,6 +519,157 @@ func TestStore_Bundle(t *testing.T) {
 		assert.Equal(t, "made-up-touch", string(got))
 	})
 
+	t.Run("error - the old layout names migrate", func(t *testing.T) {
+		// given
+		store := newStore(t)
+		writeOld(t, store, "a", "made-up")
+
+		// when
+		_, getErr := store.Get(context.Background(), "a")
+		_, listErr := store.List(context.Background())
+
+		// then
+		require.ErrorIs(t, getErr, secrets.ErrNeedsMigrate)
+		require.ErrorIs(t, listErr, secrets.ErrNeedsMigrate)
+		assert.Contains(t, getErr.Error(), "xena secrets migrate")
+	})
+
+	t.Run("happy path - two puts at once keep both names", func(t *testing.T) {
+		// given
+		store := newStore(t)
+		done := make(chan error, 2)
+
+		// when
+		go func() { done <- store.Put("a", strings.NewReader("made-up-a")) }()
+		go func() { done <- store.Put("b", strings.NewReader("made-up-b")) }()
+
+		// then
+		require.NoError(t, <-done)
+		require.NoError(t, <-done)
+
+		got, err := store.List(context.Background())
+		require.NoError(t, err)
+		assert.Equal(t, []string{"a", "b"}, got)
+	})
+
+	t.Run("error - write all refuses a file that changed since its stamp", func(t *testing.T) {
+		// given
+		store := newStore(t)
+		require.NoError(t, store.Put("a", strings.NewReader("made-up-a")))
+		stamp, err := store.Stamp()
+		require.NoError(t, err)
+		require.NoError(t, store.Put("b", strings.NewReader("made-up-b")))
+
+		// when
+		err = store.WriteAll(context.Background(), map[string][]byte{"a": []byte("made-up")}, stamp)
+
+		// then
+		require.ErrorIs(t, err, secrets.ErrChanged)
+
+		got, err := store.Get(context.Background(), "b")
+		require.NoError(t, err)
+		assert.Equal(t, "made-up-b", string(got))
+	})
+
+	t.Run("error - write all with no stamp refuses an existing file", func(t *testing.T) {
+		// given
+		store := newStore(t)
+		require.NoError(t, store.Put("a", strings.NewReader("made-up-a")))
+
+		// when
+		err := store.WriteAll(context.Background(), map[string][]byte{}, "")
+
+		// then
+		require.ErrorIs(t, err, secrets.ErrChanged)
+	})
+
+	t.Run("happy path - write all with no stamp creates the file", func(t *testing.T) {
+		// given
+		store := newStore(t)
+
+		// when
+		err := store.WriteAll(context.Background(), map[string][]byte{"a": []byte("made-up-a")}, "")
+
+		// then
+		require.NoError(t, err)
+
+		got, err := store.Get(context.Background(), "a")
+		require.NoError(t, err)
+		assert.Equal(t, "made-up-a", string(got))
+	})
+
+	t.Run("error - put onto a damaged bundle leaves it unchanged", func(t *testing.T) {
+		// given
+		store := newStore(t)
+		script := filepath.Join(t.TempDir(), "age")
+		require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\nprintf 'not json'\n"), 0o700))
+		store.Age = script
+		require.NoError(t, os.MkdirAll(store.Dir, 0o700))
+		path := filepath.Join(store.Dir, "secrets.age")
+		require.NoError(t, os.WriteFile(path, []byte("damaged"), 0o600))
+
+		// when
+		err := store.Put("a", strings.NewReader("made-up"))
+
+		// then
+		require.Error(t, err)
+
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		assert.Equal(t, "damaged", string(data))
+	})
+
+	t.Run("error - list on a damaged bundle returns the error", func(t *testing.T) {
+		// given
+		store := newStore(t)
+		script := filepath.Join(t.TempDir(), "age")
+		require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\nprintf 'not json'\n"), 0o700))
+		store.Age = script
+		require.NoError(t, os.MkdirAll(store.Dir, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(store.Dir, "secrets.age"), nil, 0o600))
+
+		// when
+		got, err := store.List(context.Background())
+
+		// then
+		require.Error(t, err)
+		assert.Nil(t, got)
+	})
+
+	t.Run("error - deleting a name the bundle does not hold leaves the file untouched", func(t *testing.T) {
+		// given
+		store := newStore(t)
+		require.NoError(t, store.Put("a", strings.NewReader("made-up")))
+		before, err := store.Stamp()
+		require.NoError(t, err)
+
+		// when
+		err = store.Delete(context.Background(), "b")
+
+		// then
+		require.ErrorIs(t, err, secrets.ErrNotFound)
+
+		after, err := store.Stamp()
+		require.NoError(t, err)
+		assert.Equal(t, before, after)
+	})
+
+	t.Run("happy path - the touch check version ignores bundle writes", func(t *testing.T) {
+		// given
+		store := newStore(t)
+		require.NoError(t, store.Put("touch-check", strings.NewReader("made-up")))
+		before, err := store.Version("touch-check")
+		require.NoError(t, err)
+
+		// when
+		require.NoError(t, store.Put("a", strings.NewReader("made-up")))
+
+		// then
+		after, err := store.Version("touch-check")
+		require.NoError(t, err)
+		assert.Equal(t, before, after)
+	})
+
 	t.Run("error - a name that is not in the bundle returns ErrNotFound", func(t *testing.T) {
 		// given
 		store := newStore(t)
@@ -717,6 +868,19 @@ func newStore(t *testing.T) secrets.Store {
 		IdentityFile:   identity,
 		Age:            "age",
 	}
+}
+
+func writeOld(t *testing.T, store secrets.Store, name, value string) {
+	t.Helper()
+
+	require.NoError(t, os.MkdirAll(store.Dir, 0o700))
+
+	// #nosec G204 -- test helper: runs the age binary on a temp path the test made, never input from outside.
+	cmd := exec.CommandContext(
+		t.Context(), "age", "-e", "-R", store.RecipientsFile, "-o", filepath.Join(store.Dir, name+".age"),
+	)
+	cmd.Stdin = strings.NewReader(value)
+	require.NoError(t, cmd.Run())
 }
 
 func countingAge(t *testing.T) string {

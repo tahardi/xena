@@ -113,7 +113,7 @@ func newKeys(logger *slog.Logger) (*tokend.Keyring, error) {
 		return nil, err
 	}
 
-	return tokend.NewDefaultKeyring(store), nil
+	return tokend.NewDefaultKeyring(store, appKeyName), nil
 }
 
 func serveSecrets(ctx context.Context, socket string, keys *tokend.Keyring, logger *slog.Logger) <-chan struct{} {
