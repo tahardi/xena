@@ -24,6 +24,7 @@ func TestAgent_Run(t *testing.T) {
 		{name: "happy path - token-put", command: "token-put", stdin: "tok-fake-1", wantCode: 0},
 		{name: "happy path - secret-put", command: "secret-put jira-token", stdin: "jira-fake", wantCode: 0},
 		{name: "happy path - secret-clear", command: "secret-clear gcp-token", wantCode: 0},
+		{name: "happy path - maple-config-put", command: "maple-config-put", stdin: "{}", wantCode: 0},
 		{name: "happy path - memory-export", command: "memory-export", wantCode: 0},
 		{
 			name:       "happy path - claude-version",
@@ -101,6 +102,12 @@ func TestAgent_Run(t *testing.T) {
 		{name: "error - empty", command: "", wantCode: 2, wantStderr: "refusing verb\n"},
 		{name: "error - blank", command: "   ", wantCode: 2, wantStderr: "refusing verb\n"},
 		{name: "error - token-put argument", command: "token-put x", wantCode: 2, wantStderr: "refusing verb\n"},
+		{
+			name:       "error - maple-config-put argument",
+			command:    "maple-config-put x",
+			wantCode:   2,
+			wantStderr: "refusing verb\n",
+		},
 		{name: "error - export argument", command: "memory-export x", wantCode: 2, wantStderr: "refusing verb\n"},
 		{name: "error - import argument", command: "memory-import x", wantCode: 2, wantStderr: "refusing verb\n"},
 		{name: "error - guard no name", command: "guard", wantCode: 2, wantStderr: "refusing verb\n"},

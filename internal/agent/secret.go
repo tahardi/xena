@@ -29,7 +29,18 @@ func (a *Agent) xenaDir() string {
 }
 
 func (a *Agent) writeSecret(name string) error {
-	dir := a.xenaDir()
+	if err := a.writeStdin(a.xenaDir(), name); err != nil {
+		return err
+	}
+
+	if name == jiraSecret {
+		return a.linkJiraEnv(filepath.Join(a.xenaDir(), name))
+	}
+
+	return nil
+}
+
+func (a *Agent) writeStdin(dir, name string) error {
 	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return fmt.Errorf("creating %s: %w", dir, err)
 	}
@@ -64,10 +75,6 @@ func (a *Agent) writeSecret(name string) error {
 	path := filepath.Join(dir, name)
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		return fmt.Errorf("replacing %s: %w", name, err)
-	}
-
-	if name == jiraSecret {
-		return a.linkJiraEnv(path)
 	}
 
 	return nil

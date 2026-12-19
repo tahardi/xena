@@ -21,6 +21,10 @@ func SnapshotDir() string {
 	return fromEnv("XENA_SNAPSHOT_DIR", homePath(".config", "maple", "snapshots"))
 }
 
+func MapleVMConfig() string {
+	return fromEnv("XENA_MAPLE_VM_CONFIG", homePath(".config", "maple-vm", "config.json"))
+}
+
 func ProxyStateDir() string {
 	return fromEnv("XENA_PROXY_STATE_DIR", "/var/lib/xena-proxy")
 }
