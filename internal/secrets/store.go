@@ -103,6 +103,27 @@ func (s Store) Get(ctx context.Context, name string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+func (s Store) Version(name string) (string, error) {
+	if err := checkName(name); err != nil {
+		return "", err
+	}
+
+	info, err := os.Stat(s.path(name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("checking secret %s: %w", name, ErrNotFound)
+	}
+	if err != nil {
+		return "", fmt.Errorf("checking secret %s: %w", name, err)
+	}
+
+	var inode uint64
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		inode = st.Ino
+	}
+
+	return fmt.Sprintf("%d-%d-%d", inode, info.Size(), info.ModTime().UnixNano()), nil
+}
+
 func (s Store) List() ([]string, error) {
 	paths, err := filepath.Glob(filepath.Join(s.Dir, "*"+suffix))
 	if err != nil {

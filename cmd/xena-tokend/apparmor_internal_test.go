@@ -40,7 +40,7 @@ func TestTokendProfile(t *testing.T) {
 			},
 		},
 		{
-			name: "happy path - writes only to dev null, its controlling terminal, the pcscd socket, and the tokend socket",
+			name: "happy path - writes only to dev null, its terminal, the pcscd socket, and its two sockets",
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
 
@@ -56,6 +56,7 @@ func TestTokendProfile(t *testing.T) {
 					"/dev/tty rw,",
 					"/run/pcscd/pcscd.comm rw,",
 					"/run/xena-proxy/tokend.sock rw,",
+					"owner @{HOME}/.local/state/xena/secrets.sock rw,",
 				}, writes)
 			},
 		},
@@ -76,8 +77,9 @@ func TestTokendProfile(t *testing.T) {
 					"owner @{HOME}/.config/xena/age-identities.txt r,",
 					"owner @{HOME}/.config/xena/automation_ed25519{,.pub,-cert.pub} r,",
 					"owner @{HOME}/.config/xena/known_hosts r,",
-					"owner @{HOME}/.local/share/xena/secrets/github-app-key.age r,",
+					"owner @{HOME}/.local/share/xena/secrets/{github-app-key,vm-disk-key,jira-bot-token}.age r,",
 					"/usr/local/share/xena/config/vm.yaml r,",
+					"owner @{HOME}/.local/state/xena/secrets.sock rw,",
 				}, xenaRules)
 			},
 		},

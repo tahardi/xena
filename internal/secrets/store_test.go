@@ -449,6 +449,61 @@ func TestStore_Delete(t *testing.T) {
 	}
 }
 
+func TestStore_Version(t *testing.T) {
+	t.Run("happy path - same file, same version", func(t *testing.T) {
+		// given
+		store := newStore(t)
+		require.NoError(t, store.Put("a", strings.NewReader("made-up")))
+		first, err := store.Version("a")
+		require.NoError(t, err)
+
+		// when
+		got, err := store.Version("a")
+
+		// then
+		require.NoError(t, err)
+		assert.Equal(t, first, got)
+	})
+
+	t.Run("happy path - a rewritten file has a new version", func(t *testing.T) {
+		// given
+		store := newStore(t)
+		require.NoError(t, store.Put("a", strings.NewReader("made-up")))
+		first, err := store.Version("a")
+		require.NoError(t, err)
+
+		require.NoError(t, store.Put("a", strings.NewReader("made-up")))
+
+		// when
+		got, err := store.Version("a")
+
+		// then
+		require.NoError(t, err)
+		assert.NotEqual(t, first, got)
+	})
+
+	tests := []struct {
+		name    string
+		secret  string
+		wantErr error
+	}{
+		{name: "error - missing secret", secret: "a", wantErr: secrets.ErrNotFound},
+		{name: "error - invalid name", secret: "../a", wantErr: secrets.ErrInvalidName},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			store := newStore(t)
+
+			// when
+			_, err := store.Version(tt.secret)
+
+			// then
+			require.ErrorIs(t, err, tt.wantErr)
+		})
+	}
+}
+
 func TestNewDefaultStore(t *testing.T) {
 	t.Run("happy path - builds from paths", func(t *testing.T) {
 		// given

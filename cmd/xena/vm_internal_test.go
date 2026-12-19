@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +22,14 @@ import (
 )
 
 var errFakeCheck = errors.New("reading ssh key")
+
+func TestMain(m *testing.M) {
+	if err := os.Setenv("XENA_SECRETS_SOCKET", "/nonexistent/xena-test/secrets.sock"); err != nil {
+		panic(err)
+	}
+
+	os.Exit(m.Run())
+}
 
 func TestRunVM(t *testing.T) {
 	tests := []struct {
@@ -202,6 +213,33 @@ func TestPrintVMRecipe(t *testing.T) {
 }
 
 func TestNewDiskKeyStore(t *testing.T) {
+	t.Run("happy path - reads the disk key from the token service", func(t *testing.T) {
+		// given
+		binDir := t.TempDir()
+		calls := filepath.Join(binDir, "calls")
+		age := fmt.Sprintf("#!/bin/sh\necho age >> %q\nexit 1\n", calls)
+		require.NoError(t, os.WriteFile(filepath.Join(binDir, "age"), []byte(age), 0o700))
+		t.Setenv("PATH", binDir)
+		t.Setenv("XENA_SECRETS_SOCKET", serveOneSecret(t, "ok 4\ndisk"))
+
+		stderr := swapFile(t, &os.Stderr)
+
+		store, err := newDiskKeyStore(slog.New(slog.DiscardHandler))
+		require.NoError(t, err)
+
+		// when
+		got, err := store.Get(context.Background(), "vm-disk-key")
+
+		// then
+		require.NoError(t, err)
+		assert.Equal(t, "disk", string(got))
+		assert.NoFileExists(t, calls)
+
+		gotStderr, err := os.ReadFile(stderr)
+		require.NoError(t, err)
+		assert.Empty(t, string(gotStderr))
+	})
+
 	t.Run("error - prints only the disk unlock touch line", func(t *testing.T) {
 		// given
 		binDir := t.TempDir()
@@ -310,6 +348,33 @@ func TestNewBuildStore(t *testing.T) {
 		require.ErrorIs(t, err, secrets.ErrNotFound)
 		require.True(t, strings.HasPrefix(err.Error(), "preloading secrets: "), err.Error())
 	})
+}
+
+func serveOneSecret(t *testing.T, reply string) string {
+	t.Helper()
+
+	dir, err := os.MkdirTemp("", "vm-secrets")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	path := filepath.Join(dir, "secrets.sock")
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "unix", path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+
+		_, _ = bufio.NewReader(conn).ReadString('\n')
+		_, _ = io.WriteString(conn, reply)
+	}()
+
+	return path
 }
 
 func swapFile(t *testing.T, target **os.File) string {

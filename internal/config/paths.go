@@ -57,6 +57,10 @@ func TokendSocket() string {
 	return fromEnv("XENA_TOKEND_SOCKET", "/run/xena-proxy/tokend.sock")
 }
 
+func SecretsSocket() string {
+	return fromEnv("XENA_SECRETS_SOCKET", filepath.Join(StateDir(), "secrets.sock"))
+}
+
 func CutMarker() string {
 	return fromEnv("XENA_CUT_MARKER", "/var/lib/xena/cut")
 }

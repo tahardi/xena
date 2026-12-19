@@ -96,7 +96,42 @@ func run(ctx context.Context, args []string, logger *slog.Logger, hangup <-chan 
 		Wake:   wakeOnHangup(ctx, hangup),
 	}
 
-	return loop.Run(ctx)
+	served := serveSecrets(ctx, config.SecretsSocket(), logger)
+
+	err = loop.Run(ctx)
+	<-served
+
+	return err
+}
+
+func serveSecrets(ctx context.Context, socket string, logger *slog.Logger) <-chan struct{} {
+	done := make(chan struct{})
+
+	store, err := newTouchStore(os.Stdout, logger)
+	if err != nil {
+		logger.Error("serving secrets", "error", err)
+		close(done)
+		return done
+	}
+
+	ln, err := tokend.Listen(ctx, socket)
+	if err != nil {
+		logger.Error("serving secrets", "error", err)
+		close(done)
+		return done
+	}
+
+	logger.Info("serving secrets", "socket", socket)
+
+	go func() {
+		defer close(done)
+
+		if err := tokend.Serve(ctx, ln, tokend.NewDefaultKeyring(store), logger); err != nil {
+			logger.Error("serving secrets", "error", err)
+		}
+	}()
+
+	return done
 }
 
 func runDry(ctx context.Context, cfg github.AppConfig, logger *slog.Logger) error {

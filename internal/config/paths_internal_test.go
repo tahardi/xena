@@ -117,6 +117,15 @@ func TestTokendSocket(t *testing.T) {
 	})
 }
 
+func TestSecretsSocket(t *testing.T) {
+	t.Setenv("XENA_STATE_DIR", "")
+
+	runPathCases(t, "XENA_SECRETS_SOCKET", SecretsSocket, []pathCase{
+		{name: "happy path - env set", env: "/tmp/x", home: "/home/test", want: "/tmp/x"},
+		{name: "happy path - default", home: "/home/test", want: "/home/test/.local/state/xena/secrets.sock"},
+	})
+}
+
 func TestCutMarker(t *testing.T) {
 	runPathCases(t, "XENA_CUT_MARKER", CutMarker, []pathCase{
 		{name: "happy path - env set", env: "/tmp/x", home: "/home/test", want: "/tmp/x"},
