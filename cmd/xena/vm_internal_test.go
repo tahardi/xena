@@ -78,6 +78,23 @@ func TestRunVM(t *testing.T) {
 			wantErrPrefix: "checking arguments: ",
 		},
 		{name: "error - logs without vm config", args: []string{"logs"}, wantErrPrefix: "loading vm config: "},
+		{
+			name:          "error - instructions without commit",
+			args:          []string{"instructions"},
+			wantErr:       errMissingCommit,
+			wantErrPrefix: "checking arguments: ",
+		},
+		{
+			name:          "error - instructions extra argument",
+			args:          []string{"instructions", "main", "extra"},
+			wantErr:       errUnexpectedArgument,
+			wantErrPrefix: "checking arguments: ",
+		},
+		{
+			name:          "error - instructions without vm config",
+			args:          []string{"instructions", "main"},
+			wantErrPrefix: "loading vm config: ",
+		},
 		{name: "error - ssh with unknown argument", args: []string{"ssh", "uname"}, wantErr: errVMShellUsage},
 		{name: "error - copy without source", args: []string{"copy"}, wantErr: errVMCopyUsage},
 		{
