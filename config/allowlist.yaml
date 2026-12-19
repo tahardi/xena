@@ -12,6 +12,8 @@ hosts:
   - host: registry.npmjs.org
   - host: pypi.org
   - host: files.pythonhosted.org
+  - host: www.electronjs.org
+  - host: artifacts.electronjs.org
   - host: crates.io
   - host: index.crates.io
   - host: static.crates.io

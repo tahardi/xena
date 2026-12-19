@@ -25,6 +25,9 @@ apt-get install -y -o Dpkg::Options::=--force-confold \
 	findutils \
 	nodejs \
 	npm \
+	make \
+	g++ \
+	python3 \
 	tigervnc-standalone-server \
 	openbox \
 	fonts-dejavu-core \

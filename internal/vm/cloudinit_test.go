@@ -657,6 +657,31 @@ func TestRenderSeed(t *testing.T) {
 		require.Contains(t, script, "apparmor_parser -r /etc/apparmor.d/bwrap")
 	})
 
+	t.Run("happy path - maple sandbox", func(t *testing.T) {
+		// given
+		profile := files["/etc/apparmor.d/maple"]
+
+		// when
+		script := files[firstboot].decoded
+
+		// then
+		require.Equal(t, "0644", profile.Permissions)
+		require.Contains(
+			t,
+			profile.decoded,
+			"profile maple-dev /home/dev/Documents/code/**/node_modules/electron/dist/electron flags=(unconfined) {",
+		)
+		require.Contains(t, profile.decoded, "profile maple-app /home/dev/.local/share/maple/app/maple flags=(unconfined) {")
+		require.Contains(t, profile.decoded, "  userns,")
+		require.NotContains(t, profile.decoded, "@HOME@")
+		require.Contains(t, script, "apparmor_parser -r /etc/apparmor.d/maple")
+		require.Less(
+			t,
+			strings.Index(script, "apparmor_parser -r /etc/apparmor.d/bwrap"),
+			strings.Index(script, "apparmor_parser -r /etc/apparmor.d/maple"),
+		)
+	})
+
 	t.Run("happy path - meta-data", func(t *testing.T) {
 		// given
 		want := "instance-id: xena-dev-1792800000\nlocal-hostname: xena-dev\n"
@@ -788,8 +813,8 @@ func TestRenderPrepareSeed(t *testing.T) {
 		want := []any{
 			"qemu-guest-agent", "unattended-upgrades", "docker.io", "rootlesskit", "uidmap", "slirp4netns",
 			"dbus-user-session", "socat", "tmux", "git", "gh", "jq", "sqlite3", "coreutils", "findutils", "nodejs",
-			"npm", "tigervnc-standalone-server", "openbox", "fonts-dejavu-core", "libnss3", "libatk-bridge2.0-0t64",
-			"libgtk-3-0t64", "libgbm1", "libasound2t64", "libxss1", "libxshmfence1", "libdrm2",
+			"npm", "make", "g++", "python3", "tigervnc-standalone-server", "openbox", "fonts-dejavu-core", "libnss3",
+			"libatk-bridge2.0-0t64", "libgtk-3-0t64", "libgbm1", "libasound2t64", "libxss1", "libxshmfence1", "libdrm2",
 		}
 
 		// when

@@ -14,6 +14,7 @@ sysctl --system
 install -d -m 0755 /etc/apparmor.d/disable
 ln -sf /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/
 apparmor_parser -r /etc/apparmor.d/bwrap
+apparmor_parser -r /etc/apparmor.d/maple
 systemctl restart systemd-resolved
 
 git clone https://github.com/tahardi/dotclaude /usr/local/share/dotclaude

@@ -29,6 +29,7 @@ var wantReloads = []string{
 	"exec /usr/bin/systemctl --user --machine=dev@ daemon-reload",
 	"exec /usr/sbin/sysctl --system",
 	"exec /usr/sbin/apparmor_parser -r /etc/apparmor.d/bwrap",
+	"exec /usr/sbin/apparmor_parser -r /etc/apparmor.d/maple",
 	"exec /usr/bin/systemctl restart systemd-resolved",
 	"exec /usr/bin/systemctl reload-or-restart ssh",
 }
