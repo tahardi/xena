@@ -22,8 +22,8 @@ var consentLines = map[string][]string{
 	"rebuild": {
 		"use admin access to stop and destroy the vm, its disk, and all its snapshots",
 		"use admin access to create a new vm and its encrypted disk",
-		"touch your YubiKey to unlock the new disk with a secret from the store",
-		"touch your YubiKey to read the Jira bot token",
+		"touch your YubiKey once, right away, to read the Jira bot token, and keep it in memory until provisioning",
+		"keep the new disk key in memory, so unlocking the new disk needs no touch",
 		"ask the GitHub token service to push a token, which asks for a touch when its key is locked or it restarts",
 		"open an SSH session to the vm only for the Claude login, which asks for a touch",
 		"clone the configured repos into the vm",

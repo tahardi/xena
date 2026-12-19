@@ -21,6 +21,8 @@ import (
 )
 
 const (
+	jiraBotEntry = "jira-bot-token"
+
 	vmPollEvery  = 5 * time.Second
 	snapshotArgs = 2
 	scratchArgs  = 2
@@ -89,6 +91,10 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 		return runScratch(ctx, cfg, args[1], logger)
 	}
 
+	if sub == "rebuild" {
+		return runRebuild(ctx, cfg, logger)
+	}
+
 	m, err := newMachine(cfg, logger)
 	if err != nil {
 		return err
@@ -97,11 +103,9 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 
 	switch sub {
 	case "build":
-		err = buildVM(ctx, m, cfg, logger)
+		err = buildVM(ctx, m, cfg, nil, logger)
 	case "provision":
-		err = provisionVM(ctx, m, cfg, logger)
-	case "rebuild":
-		err = rebuildVM(ctx, m, cfg, logger)
+		err = provisionVM(ctx, m, cfg, nil, logger)
 	case "start":
 		err = m.Start(ctx)
 	case "stop":
@@ -135,6 +139,36 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 	return nil
 }
 
+func runRebuild(ctx context.Context, cfg config.VM, logger *slog.Logger) error {
+	store, err := newRebuildStore(ctx, logger)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+
+	m, err := newMachineWithStore(cfg, store, logger)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = m.Close() }()
+
+	if err = rebuildVM(ctx, m, cfg, store, logger); err != nil {
+		return err
+	}
+
+	logger.Info("vm command finished", "command", "rebuild")
+	return nil
+}
+
+func newRebuildStore(ctx context.Context, logger *slog.Logger) (*preloadStore, error) {
+	jira, err := newSecretTouchStore("read the Jira bot token", logger)
+	if err != nil {
+		return nil, err
+	}
+
+	return newPreloadStore(ctx, jira, jiraBotEntry)
+}
+
 func printVMRecipe(out io.Writer, detail string, err error) error {
 	if err != nil && !errors.Is(err, vm.ErrStale) {
 		return err
@@ -149,14 +183,18 @@ func vmSSHConfigPath() string {
 }
 
 func newMachine(cfg config.VM, logger *slog.Logger) (*vm.Machine, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil, fmt.Errorf("finding home directory: %w", err)
-	}
-
 	store, err := newDiskKeyStore(logger)
 	if err != nil {
 		return nil, err
+	}
+
+	return newMachineWithStore(cfg, store, logger)
+}
+
+func newMachineWithStore(cfg config.VM, store vm.SecretStore, logger *slog.Logger) (*vm.Machine, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, fmt.Errorf("finding home directory: %w", err)
 	}
 
 	keys := touchKeyPaths(home)
@@ -183,7 +221,7 @@ func touchKeyPaths(home string) [3]string {
 	}
 }
 
-func buildVM(ctx context.Context, m *vm.Machine, cfg config.VM, logger *slog.Logger) error {
+func buildVM(ctx context.Context, m *vm.Machine, cfg config.VM, jira vm.SecretStore, logger *slog.Logger) error {
 	start := time.Now()
 
 	phases, err := m.Build(ctx, &http.Client{}, start)
@@ -192,7 +230,7 @@ func buildVM(ctx context.Context, m *vm.Machine, cfg config.VM, logger *slog.Log
 	}
 
 	provisionStart := time.Now()
-	if err = provisionVM(ctx, m, cfg, logger); err != nil {
+	if err = provisionVM(ctx, m, cfg, jira, logger); err != nil {
 		return err
 	}
 
@@ -201,7 +239,7 @@ func buildVM(ctx context.Context, m *vm.Machine, cfg config.VM, logger *slog.Log
 	return writeBuildTimes(os.Stdout, time.Since(start), phases)
 }
 
-func rebuildVM(ctx context.Context, m *vm.Machine, cfg config.VM, logger *slog.Logger) error {
+func rebuildVM(ctx context.Context, m *vm.Machine, cfg config.VM, jira vm.SecretStore, logger *slog.Logger) error {
 	syncBeforeStop(ctx, m, newStopPuller(logger), os.Stderr, stopSyncTimeout)
 
 	if err := m.Stop(ctx); err != nil {
@@ -212,10 +250,10 @@ func rebuildVM(ctx context.Context, m *vm.Machine, cfg config.VM, logger *slog.L
 		return err
 	}
 
-	return buildVM(ctx, m, cfg, logger)
+	return buildVM(ctx, m, cfg, jira, logger)
 }
 
-func provisionVM(ctx context.Context, m *vm.Machine, cfg config.VM, logger *slog.Logger) error {
+func provisionVM(ctx context.Context, m *vm.Machine, cfg config.VM, jira vm.SecretStore, logger *slog.Logger) error {
 	state, err := m.State(ctx)
 	if err != nil {
 		return fmt.Errorf("provisioning vm: %w", err)
@@ -260,9 +298,11 @@ func provisionVM(ctx context.Context, m *vm.Machine, cfg config.VM, logger *slog
 		return fmt.Errorf("checking reviewed memory: %w", err)
 	}
 
-	jira, err := newSecretTouchStore("read the Jira bot token", logger)
-	if err != nil {
-		return err
+	if jira == nil {
+		jira, err = newSecretTouchStore("read the Jira bot token", logger)
+		if err != nil {
+			return err
+		}
 	}
 
 	p := vm.NewProvisioner(cfg, sshConfig, agent, jira, restorer, os.Stderr, vmPollEvery, logger)
