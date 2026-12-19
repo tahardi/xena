@@ -79,6 +79,10 @@ bump-dotclaude:
 vm-update: agent
 	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm update
 
+.PHONY: vm-instructions
+vm-instructions: agent
+	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm instructions $(COMMIT)
+
 .PHONY: vm-ssh
 vm-ssh: CMD ?=
 vm-ssh: agent

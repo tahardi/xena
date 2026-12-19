@@ -64,6 +64,9 @@ var consentLines = map[string][]string{
 		"use admin access to write this checkout's vm setup files through the guest agent",
 		"reload the vm services that read those files",
 	},
+	"instructions": {
+		"use admin access to swap the vm's Claude instructions and skills through the guest agent",
+	},
 }
 
 func consent(out io.Writer, in io.Reader, sub string) error {

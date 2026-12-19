@@ -90,6 +90,23 @@ func TestRunVM(t *testing.T) {
 				require.NoError(t, os.WriteFile(filepath.Join(configDir, "vm.yaml"), []byte("version: 1\n"), 0o600))
 			},
 		},
+		{
+			name:          "error - instructions without commit",
+			args:          []string{"instructions"},
+			wantErr:       errMissingCommit,
+			wantErrPrefix: "checking arguments: ",
+		},
+		{
+			name:          "error - instructions extra argument",
+			args:          []string{"instructions", "main", "extra"},
+			wantErr:       errUnexpectedArgument,
+			wantErrPrefix: "checking arguments: ",
+		},
+		{
+			name:          "error - instructions without vm config",
+			args:          []string{"instructions", "main"},
+			wantErrPrefix: "loading vm config: ",
+		},
 		{name: "error - ssh with unknown argument", args: []string{"ssh", "uname"}, wantErr: errVMShellUsage},
 		{name: "error - copy without source", args: []string{"copy"}, wantErr: errVMCopyUsage},
 		{

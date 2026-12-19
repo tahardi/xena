@@ -24,10 +24,12 @@ const (
 	vmPollEvery  = 5 * time.Second
 	snapshotArgs = 2
 	scratchArgs  = 2
+	commitArgs   = 2
 )
 
 var (
 	errMissingSnapshotName = errors.New("missing snapshot name")
+	errMissingCommit       = errors.New("missing commit")
 	errUnexpectedArgument  = errors.New("unexpected argument")
 )
 
@@ -56,6 +58,14 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 	case "scratch":
 		if len(args) != scratchArgs || (args[1] != "build" && args[1] != "destroy") {
 			return fmt.Errorf("%w: vm %s", errUnknownCommand, strings.Join(args, " "))
+		}
+	case "instructions":
+		if len(args) < commitArgs {
+			return fmt.Errorf("checking arguments: %w", errMissingCommit)
+		}
+
+		if len(args) > commitArgs {
+			return fmt.Errorf("checking arguments: %w: %s", errUnexpectedArgument, args[commitArgs])
 		}
 	default:
 		return fmt.Errorf("%w: vm %s", errUnknownCommand, sub)
@@ -109,6 +119,10 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 	case "update":
 		if updateErr := m.Update(ctx, os.Stdout); updateErr != nil {
 			err = escapedError{err: updateErr}
+		}
+	case "instructions":
+		if installErr := m.InstallInstructions(ctx, args[1], os.Stdout); installErr != nil {
+			err = escapedError{err: installErr}
 		}
 	case "logs":
 		err = printVMLogs(ctx, m, os.Stdout)

@@ -106,7 +106,18 @@ func TestConsent(t *testing.T) {
 		})
 	}
 
-	asking := []string{"build", "rebuild", "provision", "start", "stop", "destroy", "snapshot", "restore", "update"}
+	asking := []string{
+		"build",
+		"rebuild",
+		"provision",
+		"start",
+		"stop",
+		"destroy",
+		"snapshot",
+		"restore",
+		"update",
+		"instructions",
+	}
 	for _, sub := range asking {
 		t.Run("happy path - lists "+sub, func(t *testing.T) {
 			// given
