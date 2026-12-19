@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strings"
 	"testing"
 
 	"github.com/digitalocean/go-libvirt"
@@ -43,19 +44,33 @@ func TestLibvirtConn_DomainState(t *testing.T) {
 	tests := []struct {
 		name            string
 		monitorErr      error
+		manageErr       error
+		reads           int
 		wantMonitorDial int
 		wantManageDial  int
+		wantErrPrefix   string
 	}{
 		{
 			name:            "happy path - reads state over the read-only socket",
+			reads:           2,
 			wantMonitorDial: 1,
 			wantManageDial:  0,
 		},
 		{
 			name:            "happy path - falls back to the managing socket",
 			monitorErr:      errNoSocket,
+			reads:           2,
 			wantMonitorDial: 1,
 			wantManageDial:  1,
+		},
+		{
+			name:            "error - both sockets fail",
+			monitorErr:      errNoSocket,
+			manageErr:       errNoSocket,
+			reads:           1,
+			wantMonitorDial: 1,
+			wantManageDial:  1,
+			wantErrPrefix:   "connecting to libvirt: ",
 		},
 	}
 
@@ -63,18 +78,31 @@ func TestLibvirtConn_DomainState(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
 			monitor := &countingDialer{inner: libvirttest.New(), err: tt.monitorErr}
-			manage := &countingDialer{inner: libvirttest.New()}
+			manage := &countingDialer{inner: libvirttest.New(), err: tt.manageErr}
 			conn := newLibvirtConnWithDialers(manage, monitor)
-			defer func() { _ = conn.Close() }()
 
 			// when
-			state, err := conn.DomainState(context.Background(), "test")
+			var state string
+			var err error
+			for range tt.reads {
+				state, err = conn.DomainState(context.Background(), "test")
+			}
+
+			closeErr := conn.Close()
 
 			// then
-			require.NoError(t, err)
-			require.Equal(t, StateRunning, state)
 			require.Equal(t, tt.wantMonitorDial, monitor.dials)
 			require.Equal(t, tt.wantManageDial, manage.dials)
+			require.NoError(t, closeErr)
+
+			if tt.wantErrPrefix != "" {
+				require.ErrorIs(t, err, errNoSocket)
+				require.True(t, strings.HasPrefix(err.Error(), tt.wantErrPrefix), err.Error())
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, StateRunning, state)
 		})
 	}
 }

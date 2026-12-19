@@ -195,14 +195,17 @@ func (c *libvirtConn) AgentCommand(ctx context.Context, name, command string) (s
 
 func (c *libvirtConn) Close() error {
 	var errs []error
+
 	if c.monitor != nil && c.monitor != c.client {
 		errs = append(errs, c.monitor.Disconnect())
 	}
+
 	c.monitor = nil
 
 	if c.client != nil {
 		errs = append(errs, c.client.Disconnect())
 	}
+
 	c.client = nil
 
 	return errors.Join(errs...)
@@ -237,8 +240,15 @@ func (c *libvirtConn) connectMonitor(ctx context.Context) (*libvirt.Libvirt, err
 	}
 
 	monitor := libvirt.NewWithDialer(c.monitorDialer)
-	if err := monitor.ConnectToURI(libvirt.QEMUSystem); err != nil {
-		return c.connect(ctx)
+	if monitorErr := monitor.ConnectToURI(libvirt.QEMUSystem); monitorErr != nil {
+		client, err := c.connect(ctx)
+		if err != nil {
+			return nil, errors.Join(err, fmt.Errorf("connecting to libvirt read-only: %w", monitorErr))
+		}
+
+		c.monitor = client
+
+		return client, nil
 	}
 
 	c.monitor = monitor
