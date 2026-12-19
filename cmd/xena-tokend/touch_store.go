@@ -33,7 +33,7 @@ func (s *touchStore) Get(ctx context.Context, name string) ([]byte, error) {
 
 	_, _ = fmt.Fprintln(s.out, "touch your YubiKey "+reason)
 
-	if err := s.desktop.Show(ctx, "Touch your YubiKey", reason, false); err != nil {
+	if err := s.desktop.Show(ctx, "Touch your YubiKey", reason, true); err != nil {
 		s.logger.Warn("sending desktop notification", "error", err)
 	}
 

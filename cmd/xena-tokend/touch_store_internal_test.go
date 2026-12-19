@@ -42,6 +42,7 @@ func TestTouchStore_Get(t *testing.T) {
 		notified, err := os.ReadFile(marker)
 		require.NoError(t, err)
 		assert.Contains(t, string(notified), "to unlock vm-disk-key for the next four hours")
+		assert.Contains(t, string(notified), "critical")
 	})
 
 	t.Run("error - age missing", func(t *testing.T) {

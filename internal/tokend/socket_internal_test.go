@@ -131,6 +131,16 @@ func TestServe(t *testing.T) {
 			wantPrefix: "error ",
 		},
 		{
+			name:       "error - the github app key is refused",
+			request:    "get github-app-key\n",
+			wantPrefix: "error ",
+		},
+		{
+			name:       "error - a request over the size cap",
+			request:    "get " + strings.Repeat("a", maxRequest+10),
+			wantPrefix: "error ",
+		},
+		{
 			name:       "error - a request with no newline",
 			request:    "get vm-disk-key",
 			wantPrefix: "error ",
@@ -144,7 +154,7 @@ func TestServe(t *testing.T) {
 			ln, err := Listen(t.Context(), path)
 			require.NoError(t, err)
 
-			keyring := NewKeyring(mapStore{"vm-disk-key": "hello"}, time.Now, time.Hour)
+			keyring := NewKeyring(mapStore{"vm-disk-key": "hello", "github-app-key": "app"}, time.Now, time.Hour)
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan error, 1)
 			go func() { done <- Serve(ctx, ln, keyring, slog.New(slog.DiscardHandler)) }()

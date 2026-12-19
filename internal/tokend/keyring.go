@@ -27,6 +27,7 @@ type Keyring struct {
 	mu     sync.Mutex
 	grants map[string]grant
 	until  time.Time
+	timer  *time.Timer
 }
 
 func NewKeyring(store SecretStore, now func() time.Time, ttl time.Duration) *Keyring {
@@ -69,11 +70,27 @@ func (k *Keyring) Get(ctx context.Context, name string) ([]byte, error) {
 
 	if len(k.grants) == 0 {
 		k.until = now.Add(k.ttl)
+		k.startTimer()
 	}
 
 	k.grants[name] = grant{value: value, version: version}
 
 	return slices.Clone(value), nil
+}
+
+func (k *Keyring) startTimer() {
+	if k.timer != nil {
+		k.timer.Stop()
+	}
+
+	k.timer = time.AfterFunc(k.ttl, k.expire)
+}
+
+func (k *Keyring) expire() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	k.clear()
 }
 
 func (k *Keyring) clear() {

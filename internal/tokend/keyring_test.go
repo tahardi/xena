@@ -161,6 +161,50 @@ func TestKeyring_Get(t *testing.T) {
 		})
 	}
 
+	t.Run("happy path - a name read late in the window still ends with the window", func(t *testing.T) {
+		// given
+		store := &fakeSecretStore{values: map[string]string{"vm-disk-key": "disk", "jira-bot-token": "jira"}}
+		clock := &fakeClock{now: start}
+		keyring := tokend.NewKeyring(store, clock.Now, ttl)
+
+		_, err := keyring.Get(context.Background(), "vm-disk-key")
+		require.NoError(t, err)
+
+		clock.now = start.Add(3 * time.Hour)
+		_, err = keyring.Get(context.Background(), "jira-bot-token")
+		require.NoError(t, err)
+
+		clock.now = start.Add(ttl)
+
+		// when
+		_, err = keyring.Get(context.Background(), "jira-bot-token")
+
+		// then
+		require.NoError(t, err)
+		assert.Equal(t, 3, store.calls)
+	})
+
+	t.Run("happy path - the window ends with no reads at all", func(t *testing.T) {
+		// given
+		store := &fakeSecretStore{values: map[string]string{"vm-disk-key": "disk"}}
+		clock := &fakeClock{now: start}
+		keyring := tokend.NewKeyring(store, clock.Now, 10*time.Millisecond)
+
+		_, err := keyring.Get(context.Background(), "vm-disk-key")
+		require.NoError(t, err)
+
+		time.Sleep(100 * time.Millisecond)
+
+		// when
+		got, err := keyring.Get(context.Background(), "vm-disk-key")
+
+		// then
+		require.NoError(t, err)
+		assert.Equal(t, "disk", string(got))
+		assert.Equal(t, 2, store.calls)
+		assert.Equal(t, make([]byte, len("disk")), store.returned[0])
+	})
+
 	t.Run("error - a failed read caches nothing", func(t *testing.T) {
 		// given
 		store := &fakeSecretStore{err: errDecrypt}

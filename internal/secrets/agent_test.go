@@ -143,6 +143,36 @@ func TestAgent_Get(t *testing.T) {
 			wantGets: 1,
 		},
 		{
+			name: "error - the socket sends a negative length",
+			socket: func(t *testing.T) (string, <-chan string) {
+				t.Helper()
+				return stubSocket(t, 0, "ok -1\n")
+			},
+			fallback: &fakeFallback{value: "fallback"},
+			want:     "fallback",
+			wantGets: 1,
+		},
+		{
+			name: "error - the socket sends a length that is not a number",
+			socket: func(t *testing.T) (string, <-chan string) {
+				t.Helper()
+				return stubSocket(t, 0, "ok abc\n")
+			},
+			fallback: &fakeFallback{value: "fallback"},
+			want:     "fallback",
+			wantGets: 1,
+		},
+		{
+			name: "error - the socket sends a length over the cap",
+			socket: func(t *testing.T) (string, <-chan string) {
+				t.Helper()
+				return stubSocket(t, 0, "ok 2000000\n")
+			},
+			fallback: &fakeFallback{value: "fallback"},
+			want:     "fallback",
+			wantGets: 1,
+		},
+		{
 			name: "error - the socket and the fallback both fail",
 			socket: func(t *testing.T) (string, <-chan string) {
 				t.Helper()

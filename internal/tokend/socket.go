@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -28,6 +29,9 @@ var (
 	errNotSocket   = errors.New("refusing to replace a file that is not a socket")
 	errPeerAccount = errors.New("refusing a peer from another account")
 	errMalformed   = errors.New("refusing a malformed request")
+	errNotServed   = errors.New("refusing a secret the token service does not hand out")
+
+	served = []string{"vm-disk-key", "jira-bot-token"}
 )
 
 func Listen(ctx context.Context, path string) (net.Listener, error) {
@@ -92,6 +96,7 @@ func serveConn(ctx context.Context, conn net.Conn, k *Keyring, logger *slog.Logg
 
 	name, err := readRequest(conn)
 	if err != nil {
+		logger.Warn("refusing secrets request", "error", err)
 		writeError(conn, err)
 		return
 	}
@@ -126,6 +131,10 @@ func readRequest(conn net.Conn) (string, error) {
 	name, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), "get ")
 	if !ok || name == "" || strings.ContainsAny(name, " \t\r") {
 		return "", errMalformed
+	}
+
+	if !slices.Contains(served, name) {
+		return "", fmt.Errorf("%w: %s", errNotServed, name)
 	}
 
 	return name, nil
