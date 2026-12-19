@@ -47,7 +47,7 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 	case "copy":
 		return runVMCopy(ctx, defaultVMShellDeps(logger), vmSSHConfigPath(), args[1:])
 	case "build", "start", "stop", "destroy":
-	case "provision", "rebuild", "check", "update", "logs":
+	case "provision", "rebuild", "check", "update", "logs", "up":
 		if len(args) != 1 {
 			return fmt.Errorf("checking arguments: %w: %s", errUnexpectedArgument, args[1])
 		}
@@ -104,6 +104,12 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 		err = provisionVM(ctx, m, cfg, nil, logger)
 	case "start":
 		err = m.Start(ctx)
+	case "up":
+		var state string
+		state, err = m.Up(ctx)
+		if err == nil && state == vm.StateRunning {
+			_, _ = fmt.Fprintln(os.Stdout, "vm already running")
+		}
 	case "stop":
 		syncBeforeStop(ctx, m, newStopPuller(logger), os.Stderr, stopSyncTimeout)
 		err = m.Stop(ctx)
