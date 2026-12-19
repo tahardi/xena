@@ -136,7 +136,7 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 }
 
 func runBuild(ctx context.Context, sub string, cfg config.VM, logger *slog.Logger) error {
-	store, err := newBuildStore(ctx, logger)
+	store, err := newBuildStore(logger)
 	if err != nil {
 		return err
 	}
@@ -147,6 +147,16 @@ func runBuild(ctx context.Context, sub string, cfg config.VM, logger *slog.Logge
 		return err
 	}
 	defer func() { _ = m.Close() }()
+
+	if sub == "build" {
+		if err = m.CheckBuildable(ctx); err != nil {
+			return err
+		}
+	}
+
+	if err = store.Load(ctx, vm.JiraBotEntry); err != nil {
+		return err
+	}
 
 	if sub == "build" {
 		err = buildVM(ctx, m, cfg, store, logger)
@@ -161,13 +171,13 @@ func runBuild(ctx context.Context, sub string, cfg config.VM, logger *slog.Logge
 	return nil
 }
 
-func newBuildStore(ctx context.Context, logger *slog.Logger) (*preloadStore, error) {
+func newBuildStore(logger *slog.Logger) (*preloadStore, error) {
 	jira, err := newSecretTouchStore("read the Jira bot token", logger)
 	if err != nil {
 		return nil, err
 	}
 
-	return newPreloadStore(ctx, jira, vm.JiraBotEntry)
+	return newPreloadStore(jira), nil
 }
 
 func printVMRecipe(out io.Writer, detail string, err error) error {

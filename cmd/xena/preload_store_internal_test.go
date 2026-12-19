@@ -47,7 +47,7 @@ func (s *fakeSecretStore) Put(name string, value io.Reader) error {
 	return nil
 }
 
-func TestNewPreloadStore(t *testing.T) {
+func TestPreloadStore_Load(t *testing.T) {
 	tests := []struct {
 		name          string
 		values        map[string]string
@@ -71,9 +71,10 @@ func TestNewPreloadStore(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
 			inner := &fakeSecretStore{values: tt.values}
+			store := newPreloadStore(inner)
 
 			// when
-			_, err := newPreloadStore(context.Background(), inner, "jira-bot-token", "vm-disk-key")
+			err := store.Load(context.Background(), "jira-bot-token", "vm-disk-key")
 
 			// then
 			require.Equal(t, tt.wantGets, inner.gets)
@@ -116,8 +117,8 @@ func TestPreloadStore_Get(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
 			inner := &fakeSecretStore{values: map[string]string{"jira-bot-token": "token", "vm-disk-key": "key"}}
-			store, err := newPreloadStore(context.Background(), inner, "jira-bot-token")
-			require.NoError(t, err)
+			store := newPreloadStore(inner)
+			require.NoError(t, store.Load(context.Background(), "jira-bot-token"))
 
 			// when
 			got, err := store.Get(context.Background(), tt.get)
@@ -132,8 +133,8 @@ func TestPreloadStore_Get(t *testing.T) {
 	t.Run("happy path - clearing the returned value keeps the held one", func(t *testing.T) {
 		// given
 		inner := &fakeSecretStore{values: map[string]string{"jira-bot-token": "token"}}
-		store, err := newPreloadStore(context.Background(), inner, "jira-bot-token")
-		require.NoError(t, err)
+		store := newPreloadStore(inner)
+		require.NoError(t, store.Load(context.Background(), "jira-bot-token"))
 
 		first, err := store.Get(context.Background(), "jira-bot-token")
 		require.NoError(t, err)
@@ -188,8 +189,8 @@ func TestPreloadStore_Put(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
 			inner := &fakeSecretStore{values: map[string]string{"vm-disk-key": "old-key"}, putErr: tt.putErr}
-			store, err := newPreloadStore(context.Background(), inner, "vm-disk-key")
-			require.NoError(t, err)
+			store := newPreloadStore(inner)
+			require.NoError(t, store.Load(context.Background(), "vm-disk-key"))
 
 			value := tt.value
 			if value == nil {
@@ -197,7 +198,7 @@ func TestPreloadStore_Put(t *testing.T) {
 			}
 
 			// when
-			err = store.Put("vm-disk-key", value)
+			err := store.Put("vm-disk-key", value)
 
 			// then
 			if tt.wantErrPrefix != "" {
@@ -221,8 +222,8 @@ func TestPreloadStore_Close(t *testing.T) {
 	t.Run("happy path - clears the held values", func(t *testing.T) {
 		// given
 		inner := &fakeSecretStore{values: map[string]string{"jira-bot-token": "token"}}
-		store, err := newPreloadStore(context.Background(), inner, "jira-bot-token")
-		require.NoError(t, err)
+		store := newPreloadStore(inner)
+		require.NoError(t, store.Load(context.Background(), "jira-bot-token"))
 
 		held := store.values["jira-bot-token"]
 

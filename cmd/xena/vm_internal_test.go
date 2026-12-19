@@ -111,10 +111,9 @@ func TestRunVM(t *testing.T) {
 		{name: "error - ssh with unknown argument", args: []string{"ssh", "uname"}, wantErr: errVMShellUsage},
 		{name: "error - copy without source", args: []string{"copy"}, wantErr: errVMCopyUsage},
 		{
-			name:          "error - build without jira token",
+			name:          "error - build with no vm dir reads no secret",
 			args:          []string{"build"},
-			wantErr:       secrets.ErrNotFound,
-			wantErrPrefix: "preloading secrets: ",
+			wantErrPrefix: "checking vm dir: ",
 			setup: func(t *testing.T, configDir string) {
 				t.Helper()
 
@@ -124,24 +123,6 @@ func TestRunVM(t *testing.T) {
 				require.NoError(t, os.WriteFile(filepath.Join(binDir, "age"), []byte("#!/bin/sh\nexit 1\n"), 0o700))
 				t.Setenv("PATH", binDir)
 				t.Setenv("XENA_SECRETS_DIR", t.TempDir())
-			},
-		},
-		{
-			name:          "error - build with no vm dir",
-			args:          []string{"build"},
-			wantErrPrefix: "checking vm dir: ",
-			setup: func(t *testing.T, configDir string) {
-				t.Helper()
-
-				require.NoError(t, os.WriteFile(filepath.Join(configDir, "vm.yaml"), []byte("version: 1\n"), 0o600))
-
-				binDir := t.TempDir()
-				require.NoError(t, os.WriteFile(filepath.Join(binDir, "age"), []byte("#!/bin/sh\nprintf token\n"), 0o700))
-				t.Setenv("PATH", binDir)
-
-				secretsDir := t.TempDir()
-				t.Setenv("XENA_SECRETS_DIR", secretsDir)
-				require.NoError(t, os.WriteFile(filepath.Join(secretsDir, "jira-bot-token.age"), nil, 0o600))
 
 				t.Setenv("XENA_VM_DIR", filepath.Join(t.TempDir(), "missing"))
 			},
@@ -281,8 +262,9 @@ func TestNewBuildStore(t *testing.T) {
 
 		stderr := swapFile(t, &os.Stderr)
 
-		store, err := newBuildStore(context.Background(), slog.New(slog.DiscardHandler))
+		store, err := newBuildStore(slog.New(slog.DiscardHandler))
 		require.NoError(t, err)
+		require.NoError(t, store.Load(context.Background(), vm.JiraBotEntry))
 		t.Cleanup(store.Close)
 
 		// when
@@ -312,8 +294,11 @@ func TestNewBuildStore(t *testing.T) {
 		t.Setenv("PATH", binDir)
 		t.Setenv("XENA_SECRETS_DIR", t.TempDir())
 
+		store, err := newBuildStore(slog.New(slog.DiscardHandler))
+		require.NoError(t, err)
+
 		// when
-		_, err := newBuildStore(context.Background(), slog.New(slog.DiscardHandler))
+		err = store.Load(context.Background(), vm.JiraBotEntry)
 
 		// then
 		require.ErrorIs(t, err, secrets.ErrNotFound)

@@ -15,20 +15,23 @@ type preloadStore struct {
 	values map[string][]byte
 }
 
-func newPreloadStore(ctx context.Context, store vm.SecretStore, names ...string) (*preloadStore, error) {
-	s := &preloadStore{store: store, values: make(map[string][]byte, len(names))}
+func newPreloadStore(store vm.SecretStore) *preloadStore {
+	return &preloadStore{store: store, values: map[string][]byte{}}
+}
 
+func (s *preloadStore) Load(ctx context.Context, names ...string) error {
 	for _, name := range names {
-		value, err := store.Get(ctx, name)
+		value, err := s.store.Get(ctx, name)
 		if err != nil {
 			s.Close()
-			return nil, fmt.Errorf("preloading secrets: %w", err)
+			return fmt.Errorf("preloading secrets: %w", err)
 		}
 
+		clear(s.values[name])
 		s.values[name] = value
 	}
 
-	return s, nil
+	return nil
 }
 
 func (s *preloadStore) Get(ctx context.Context, name string) ([]byte, error) {
