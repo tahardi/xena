@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -35,6 +36,8 @@ type fakeDisplay struct {
 	ran        []string
 	stopped    bool
 	sockAtRun  bool
+	ready      *bytes.Buffer
+	readyAtRun string
 }
 
 func (f *fakeDisplay) start(_ context.Context, name string, args ...string) (func(), <-chan error, error) {
@@ -71,6 +74,7 @@ func (f *fakeDisplay) run(_ context.Context, name string, args ...string) error 
 	// #nosec G703 -- the fake stats a socket path the test itself created.
 	_, err := os.Stat(args[len(args)-1])
 	f.sockAtRun = err == nil
+	f.readyAtRun = f.ready.String()
 
 	if f.cancelRun {
 		f.cancel()
@@ -85,13 +89,16 @@ func TestRunDisplay(t *testing.T) {
 		fake        *fakeDisplay
 		notifyErr   error
 		stale       bool
+		readyFails  bool
 		wantErr     string
+		wantReady   string
 		wantRan     bool
 		wantStopped bool
 	}{
 		{
 			name:        "happy path - socket appears and viewer exits",
 			fake:        &fakeDisplay{makeSock: true},
+			wantReady:   "xena: display ready\n",
 			wantRan:     true,
 			wantStopped: true,
 		},
@@ -99,6 +106,14 @@ func TestRunDisplay(t *testing.T) {
 			name:        "happy path - stale socket is removed first",
 			fake:        &fakeDisplay{makeSock: true},
 			stale:       true,
+			wantReady:   "xena: display ready\n",
+			wantRan:     true,
+			wantStopped: true,
+		},
+		{
+			name:        "happy path - viewer opens when the ready line cannot be written",
+			fake:        &fakeDisplay{makeSock: true},
+			readyFails:  true,
 			wantRan:     true,
 			wantStopped: true,
 		},
@@ -106,12 +121,14 @@ func TestRunDisplay(t *testing.T) {
 			name:        "happy path - notification fails",
 			fake:        &fakeDisplay{makeSock: true},
 			notifyErr:   errFakeNotify,
+			wantReady:   "xena: display ready\n",
 			wantRan:     true,
 			wantStopped: true,
 		},
 		{
 			name:        "happy path - ctrl-c while the viewer is open",
 			fake:        &fakeDisplay{makeSock: true, cancelRun: true, runErr: errFakeViewer},
+			wantReady:   "xena: display ready\n",
 			wantRan:     true,
 			wantStopped: true,
 		},
@@ -148,6 +165,7 @@ func TestRunDisplay(t *testing.T) {
 			name:        "error - viewer fails",
 			fake:        &fakeDisplay{makeSock: true, runErr: errFakeViewer},
 			wantErr:     "running vncviewer: exit status 1",
+			wantReady:   "xena: display ready\n",
 			wantRan:     true,
 			wantStopped: true,
 		},
@@ -168,14 +186,22 @@ func TestRunDisplay(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 
+			var readyBuf bytes.Buffer
 			tt.fake.cancel = cancel
+			tt.fake.ready = &readyBuf
 			shower := &fakeShower{err: tt.notifyErr}
 			var out bytes.Buffer
+			var ready io.Writer = &readyBuf
+			if tt.readyFails {
+				ready = failingWriter{}
+			}
+
 			deps := displayDeps{
 				start:   tt.fake.start,
 				run:     tt.fake.run,
 				desktop: shower,
 				out:     &out,
+				ready:   ready,
 				logger:  slog.New(slog.DiscardHandler),
 				timeout: 20 * time.Millisecond,
 				poll:    time.Millisecond,
@@ -191,6 +217,7 @@ func TestRunDisplay(t *testing.T) {
 			require.Equal(t, tt.wantStopped, tt.fake.stopped)
 
 			require.Equal(t, "touch your YubiKey to open the VM display\n", out.String())
+			require.Equal(t, tt.wantReady, readyBuf.String())
 			require.Equal(t, []string{"Touch your YubiKey: to open the VM display"}, shower.shown)
 			require.Equal(t, []bool{true}, shower.critical)
 			require.Equal(t, "ssh", tt.fake.started[0])
@@ -210,8 +237,29 @@ func TestRunDisplay(t *testing.T) {
 			require.Equal(t, "/usr/bin/xtigervncviewer", tt.fake.ran[0])
 			require.Equal(t, local, tt.fake.ran[len(tt.fake.ran)-1])
 			require.True(t, tt.fake.sockAtRun)
+			require.Equal(t, tt.wantReady, tt.fake.readyAtRun)
 		})
 	}
+}
+
+func TestRunDisplayCommand(t *testing.T) {
+	// given
+	stdout := swapFile(t, &os.Stdout)
+	stderr := swapFile(t, &os.Stderr)
+
+	// when
+	err := runDisplayCommand(context.Background(), "sh", "-c", "echo viewer-out; echo viewer-err >&2")
+
+	// then
+	require.NoError(t, err)
+
+	gotStdout, err := os.ReadFile(stdout)
+	require.NoError(t, err)
+	require.Empty(t, string(gotStdout))
+
+	gotStderr, err := os.ReadFile(stderr)
+	require.NoError(t, err)
+	require.Equal(t, "viewer-out\nviewer-err\n", string(gotStderr))
 }
 
 func TestStartDisplayCommand(t *testing.T) {
