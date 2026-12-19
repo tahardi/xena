@@ -144,6 +144,7 @@ func (p *Provisioner) Provision(ctx context.Context) error {
 		p.checkClaudeCode,
 		p.pushGitHubToken,
 		p.pushJiraToken,
+		p.pushMapleConfig,
 		p.cloneRepos,
 		p.restoreMemory,
 		p.login,
@@ -255,6 +256,10 @@ func (p *Provisioner) pushJiraToken(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+func (p *Provisioner) pushMapleConfig(ctx context.Context) error {
+	return PushMapleConfig(ctx, p.agent, config.MapleVMConfig(), p.out, p.logger)
 }
 
 func (p *Provisioner) cloneRepos(ctx context.Context) error {

@@ -110,6 +110,10 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 		if err == nil && state == vm.StateRunning {
 			_, _ = fmt.Fprintln(os.Stdout, "vm already running")
 		}
+
+		if err == nil {
+			refreshMapleConfig(ctx, logger)
+		}
 	case "stop":
 		syncBeforeStop(ctx, m, newStopPuller(logger), os.Stderr, stopSyncTimeout)
 		err = m.Stop(ctx)
@@ -348,4 +352,18 @@ func newSecretTouchStore(reason string, logger *slog.Logger) (*secrets.Agent, er
 	fallback := newTouchStore(store, notify.Desktop{Run: notify.ExecRun}, reason, os.Stderr, logger)
 
 	return secrets.NewAgent(config.SecretsSocket(), fallback, os.Stderr), nil
+}
+
+func refreshMapleConfig(ctx context.Context, logger *slog.Logger) {
+	err := func() error {
+		runner, err := vmexec.Default()
+		if err != nil {
+			return err
+		}
+
+		return vm.PushMapleConfig(ctx, runner, config.MapleVMConfig(), os.Stderr, logger)
+	}()
+	if err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "refreshing the VM's Maple config: %v\n", err)
+	}
 }

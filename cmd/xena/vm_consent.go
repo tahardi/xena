@@ -43,6 +43,7 @@ var consentLines = map[string][]string{
 		"use admin access to start the vm if it is off, resume it if it is paused, " +
 			"and nothing at all if it is already running",
 		"touch your YubiKey to unlock the vm disk, only when the vm has to start",
+		"copy the desktop's Maple VM config, without its remote section, into the vm",
 	},
 	"stop": {
 		"use admin access to shut the vm down, forcing it off after five minutes",

@@ -91,6 +91,8 @@ func (a *Agent) dispatch(ctx context.Context, command string) (int, error) {
 		return result(a.writeSecret("github-token"))
 	case verb == "secret-put" && len(args) == 1 && isSecretName(args[0]):
 		return result(a.writeSecret(args[0]))
+	case verb == "maple-config-put" && len(args) == 0:
+		return result(a.writeMapleConfig())
 	case verb == "secret-clear" && len(args) == 1 && isSecretName(args[0]):
 		return result(a.clearSecret(args[0]))
 	case verb == "memory-export" && len(args) == 0:
