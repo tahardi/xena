@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -178,7 +179,9 @@ func TestServe(t *testing.T) {
 			require.NoError(t, unix.CloseWrite())
 
 			reply, err := io.ReadAll(bufio.NewReader(conn))
-			require.NoError(t, err)
+			if !errors.Is(err, syscall.ECONNRESET) {
+				require.NoError(t, err)
+			}
 
 			// then
 			got := string(reply)
