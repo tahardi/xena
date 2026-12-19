@@ -320,11 +320,11 @@ func provisionVM(ctx context.Context, m *vm.Machine, cfg config.VM, jira vm.Secr
 	return p.Provision(ctx)
 }
 
-func newDiskKeyStore(logger *slog.Logger) (*touchStore, error) {
+func newDiskKeyStore(logger *slog.Logger) (*secrets.Agent, error) {
 	return newSecretTouchStore("unlock the VM disk", logger)
 }
 
-func newSecretTouchStore(reason string, logger *slog.Logger) (*touchStore, error) {
+func newSecretTouchStore(reason string, logger *slog.Logger) (*secrets.Agent, error) {
 	store, err := secrets.NewDefaultStore()
 	if err != nil {
 		return nil, fmt.Errorf("building secrets store: %w", err)
@@ -332,5 +332,7 @@ func newSecretTouchStore(reason string, logger *slog.Logger) (*touchStore, error
 
 	store.Prompt = nil
 
-	return newTouchStore(store, notify.Desktop{Run: notify.ExecRun}, reason, os.Stderr, logger), nil
+	fallback := newTouchStore(store, notify.Desktop{Run: notify.ExecRun}, reason, os.Stderr, logger)
+
+	return secrets.NewAgent(config.SecretsSocket(), fallback, os.Stderr), nil
 }
