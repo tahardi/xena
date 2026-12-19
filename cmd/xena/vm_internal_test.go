@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tahardi/xena/internal/secrets"
 	"github.com/tahardi/xena/internal/vm"
 )
 
@@ -110,7 +111,7 @@ func TestRunVM(t *testing.T) {
 		{name: "error - ssh with unknown argument", args: []string{"ssh", "uname"}, wantErr: errVMShellUsage},
 		{name: "error - copy without source", args: []string{"copy"}, wantErr: errVMCopyUsage},
 		{
-			name:          "error - build with no vm dir",
+			name:          "error - build with no vm dir reads no secret",
 			args:          []string{"build"},
 			wantErrPrefix: "checking vm dir: ",
 			setup: func(t *testing.T, configDir string) {
@@ -121,6 +122,7 @@ func TestRunVM(t *testing.T) {
 				binDir := t.TempDir()
 				require.NoError(t, os.WriteFile(filepath.Join(binDir, "age"), []byte("#!/bin/sh\nexit 1\n"), 0o700))
 				t.Setenv("PATH", binDir)
+				t.Setenv("XENA_SECRETS_DIR", t.TempDir())
 
 				t.Setenv("XENA_VM_DIR", filepath.Join(t.TempDir(), "missing"))
 			},
@@ -241,6 +243,66 @@ func TestNewDiskKeyStore(t *testing.T) {
 
 		// then
 		require.ErrorContains(t, err, "building secrets store")
+	})
+}
+
+func TestNewBuildStore(t *testing.T) {
+	t.Run("happy path - one decrypt serves every secret a build reads", func(t *testing.T) {
+		// given
+		binDir := t.TempDir()
+		calls := filepath.Join(binDir, "calls")
+		age := fmt.Sprintf("#!/bin/sh\necho \"$1\" >> %q\nwhile read -r _; do :; done\nprintf token\n", calls)
+		require.NoError(t, os.WriteFile(filepath.Join(binDir, "age"), []byte(age), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(binDir, "notify-send"), []byte("#!/bin/sh\n"), 0o700))
+		t.Setenv("PATH", binDir)
+
+		secretsDir := t.TempDir()
+		t.Setenv("XENA_SECRETS_DIR", secretsDir)
+		require.NoError(t, os.WriteFile(filepath.Join(secretsDir, "jira-bot-token.age"), nil, 0o600))
+
+		stderr := swapFile(t, &os.Stderr)
+
+		store, err := newBuildStore(slog.New(slog.DiscardHandler))
+		require.NoError(t, err)
+		require.NoError(t, store.Load(context.Background(), vm.JiraBotEntry))
+		t.Cleanup(store.Close)
+
+		// when
+		require.NoError(t, store.Put("vm-disk-key", strings.NewReader("disk-key")))
+		key, err := store.Get(context.Background(), "vm-disk-key")
+		require.NoError(t, err)
+		token, err := store.Get(context.Background(), "jira-bot-token")
+		require.NoError(t, err)
+
+		// then
+		assert.Equal(t, "disk-key", string(key))
+		assert.Equal(t, "token", string(token))
+
+		gotCalls, err := os.ReadFile(calls)
+		require.NoError(t, err)
+		assert.Equal(t, "-d\n-e\n", string(gotCalls))
+
+		gotStderr, err := os.ReadFile(stderr)
+		require.NoError(t, err)
+		assert.Equal(t, "touch your YubiKey to read the Jira bot token\n", string(gotStderr))
+	})
+
+	t.Run("error - jira token missing", func(t *testing.T) {
+		// given
+		binDir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(binDir, "age"), []byte("#!/bin/sh\nexit 1\n"), 0o700))
+		t.Setenv("PATH", binDir)
+		t.Setenv("XENA_SECRETS_DIR", t.TempDir())
+
+		store, err := newBuildStore(slog.New(slog.DiscardHandler))
+		require.NoError(t, err)
+
+		// when
+		err = store.Load(context.Background(), vm.JiraBotEntry)
+
+		// then
+		require.ErrorIs(t, err, secrets.ErrNotFound)
+		require.True(t, strings.HasPrefix(err.Error(), "preloading secrets: "), err.Error())
 	})
 }
 

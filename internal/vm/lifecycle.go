@@ -370,24 +370,32 @@ func (m *Machine) EjectSeed(ctx context.Context) error {
 	return nil
 }
 
-func (m *Machine) Build(ctx context.Context, client *http.Client, now time.Time) ([]Phase, error) {
+func (m *Machine) CheckBuildable(ctx context.Context) error {
 	if _, err := os.Stat(m.dir); err != nil {
-		return nil, fmt.Errorf("checking vm dir: %w", err)
+		return fmt.Errorf("checking vm dir: %w", err)
 	}
 
 	state, err := m.State(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("building vm: %w", err)
+		return fmt.Errorf("building vm: %w", err)
 	}
 
 	if state != stateUndef {
-		return nil, fmt.Errorf("building vm: %w", ErrExists)
+		return fmt.Errorf("building vm: %w", ErrExists)
 	}
 
 	if _, err = os.Stat(m.DiskPath()); err == nil {
-		return nil, fmt.Errorf("building vm: %w: %s; run make vm-rebuild to replace it", ErrDiskExists, m.DiskPath())
+		return fmt.Errorf("building vm: %w: %s; run make vm-rebuild to replace it", ErrDiskExists, m.DiskPath())
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("checking vm disk: %w", err)
+		return fmt.Errorf("checking vm disk: %w", err)
+	}
+
+	return nil
+}
+
+func (m *Machine) Build(ctx context.Context, client *http.Client, now time.Time) ([]Phase, error) {
+	if err := m.CheckBuildable(ctx); err != nil {
+		return nil, err
 	}
 
 	recipe, err := m.Recipe()
