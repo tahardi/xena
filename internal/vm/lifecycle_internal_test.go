@@ -660,6 +660,69 @@ func TestMachine_Start(t *testing.T) {
 	}
 }
 
+func TestMachine_Up(t *testing.T) {
+	tests := []struct {
+		name          string
+		responses     []response
+		wantCalls     []string
+		wantGets      []string
+		wantState     string
+		wantErr       error
+		wantErrPrefix string
+	}{
+		{
+			name: "happy path - starts a stopped vm",
+			responses: slices.Concat(
+				[]response{{Match: stateCall, Out: "shut off\n"}},
+				startResponses(nil, nil),
+				loginResponses(),
+			),
+			wantCalls: slices.Concat([]string{stateCall}, startCalls(), loginCalls()),
+			wantGets:  []string{"vm-disk-key"},
+			wantState: "shut off",
+		},
+		{
+			name:      "happy path - leaves a running vm alone",
+			responses: []response{{Match: stateCall, Out: "running\n"}},
+			wantCalls: []string{stateCall},
+			wantState: StateRunning,
+		},
+		{
+			name:          "error - no vm defined",
+			responses:     []response{{Match: stateCall, Out: "undefined\n"}},
+			wantCalls:     []string{stateCall},
+			wantState:     "undefined",
+			wantErr:       errNoVM,
+			wantErrPrefix: "bringing the vm up: ",
+		},
+		{
+			name:          "error - reading the state fails",
+			responses:     []response{{Match: stateCall, Err: errFake}},
+			wantCalls:     []string{stateCall},
+			wantErr:       errFake,
+			wantErrPrefix: "bringing the vm up: ",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			fake := newFakeExec(t, tt.responses)
+			store := &fakeSecrets{key: testKey}
+			m := newTestMachine(t, fake, store, &fakeRotator{})
+
+			// when
+			state, err := m.Up(context.Background())
+
+			// then
+			requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
+			require.Equal(t, tt.wantState, state)
+			require.Equal(t, tt.wantCalls, fake.lines())
+			require.Equal(t, tt.wantGets, store.gets)
+		})
+	}
+}
+
 func TestMachine_Stop(t *testing.T) {
 	running := response{Match: stateCall, Out: "running\n"}
 

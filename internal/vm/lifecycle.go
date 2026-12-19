@@ -120,6 +120,7 @@ var (
 
 	errInvalidImageSHA = errors.New("invalid image sha256")
 	errBooting         = errors.New("vm is still booting")
+	errNoVM            = errors.New("no vm defined, run make vm first")
 
 	xmlFuncs       = template.FuncMap{"x": xmlText}
 	domainTemplate = template.Must(template.New("domain").Funcs(xmlFuncs).Parse(domainXML))
@@ -216,6 +217,26 @@ func (m *Machine) Start(ctx context.Context) error {
 	m.logger.Info("vm is on, waiting until it accepts logins", "name", m.config.Name)
 
 	return m.waitLogin(ctx)
+}
+
+func (m *Machine) Up(ctx context.Context) (string, error) {
+	state, err := m.State(ctx)
+	if err != nil {
+		return "", fmt.Errorf("bringing the vm up: %w", err)
+	}
+
+	switch state {
+	case StateRunning:
+		return state, nil
+	case stateUndef:
+		return state, fmt.Errorf("bringing the vm up: %w", errNoVM)
+	}
+
+	if err = m.Start(ctx); err != nil {
+		return state, err
+	}
+
+	return state, nil
 }
 
 func (m *Machine) Stop(ctx context.Context) error {
