@@ -1,0 +1,10 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+profile maple-dev /home/dev/Documents/code/**/node_modules/electron/dist/electron flags=(unconfined) {
+  userns,
+}
+
+profile maple-app /home/dev/.local/share/maple/app/maple flags=(unconfined) {
+  userns,
+}
