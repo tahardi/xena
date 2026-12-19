@@ -615,6 +615,7 @@ func TestRepoAllowlist(t *testing.T) {
 		{host: "artifacts.electronjs.org", port: 443, want: true},
 		{host: "www.electronjs.org", port: 80, want: false},
 		{host: "electronjs.org", port: 443, want: false},
+		{host: "evil.electronjs.org", port: 443, want: false},
 		{host: "index.crates.io", port: 443, want: true},
 		{host: "static.crates.io", port: 443, want: true},
 		{host: "archive.ubuntu.com", port: 80, want: true},

@@ -813,8 +813,8 @@ func TestRenderPrepareSeed(t *testing.T) {
 		want := []any{
 			"qemu-guest-agent", "unattended-upgrades", "docker.io", "rootlesskit", "uidmap", "slirp4netns",
 			"dbus-user-session", "socat", "tmux", "git", "gh", "jq", "sqlite3", "coreutils", "findutils", "nodejs",
-			"npm", "make", "g++", "python3", "tigervnc-standalone-server", "openbox", "fonts-dejavu-core", "libnss3", "libatk-bridge2.0-0t64",
-			"libgtk-3-0t64", "libgbm1", "libasound2t64", "libxss1", "libxshmfence1", "libdrm2",
+			"npm", "make", "g++", "python3", "tigervnc-standalone-server", "openbox", "fonts-dejavu-core", "libnss3",
+			"libatk-bridge2.0-0t64", "libgtk-3-0t64", "libgbm1", "libasound2t64", "libxss1", "libxshmfence1", "libdrm2",
 		}
 
 		// when
