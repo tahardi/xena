@@ -21,9 +21,9 @@ expose:
   default_hours: 4
   max_hours: 8
 prompt_timeout_seconds: 60
-claude_code_version: "2.1.314"
-npm_version: "11.21.2"
-dotclaude_ref: "abc25e2174ebf92e53b3b85920a15d6409eafd67"
+claude_code_version: "2.1.346"
+npm_version: "11.19.0"
+dotclaude_ref: "53d6e045e86f8ffbef5f6d55fcbe2758ee6920d1"
 repos:
   - tahardi/xena
   - tahardi/dotclaude
