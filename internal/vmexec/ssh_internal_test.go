@@ -118,6 +118,12 @@ func TestSSH_Run(t *testing.T) {
 			wantErr: ErrInvalidArgument,
 		},
 		{
+			name:    "error - repo name for another verb",
+			verb:    "secret-put",
+			args:    []string{"tahardi/xena"},
+			wantErr: ErrInvalidArgument,
+		},
+		{
 			name:    "error - verb shaped like a repo",
 			verb:    "tahardi/xena",
 			wantErr: ErrInvalidArgument,
