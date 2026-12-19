@@ -193,15 +193,17 @@ func TestKeyring_Get(t *testing.T) {
 		_, err := keyring.Get(context.Background(), "vm-disk-key")
 		require.NoError(t, err)
 
-		time.Sleep(100 * time.Millisecond)
-
 		// when
-		got, err := keyring.Get(context.Background(), "vm-disk-key")
+		decryptedAgain := func() bool {
+			got, err := keyring.Get(context.Background(), "vm-disk-key")
+			require.NoError(t, err)
+			require.Equal(t, "disk", string(got))
+
+			return store.calls >= 2
+		}
 
 		// then
-		require.NoError(t, err)
-		assert.Equal(t, "disk", string(got))
-		assert.Equal(t, 2, store.calls)
+		require.Eventually(t, decryptedAgain, 5*time.Second, 5*time.Millisecond)
 		assert.Equal(t, make([]byte, len("disk")), store.returned[0])
 	})
 

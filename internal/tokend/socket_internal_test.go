@@ -108,6 +108,7 @@ func TestServe(t *testing.T) {
 		request    string
 		wantPrefix string
 		wantBody   string
+		wantError  error
 	}{
 		{
 			name:       "happy path - get returns the value",
@@ -134,11 +135,13 @@ func TestServe(t *testing.T) {
 			name:       "error - the github app key is refused",
 			request:    "get github-app-key\n",
 			wantPrefix: "error ",
+			wantError:  errNotServed,
 		},
 		{
 			name:       "error - a request over the size cap",
-			request:    "get " + strings.Repeat("a", maxRequest+10),
+			request:    "get " + strings.Repeat("a", maxRequest+10) + "\n",
 			wantPrefix: "error ",
+			wantError:  errMalformed,
 		},
 		{
 			name:       "error - a request with no newline",
@@ -183,6 +186,9 @@ func TestServe(t *testing.T) {
 			if tt.wantPrefix == "error " {
 				assert.True(t, strings.HasSuffix(got, "\n"), got)
 				assert.Equal(t, 1, strings.Count(got, "\n"), got)
+				if tt.wantError != nil {
+					assert.Contains(t, got, tt.wantError.Error())
+				}
 
 				return
 			}
