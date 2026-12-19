@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -19,7 +18,6 @@ import (
 	"github.com/tahardi/xena/internal/config"
 	"github.com/tahardi/xena/internal/github"
 	"github.com/tahardi/xena/internal/notify"
-	"github.com/tahardi/xena/internal/secrets"
 	"github.com/tahardi/xena/internal/tokend"
 	"github.com/tahardi/xena/internal/vmexec"
 )
@@ -81,9 +79,14 @@ func run(ctx context.Context, args []string, logger *slog.Logger, hangup <-chan 
 		return err
 	}
 
+	keys, err := newKeys(logger)
+	if err != nil {
+		return err
+	}
+
 	loop := &tokend.Loop{
 		Unlock: func(ctx context.Context) (tokend.Minter, error) {
-			app, err := unlock(ctx, cfg, os.Stdout, logger)
+			app, err := unlock(ctx, cfg, keys)
 			if err != nil {
 				return nil, err
 			}
@@ -96,7 +99,7 @@ func run(ctx context.Context, args []string, logger *slog.Logger, hangup <-chan 
 		Wake:   wakeOnHangup(ctx, hangup),
 	}
 
-	served := serveSecrets(ctx, config.SecretsSocket(), logger)
+	served := serveSecrets(ctx, config.SecretsSocket(), keys, logger)
 
 	err = loop.Run(ctx)
 	<-served
@@ -104,15 +107,17 @@ func run(ctx context.Context, args []string, logger *slog.Logger, hangup <-chan 
 	return err
 }
 
-func serveSecrets(ctx context.Context, socket string, logger *slog.Logger) <-chan struct{} {
-	done := make(chan struct{})
-
+func newKeys(logger *slog.Logger) (*tokend.Keyring, error) {
 	store, err := newTouchStore(os.Stdout, logger)
 	if err != nil {
-		logger.Error("serving secrets", "error", err)
-		close(done)
-		return done
+		return nil, err
 	}
+
+	return tokend.NewDefaultKeyring(store, appKeyName), nil
+}
+
+func serveSecrets(ctx context.Context, socket string, keys *tokend.Keyring, logger *slog.Logger) <-chan struct{} {
+	done := make(chan struct{})
 
 	ln, err := tokend.Listen(ctx, socket)
 	if err != nil {
@@ -126,7 +131,7 @@ func serveSecrets(ctx context.Context, socket string, logger *slog.Logger) <-cha
 	go func() {
 		defer close(done)
 
-		if err := tokend.Serve(ctx, ln, tokend.NewDefaultKeyring(store), logger); err != nil {
+		if err := tokend.Serve(ctx, ln, keys, logger); err != nil {
 			logger.Error("serving secrets", "error", err)
 		}
 	}()
@@ -135,7 +140,12 @@ func serveSecrets(ctx context.Context, socket string, logger *slog.Logger) <-cha
 }
 
 func runDry(ctx context.Context, cfg github.AppConfig, logger *slog.Logger) error {
-	app, err := unlock(ctx, cfg, os.Stdout, logger)
+	keys, err := newKeys(logger)
+	if err != nil {
+		return err
+	}
+
+	app, err := unlock(ctx, cfg, keys)
 	if err != nil {
 		return err
 	}
@@ -175,25 +185,17 @@ func useTerminal(path string) {
 	os.Stdout, os.Stderr = tty, tty
 }
 
-func unlock(ctx context.Context, cfg github.AppConfig, out io.Writer, logger *slog.Logger) (github.App, error) {
-	store, err := secrets.NewDefaultStore()
-	if err != nil {
-		return github.App{}, fmt.Errorf("building secrets store: %w", err)
-	}
+type secretGetter interface {
+	Get(ctx context.Context, name string) ([]byte, error)
+}
 
-	store.Prompt = nil
-
-	_, _ = fmt.Fprintln(out, "touch your YubiKey to unlock the GitHub token service")
-
-	desktop := notify.Desktop{Run: notify.ExecRun}
-	if err := desktop.Show(ctx, "Touch your YubiKey", "to unlock the GitHub token service", false); err != nil {
-		logger.Warn("sending desktop notification", "error", err)
-	}
-
-	pemKey, err := store.Get(ctx, appKeyName)
+func unlock(ctx context.Context, cfg github.AppConfig, keys secretGetter) (github.App, error) {
+	pemKey, err := keys.Get(ctx, appKeyName)
 	if err != nil {
 		return github.App{}, err
 	}
+
+	defer clear(pemKey)
 
 	key, err := github.ParseKey(pemKey)
 	if err != nil {

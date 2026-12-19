@@ -23,13 +23,13 @@ var errUnknownSecret = errors.New("secret not found")
 
 type mapStore map[string]string
 
-func (m mapStore) Get(_ context.Context, name string) ([]byte, error) {
-	value, ok := m[name]
-	if !ok {
-		return nil, errUnknownSecret
+func (m mapStore) All(_ context.Context) (map[string][]byte, error) {
+	values := map[string][]byte{}
+	for name, value := range m {
+		values[name] = []byte(value)
 	}
 
-	return []byte(value), nil
+	return values, nil
 }
 
 func (m mapStore) Version(name string) (string, error) {
@@ -158,7 +158,7 @@ func TestServe(t *testing.T) {
 			ln, err := Listen(t.Context(), path)
 			require.NoError(t, err)
 
-			keyring := NewKeyring(mapStore{"vm-disk-key": "hello", "github-app-key": "app"}, time.Now, time.Hour)
+			keyring := NewKeyring(mapStore{"vm-disk-key": "hello", "github-app-key": "app"}, time.Now, time.Hour, served)
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan error, 1)
 			go func() { done <- Serve(ctx, ln, keyring, slog.New(slog.DiscardHandler)) }()
@@ -206,7 +206,7 @@ func TestServe(t *testing.T) {
 		ln, err := Listen(t.Context(), path)
 		require.NoError(t, err)
 
-		keyring := NewKeyring(mapStore{}, time.Now, time.Hour)
+		keyring := NewKeyring(mapStore{}, time.Now, time.Hour, served)
 		ctx, cancel := context.WithCancel(t.Context())
 
 		// when

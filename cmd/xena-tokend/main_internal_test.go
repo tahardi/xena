@@ -3,8 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -17,6 +21,8 @@ import (
 
 	"github.com/tahardi/xena/internal/github"
 )
+
+var errMadeUp = errors.New("made-up keyring failure")
 
 func TestTokendClient(t *testing.T) {
 	tests := []struct {
@@ -145,149 +151,57 @@ func tempStdout(t *testing.T) string {
 	return file.Name()
 }
 
+type fakeKeys struct {
+	value []byte
+	err   error
+	asked string
+}
+
+func (f *fakeKeys) Get(_ context.Context, name string) ([]byte, error) {
+	f.asked = name
+
+	return f.value, f.err
+}
+
 func TestUnlock(t *testing.T) {
-	t.Run("error - prints no touch prompt when age is missing", func(t *testing.T) {
+	t.Run("happy path - reads the app key through the keyring", func(t *testing.T) {
 		// given
-		binDir := t.TempDir()
-		marker := filepath.Join(binDir, "notified")
-		script := fmt.Sprintf("#!/bin/sh\n: > %q\n", marker)
-		require.NoError(t, os.WriteFile(filepath.Join(binDir, "notify-send"), []byte(script), 0o700))
-		t.Setenv("PATH", binDir)
-
-		var buf bytes.Buffer
-
-		// when
-		_, err := unlock(context.Background(), github.AppConfig{}, &buf, slog.New(slog.DiscardHandler))
-
-		// then
-		require.Error(t, err)
-		assert.True(t, strings.HasPrefix(err.Error(), "building secrets store"), err.Error())
-		assert.Empty(t, buf.String())
-		assert.NoFileExists(t, marker)
-	})
-
-	t.Run("error - prints touch prompt before decrypting", func(t *testing.T) {
-		// given
-		fakeAge(t, t.TempDir())
-
-		var buf bytes.Buffer
-
-		// when
-		_, err := unlock(context.Background(), github.AppConfig{}, &buf, slog.New(slog.DiscardHandler))
-
-		// then
-		require.Error(t, err)
-		assert.True(t, strings.HasPrefix(err.Error(), "reading secret"), err.Error())
-		assert.Equal(t, "touch your YubiKey to unlock the GitHub token service\n", buf.String())
-	})
-
-	t.Run("error - prints no second touch prompt", func(t *testing.T) {
-		// given
-		fakeAge(t, t.TempDir())
-		secretsDir := t.TempDir()
-		t.Setenv("XENA_SECRETS_DIR", secretsDir)
-		require.NoError(t, os.WriteFile(filepath.Join(secretsDir, appKeyName+".age"), nil, 0o600))
-
-		stdout, err := os.CreateTemp(t.TempDir(), "stdout")
+		key, err := rsa.GenerateKey(rand.Reader, 2048)
 		require.NoError(t, err)
 
-		original := os.Stdout
-		os.Stdout = stdout
-		t.Cleanup(func() {
-			os.Stdout = original
-			_ = stdout.Close()
-		})
+		pemKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+		keys := &fakeKeys{value: pemKey}
 
 		// when
-		_, err = unlock(context.Background(), github.AppConfig{}, io.Discard, slog.New(slog.DiscardHandler))
+		app, err := unlock(context.Background(), github.AppConfig{AppID: 12345}, keys)
 
 		// then
-		require.Error(t, err)
-		assert.True(t, strings.HasPrefix(err.Error(), "decrypting secret"), err.Error())
-
-		printed, err := os.ReadFile(stdout.Name())
 		require.NoError(t, err)
-		assert.Empty(t, string(printed))
+		assert.Equal(t, appKeyName, keys.asked)
+		assert.Equal(t, int64(12345), app.ID)
+		assert.True(t, key.Equal(app.Key))
 	})
 
-	t.Run("error - prints touch prompt before notify-send", func(t *testing.T) {
+	t.Run("error - the keyring refuses", func(t *testing.T) {
 		// given
-		binDir := t.TempDir()
-		fakeAge(t, binDir)
-		marker := filepath.Join(binDir, "notified")
-		script := fmt.Sprintf("#!/bin/sh\n: > %q\n", marker)
-		require.NoError(t, os.WriteFile(filepath.Join(binDir, "notify-send"), []byte(script), 0o700))
-
-		var statErr error
-		out := writerFunc(func(p []byte) (int, error) {
-			_, statErr = os.Stat(marker)
-
-			return len(p), nil
-		})
+		keys := &fakeKeys{err: errMadeUp}
 
 		// when
-		_, err := unlock(context.Background(), github.AppConfig{}, out, slog.New(slog.DiscardHandler))
+		_, err := unlock(context.Background(), github.AppConfig{}, keys)
 
 		// then
-		require.Error(t, err)
-		assert.True(t, strings.HasPrefix(err.Error(), "reading secret"), err.Error())
-		require.ErrorIs(t, statErr, os.ErrNotExist)
-		require.FileExists(t, marker)
+		require.ErrorIs(t, err, errMadeUp)
 	})
 
-	t.Run("error - touch notification is normal urgency", func(t *testing.T) {
+	t.Run("error - the app key is not a key", func(t *testing.T) {
 		// given
-		binDir := t.TempDir()
-		fakeAge(t, binDir)
-		argsFile := filepath.Join(binDir, "args")
-		script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$@\" > %q\n", argsFile)
-		require.NoError(t, os.WriteFile(filepath.Join(binDir, "notify-send"), []byte(script), 0o700))
+		keys := &fakeKeys{value: []byte("made-up")}
 
 		// when
-		_, err := unlock(context.Background(), github.AppConfig{}, io.Discard, slog.New(slog.DiscardHandler))
+		_, err := unlock(context.Background(), github.AppConfig{}, keys)
 
 		// then
-		require.Error(t, err)
-		assert.True(t, strings.HasPrefix(err.Error(), "reading secret"), err.Error())
-
-		args, err := os.ReadFile(argsFile)
-		require.NoError(t, err)
-		want := "--app-name=Xena\n--urgency=normal\nTouch your YubiKey\nto unlock the GitHub token service\n"
-		assert.Equal(t, want, string(args))
-	})
-
-	t.Run("error - logs when notify-send fails", func(t *testing.T) {
-		// given
-		fakeAge(t, t.TempDir())
-
-		var logs bytes.Buffer
-		logger := slog.New(slog.NewJSONHandler(&logs, nil))
-
-		// when
-		_, err := unlock(context.Background(), github.AppConfig{}, io.Discard, logger)
-
-		// then
-		require.Error(t, err)
-		assert.True(t, strings.HasPrefix(err.Error(), "reading secret"), err.Error())
-		assert.Contains(t, logs.String(), `"level":"WARN"`)
-		assert.Contains(t, logs.String(), `"msg":"sending desktop notification"`)
-		assert.Contains(t, logs.String(), `"error":`)
-	})
-
-	t.Run("error - continues when the prompt write fails", func(t *testing.T) {
-		// given
-		fakeAge(t, t.TempDir())
-
-		out := writerFunc(func([]byte) (int, error) {
-			return 0, os.ErrClosed
-		})
-
-		// when
-		_, err := unlock(context.Background(), github.AppConfig{}, out, slog.New(slog.DiscardHandler))
-
-		// then
-		require.Error(t, err)
-		assert.True(t, strings.HasPrefix(err.Error(), "reading secret"), err.Error())
+		require.ErrorIs(t, err, github.ErrInvalidKey)
 	})
 }
 
@@ -330,14 +244,6 @@ func TestNotifyLocked(t *testing.T) {
 		assert.Contains(t, logs.String(), `"msg":"sending locked notification"`)
 		assert.Contains(t, logs.String(), `"error":`)
 	})
-}
-
-func fakeAge(t *testing.T, binDir string) {
-	t.Helper()
-
-	require.NoError(t, os.WriteFile(filepath.Join(binDir, "age"), []byte("#!/bin/sh\nexit 1\n"), 0o700))
-	t.Setenv("PATH", binDir)
-	t.Setenv("XENA_SECRETS_DIR", t.TempDir())
 }
 
 func TestUseTerminal(t *testing.T) {
@@ -393,10 +299,4 @@ func TestUseTerminal(t *testing.T) {
 			assert.Same(t, stderr, os.Stderr)
 		})
 	}
-}
-
-type writerFunc func(p []byte) (int, error)
-
-func (f writerFunc) Write(p []byte) (int, error) {
-	return f(p)
 }
