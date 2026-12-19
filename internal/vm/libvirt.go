@@ -9,8 +9,11 @@ import (
 	"strings"
 
 	"github.com/digitalocean/go-libvirt"
+	"github.com/digitalocean/go-libvirt/socket"
 	"github.com/digitalocean/go-libvirt/socket/dialers"
 )
+
+const monitorSocket = "/var/run/libvirt/libvirt-sock-ro"
 
 var errUnknownSecret = errors.New("unknown secret")
 
@@ -42,16 +45,32 @@ type hypervisor interface {
 }
 
 type libvirtConn struct {
-	client  *libvirt.Libvirt
-	secrets map[string]libvirt.Secret
+	manageDialer  socket.Dialer
+	monitorDialer socket.Dialer
+	client        *libvirt.Libvirt
+	monitor       *libvirt.Libvirt
+	secrets       map[string]libvirt.Secret
 }
 
 func newLibvirtConn() *libvirtConn {
-	return &libvirtConn{secrets: map[string]libvirt.Secret{}}
+	return newLibvirtConnWithDialers(dialers.NewLocal(), dialers.NewLocal(dialers.WithSocket(monitorSocket)))
+}
+
+func newLibvirtConnWithDialers(manage, monitor socket.Dialer) *libvirtConn {
+	return &libvirtConn{
+		manageDialer:  manage,
+		monitorDialer: monitor,
+		secrets:       map[string]libvirt.Secret{},
+	}
 }
 
 func (c *libvirtConn) DomainState(ctx context.Context, name string) (string, error) {
-	dom, err := c.domain(ctx, name)
+	client, err := c.connectMonitor(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	dom, err := client.DomainLookupByName(name)
 	if libvirt.IsNotFound(err) {
 		return stateUndef, nil
 	}
@@ -60,7 +79,7 @@ func (c *libvirtConn) DomainState(ctx context.Context, name string) (string, err
 		return "", err
 	}
 
-	state, _, err := c.client.DomainGetState(dom, 0)
+	state, _, err := client.DomainGetState(dom, 0)
 	if err != nil {
 		return "", err
 	}
@@ -175,14 +194,18 @@ func (c *libvirtConn) AgentCommand(ctx context.Context, name, command string) (s
 }
 
 func (c *libvirtConn) Close() error {
-	if c.client == nil {
-		return nil
+	var errs []error
+	if c.monitor != nil && c.monitor != c.client {
+		errs = append(errs, c.monitor.Disconnect())
 	}
+	c.monitor = nil
 
-	err := c.client.Disconnect()
+	if c.client != nil {
+		errs = append(errs, c.client.Disconnect())
+	}
 	c.client = nil
 
-	return err
+	return errors.Join(errs...)
 }
 
 func (c *libvirtConn) connect(ctx context.Context) (*libvirt.Libvirt, error) {
@@ -194,7 +217,7 @@ func (c *libvirtConn) connect(ctx context.Context) (*libvirt.Libvirt, error) {
 		return c.client, nil
 	}
 
-	client := libvirt.NewWithDialer(dialers.NewLocal())
+	client := libvirt.NewWithDialer(c.manageDialer)
 	if err := client.ConnectToURI(libvirt.QEMUSystem); err != nil {
 		return nil, fmt.Errorf("connecting to libvirt: %w", err)
 	}
@@ -202,6 +225,25 @@ func (c *libvirtConn) connect(ctx context.Context) (*libvirt.Libvirt, error) {
 	c.client = client
 
 	return client, nil
+}
+
+func (c *libvirtConn) connectMonitor(ctx context.Context) (*libvirt.Libvirt, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	if c.monitor != nil {
+		return c.monitor, nil
+	}
+
+	monitor := libvirt.NewWithDialer(c.monitorDialer)
+	if err := monitor.ConnectToURI(libvirt.QEMUSystem); err != nil {
+		return c.connect(ctx)
+	}
+
+	c.monitor = monitor
+
+	return monitor, nil
 }
 
 func (c *libvirtConn) domain(ctx context.Context, name string) (libvirt.Domain, error) {

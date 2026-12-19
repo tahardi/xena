@@ -1,11 +1,32 @@
 package vm
 
 import (
+	"context"
+	"errors"
+	"net"
 	"testing"
 
 	"github.com/digitalocean/go-libvirt"
+	"github.com/digitalocean/go-libvirt/libvirttest"
 	"github.com/stretchr/testify/require"
 )
+
+var errNoSocket = errors.New("no such socket")
+
+type countingDialer struct {
+	inner interface{ Dial() (net.Conn, error) }
+	err   error
+	dials int
+}
+
+func (d *countingDialer) Dial() (net.Conn, error) {
+	d.dials++
+	if d.err != nil {
+		return nil, d.err
+	}
+
+	return d.inner.Dial()
+}
 
 func TestFormatUUID(t *testing.T) {
 	// given
@@ -16,4 +37,44 @@ func TestFormatUUID(t *testing.T) {
 
 	// then
 	require.Equal(t, "6f1c2d3e-0000-4000-8000-000000000001", got)
+}
+
+func TestLibvirtConn_DomainState(t *testing.T) {
+	tests := []struct {
+		name            string
+		monitorErr      error
+		wantMonitorDial int
+		wantManageDial  int
+	}{
+		{
+			name:            "happy path - reads state over the read-only socket",
+			wantMonitorDial: 1,
+			wantManageDial:  0,
+		},
+		{
+			name:            "happy path - falls back to the managing socket",
+			monitorErr:      errNoSocket,
+			wantMonitorDial: 1,
+			wantManageDial:  1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			monitor := &countingDialer{inner: libvirttest.New(), err: tt.monitorErr}
+			manage := &countingDialer{inner: libvirttest.New()}
+			conn := newLibvirtConnWithDialers(manage, monitor)
+			defer func() { _ = conn.Close() }()
+
+			// when
+			state, err := conn.DomainState(context.Background(), "test")
+
+			// then
+			require.NoError(t, err)
+			require.Equal(t, StateRunning, state)
+			require.Equal(t, tt.wantMonitorDial, monitor.dials)
+			require.Equal(t, tt.wantManageDial, manage.dials)
+		})
+	}
 }

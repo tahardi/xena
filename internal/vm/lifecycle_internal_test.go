@@ -682,6 +682,18 @@ func TestMachine_Up(t *testing.T) {
 			wantState: "shut off",
 		},
 		{
+			name: "error - a stopped vm fails to start",
+			responses: slices.Concat(
+				[]response{{Match: stateCall, Out: "shut off\n"}},
+				startResponses(errFake, nil),
+			),
+			wantCalls:     slices.Concat([]string{stateCall}, startCalls()),
+			wantGets:      []string{"vm-disk-key"},
+			wantState:     "shut off",
+			wantErr:       errFake,
+			wantErrPrefix: "starting vm: ",
+		},
+		{
 			name:      "happy path - leaves a running vm alone",
 			responses: []response{{Match: stateCall, Out: "running\n"}},
 			wantCalls: []string{stateCall},
