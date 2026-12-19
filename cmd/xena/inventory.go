@@ -35,7 +35,7 @@ func runInventory(ctx context.Context, args []string, home string, out io.Writer
 		return fmt.Errorf("building secrets store: %w", err)
 	}
 
-	names, err := store.List()
+	names, err := store.List(ctx)
 	if err != nil {
 		return err
 	}

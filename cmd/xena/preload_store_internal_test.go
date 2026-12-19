@@ -2,88 +2,105 @@ package main
 
 import (
 	"context"
-	"io"
+	"maps"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/tahardi/xena/internal/secrets"
 )
 
-type fakeSecretStore struct {
-	values   map[string]string
-	gets     []string
-	returned [][]byte
-	puts     int
-	putErr   error
+type fakeBundleStore struct {
+	values    map[string]string
+	reads     int
+	writes    int
+	returned  [][]byte
+	writeErr  error
+	announced int
 }
 
-func (s *fakeSecretStore) Get(_ context.Context, name string) ([]byte, error) {
-	s.gets = append(s.gets, name)
+func (s *fakeBundleStore) All(_ context.Context) (map[string][]byte, error) {
+	s.reads++
 
-	value, ok := s.values[name]
-	if !ok {
+	if s.values == nil {
 		return nil, errStore
 	}
 
-	data := []byte(value)
-	s.returned = append(s.returned, data)
+	out := map[string][]byte{}
+	for name, value := range s.values {
+		out[name] = []byte(value)
+		s.returned = append(s.returned, out[name])
+	}
 
-	return data, nil
+	return out, nil
 }
 
-func (s *fakeSecretStore) Put(name string, value io.Reader) error {
-	s.puts++
+func (s *fakeBundleStore) WriteAll(_ context.Context, bundle map[string][]byte) error {
+	s.writes++
 
-	if s.putErr != nil {
-		return s.putErr
+	if s.writeErr != nil {
+		return s.writeErr
 	}
 
-	data, err := io.ReadAll(value)
-	if err != nil {
-		return err
+	s.values = map[string]string{}
+	for name, value := range bundle {
+		s.values[name] = string(value)
 	}
 
-	s.values[name] = string(data)
 	return nil
+}
+
+func (s *fakeBundleStore) announce(context.Context) {
+	s.announced++
+}
+
+func newFakePreload(inner *fakeBundleStore) *preloadStore {
+	return newPreloadStore(inner, inner.announce)
 }
 
 func TestPreloadStore_Load(t *testing.T) {
 	tests := []struct {
 		name          string
 		values        map[string]string
-		wantGets      []string
 		wantErrPrefix string
+		wantErr       error
 	}{
 		{
-			name:     "happy path - reads every name once",
-			values:   map[string]string{"jira-bot-token": "token", "vm-disk-key": "key"},
-			wantGets: []string{"jira-bot-token", "vm-disk-key"},
+			name:   "happy path - one decrypt reads every name",
+			values: map[string]string{"jira-bot-token": "token", "vm-disk-key": "key"},
 		},
 		{
 			name:          "error - a name is missing",
 			values:        map[string]string{"jira-bot-token": "token"},
-			wantGets:      []string{"jira-bot-token", "vm-disk-key"},
 			wantErrPrefix: "preloading secrets: ",
+			wantErr:       secrets.ErrNotFound,
+		},
+		{
+			name:          "error - the store refuses",
+			wantErrPrefix: "preloading secrets: ",
+			wantErr:       errStore,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
-			inner := &fakeSecretStore{values: tt.values}
-			store := newPreloadStore(inner)
+			inner := &fakeBundleStore{values: tt.values}
+			store := newFakePreload(inner)
 
 			// when
 			err := store.Load(context.Background(), "jira-bot-token", "vm-disk-key")
 
 			// then
-			require.Equal(t, tt.wantGets, inner.gets)
-			if tt.wantErrPrefix == "" {
+			require.Equal(t, 1, inner.reads)
+			require.Equal(t, 1, inner.announced)
+			if tt.wantErr == nil {
 				require.NoError(t, err)
 				return
 			}
 
-			require.ErrorIs(t, err, errStore)
+			require.ErrorIs(t, err, tt.wantErr)
 			require.True(t, strings.HasPrefix(err.Error(), tt.wantErrPrefix), err.Error())
 			for _, value := range inner.returned {
 				require.Equal(t, make([]byte, len(value)), value)
@@ -93,47 +110,38 @@ func TestPreloadStore_Load(t *testing.T) {
 }
 
 func TestPreloadStore_Get(t *testing.T) {
-	tests := []struct {
-		name     string
-		get      string
-		want     string
-		wantGets []string
-	}{
-		{
-			name:     "happy path - serves the preloaded value without a read",
-			get:      "jira-bot-token",
-			want:     "token",
-			wantGets: []string{"jira-bot-token"},
-		},
-		{
-			name:     "happy path - reads an unknown name from the wrapped store",
-			get:      "vm-disk-key",
-			want:     "key",
-			wantGets: []string{"jira-bot-token", "vm-disk-key"},
-		},
-	}
+	t.Run("happy path - serves a name it was not asked to load without a read", func(t *testing.T) {
+		// given
+		inner := &fakeBundleStore{values: map[string]string{"jira-bot-token": "token", "vm-disk-key": "key"}}
+		store := newFakePreload(inner)
+		require.NoError(t, store.Load(context.Background(), "jira-bot-token"))
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// given
-			inner := &fakeSecretStore{values: map[string]string{"jira-bot-token": "token", "vm-disk-key": "key"}}
-			store := newPreloadStore(inner)
-			require.NoError(t, store.Load(context.Background(), "jira-bot-token"))
+		// when
+		got, err := store.Get(context.Background(), "vm-disk-key")
 
-			// when
-			got, err := store.Get(context.Background(), tt.get)
+		// then
+		require.NoError(t, err)
+		require.Equal(t, "key", string(got))
+		require.Equal(t, 1, inner.reads)
+	})
 
-			// then
-			require.NoError(t, err)
-			require.Equal(t, tt.want, string(got))
-			require.Equal(t, tt.wantGets, inner.gets)
-		})
-	}
+	t.Run("error - a name the bundle does not hold", func(t *testing.T) {
+		// given
+		inner := &fakeBundleStore{values: map[string]string{"jira-bot-token": "token"}}
+		store := newFakePreload(inner)
+		require.NoError(t, store.Load(context.Background(), "jira-bot-token"))
+
+		// when
+		_, err := store.Get(context.Background(), "vm-disk-key")
+
+		// then
+		require.ErrorIs(t, err, secrets.ErrNotFound)
+	})
 
 	t.Run("happy path - clearing the returned value keeps the held one", func(t *testing.T) {
 		// given
-		inner := &fakeSecretStore{values: map[string]string{"jira-bot-token": "token"}}
-		store := newPreloadStore(inner)
+		inner := &fakeBundleStore{values: map[string]string{"jira-bot-token": "token"}}
+		store := newFakePreload(inner)
 		require.NoError(t, store.Load(context.Background(), "jira-bot-token"))
 
 		first, err := store.Get(context.Background(), "jira-bot-token")
@@ -152,77 +160,92 @@ func TestPreloadStore_Get(t *testing.T) {
 func TestPreloadStore_Put(t *testing.T) {
 	tests := []struct {
 		name          string
-		value         io.Reader
-		putErr        error
+		value         string
+		failRead      bool
+		writeErr      error
 		wantErrPrefix string
 		wantGet       string
-		wantGets      []string
-		wantInner     string
-		wantPuts      int
+		wantInner     map[string]string
+		wantWrites    int
 	}{
 		{
-			name:      "happy path - serves the saved value without a read",
-			wantGet:   "new-key",
-			wantGets:  []string{"vm-disk-key"},
-			wantInner: "new-key",
-			wantPuts:  1,
+			name:       "happy path - writes every secret back without a second decrypt",
+			wantGet:    "new-key",
+			wantInner:  map[string]string{"jira-bot-token": "token", "vm-disk-key": "new-key"},
+			wantWrites: 1,
 		},
 		{
-			name:      "error - a failed save keeps the old value",
-			putErr:    errStore,
-			wantGet:   "old-key",
-			wantGets:  []string{"vm-disk-key"},
-			wantInner: "old-key",
-			wantPuts:  1,
+			name:       "error - a failed save keeps the old value",
+			writeErr:   errStore,
+			wantGet:    "old-key",
+			wantInner:  map[string]string{"jira-bot-token": "token", "vm-disk-key": "old-key"},
+			wantWrites: 1,
 		},
 		{
 			name:          "error - reading the value fails",
-			value:         failingReader{},
+			failRead:      true,
 			wantErrPrefix: "reading secret ",
 			wantGet:       "old-key",
-			wantGets:      []string{"vm-disk-key"},
-			wantInner:     "old-key",
+			wantInner:     map[string]string{"jira-bot-token": "token", "vm-disk-key": "old-key"},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
-			inner := &fakeSecretStore{values: map[string]string{"vm-disk-key": "old-key"}, putErr: tt.putErr}
-			store := newPreloadStore(inner)
-			require.NoError(t, store.Load(context.Background(), "vm-disk-key"))
-
-			value := tt.value
-			if value == nil {
-				value = strings.NewReader("new-key")
+			inner := &fakeBundleStore{
+				values:   map[string]string{"jira-bot-token": "token", "vm-disk-key": "old-key"},
+				writeErr: tt.writeErr,
 			}
+			store := newFakePreload(inner)
+			require.NoError(t, store.Load(context.Background(), "jira-bot-token"))
+
+			var err error
 
 			// when
-			err := store.Put("vm-disk-key", value)
+			if tt.failRead {
+				err = store.Put("vm-disk-key", failingReader{})
+			} else {
+				err = store.Put("vm-disk-key", strings.NewReader("new-key"))
+			}
 
 			// then
-			if tt.wantErrPrefix != "" {
+			switch {
+			case tt.wantErrPrefix != "":
 				require.ErrorIs(t, err, errFakeRead)
 				require.True(t, strings.HasPrefix(err.Error(), tt.wantErrPrefix), err.Error())
-			} else {
-				require.ErrorIs(t, err, tt.putErr)
+			default:
+				require.ErrorIs(t, err, tt.writeErr)
 			}
 
 			got, err := store.Get(context.Background(), "vm-disk-key")
 			require.NoError(t, err)
 			require.Equal(t, tt.wantGet, string(got))
-			require.Equal(t, tt.wantGets, inner.gets)
-			require.Equal(t, tt.wantInner, inner.values["vm-disk-key"])
-			require.Equal(t, tt.wantPuts, inner.puts)
+			require.Equal(t, 1, inner.reads)
+			require.True(t, maps.Equal(tt.wantInner, inner.values), inner.values)
+			require.Equal(t, tt.wantWrites, inner.writes)
 		})
 	}
+
+	t.Run("error - a put before any load writes nothing", func(t *testing.T) {
+		// given
+		inner := &fakeBundleStore{values: map[string]string{"jira-bot-token": "token"}}
+		store := newFakePreload(inner)
+
+		// when
+		err := store.Put("vm-disk-key", strings.NewReader("new-key"))
+
+		// then
+		require.ErrorIs(t, err, errNotLoaded)
+		require.Equal(t, 0, inner.writes)
+	})
 }
 
 func TestPreloadStore_Close(t *testing.T) {
 	t.Run("happy path - clears the held values", func(t *testing.T) {
 		// given
-		inner := &fakeSecretStore{values: map[string]string{"jira-bot-token": "token"}}
-		store := newPreloadStore(inner)
+		inner := &fakeBundleStore{values: map[string]string{"jira-bot-token": "token"}}
+		store := newFakePreload(inner)
 		require.NoError(t, store.Load(context.Background(), "jira-bot-token"))
 
 		held := store.values["jira-bot-token"]

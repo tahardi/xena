@@ -57,6 +57,18 @@ func TestRunSecrets(t *testing.T) {
 		{name: "error - delete missing secret", args: []string{"delete", "x"}, wantErr: secrets.ErrNotFound},
 		{name: "error - unknown subcommand", args: []string{"show", "x"}, wantErr: errUnknownCommand},
 		{name: "error - verify missing secret", args: []string{"verify", "x"}, wantErr: secrets.ErrNotFound},
+		{
+			name: "happy path - verify with no name checks the bundle",
+			setup: []call{
+				{args: []string{"put", "jira-bot-token"}, stdin: "made-up-value"},
+				{args: []string{"put", "vm-disk-key"}, stdin: "made-up-value"},
+			},
+			args: []string{"verify"},
+			want: "bundle decrypts and holds 2 secrets\n",
+		},
+		{name: "error - verify with no bundle", args: []string{"verify"}, wantErr: secrets.ErrNotFound},
+		{name: "happy path - migrate with nothing to move says so", args: []string{"migrate"}, want: "no old secret files to move\n"},
+		{name: "error - migrate with an extra argument", args: []string{"migrate", "a"}, wantErr: errUsage},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -79,6 +91,82 @@ func TestRunSecrets(t *testing.T) {
 			assert.NotContains(t, out.String(), "made-up-value")
 		})
 	}
+}
+
+func TestRunSecrets_Migrate(t *testing.T) {
+	t.Run("happy path - migrate moves every old file", func(t *testing.T) {
+		// given
+		ctx := context.Background()
+		store := newSecretsStore(t)
+		writeOldSecret(t, store, "jira-bot-token", "made-up-jira")
+		writeOldSecret(t, store, "vm-disk-key", "made-up-disk")
+
+		var out bytes.Buffer
+
+		// when
+		err := runSecrets(ctx, store, []string{"migrate"}, strings.NewReader(""), &out)
+
+		// then
+		require.NoError(t, err)
+
+		want := "moved 2 secrets into one file, delete the old jira-bot-token.age, vm-disk-key.age files when you are happy\n"
+		assert.Equal(t, want, out.String())
+
+		got, err := store.Get(ctx, "vm-disk-key")
+		require.NoError(t, err)
+		assert.Equal(t, "made-up-disk", string(got))
+
+		assert.FileExists(t, filepath.Join(store.Dir, "jira-bot-token.age"))
+	})
+
+	t.Run("happy path - migrate leaves the touch check in its own file", func(t *testing.T) {
+		// given
+		ctx := context.Background()
+		store := newSecretsStore(t)
+		writeOldSecret(t, store, "touch-check", "made-up-touch")
+
+		var out bytes.Buffer
+
+		// when
+		err := runSecrets(ctx, store, []string{"migrate"}, strings.NewReader(""), &out)
+
+		// then
+		require.NoError(t, err)
+		assert.Equal(t, "no old secret files to move\n", out.String())
+		assert.NoFileExists(t, filepath.Join(store.Dir, "secrets.age"))
+	})
+
+	t.Run("error - migrate when a file will not decrypt", func(t *testing.T) {
+		// given
+		ctx := context.Background()
+		store := newSecretsStore(t)
+		writeOldSecret(t, store, "jira-bot-token", "made-up-jira")
+		require.NoError(t, os.WriteFile(filepath.Join(store.Dir, "vm-disk-key.age"), []byte("garbage"), 0o600))
+
+		var out bytes.Buffer
+
+		// when
+		err := runSecrets(ctx, store, []string{"migrate"}, strings.NewReader(""), &out)
+
+		// then
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "vm-disk-key.age")
+		assert.Empty(t, out.String())
+		assert.NoFileExists(t, filepath.Join(store.Dir, "secrets.age"))
+	})
+}
+
+func writeOldSecret(t *testing.T, store secrets.Store, name, value string) {
+	t.Helper()
+
+	require.NoError(t, os.MkdirAll(store.Dir, 0o700))
+
+	// #nosec G204 -- test helper: runs the age binary on a temp path the test made, never input from outside.
+	cmd := exec.CommandContext(
+		t.Context(), "age", "-e", "-R", store.RecipientsFile, "-o", filepath.Join(store.Dir, name+".age"),
+	)
+	cmd.Stdin = strings.NewReader(value)
+	require.NoError(t, cmd.Run())
 }
 
 func newSecretsStore(t *testing.T) secrets.Store {

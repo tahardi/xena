@@ -251,7 +251,7 @@ func TestNewDiskKeyStore(t *testing.T) {
 
 		secretsDir := t.TempDir()
 		t.Setenv("XENA_SECRETS_DIR", secretsDir)
-		require.NoError(t, os.WriteFile(filepath.Join(secretsDir, "a.age"), nil, 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(secretsDir, "secrets.age"), nil, 0o600))
 
 		stdout := swapFile(t, &os.Stdout)
 		stderr := swapFile(t, &os.Stderr)
@@ -295,14 +295,19 @@ func TestNewBuildStore(t *testing.T) {
 		// given
 		binDir := t.TempDir()
 		calls := filepath.Join(binDir, "calls")
-		age := fmt.Sprintf("#!/bin/sh\necho \"$1\" >> %q\nwhile read -r _; do :; done\nprintf token\n", calls)
+		age := fmt.Sprintf(
+			"#!/bin/sh\necho \"$1\" >> %q\n"+
+				"if [ \"$1\" = -d ]; then printf '{\"jira-bot-token\":\"dG9rZW4=\"}'; exit 0; fi\n"+
+				"while read -r _; do :; done\nprintf encrypted\n",
+			calls,
+		)
 		require.NoError(t, os.WriteFile(filepath.Join(binDir, "age"), []byte(age), 0o700))
 		require.NoError(t, os.WriteFile(filepath.Join(binDir, "notify-send"), []byte("#!/bin/sh\n"), 0o700))
 		t.Setenv("PATH", binDir)
 
 		secretsDir := t.TempDir()
 		t.Setenv("XENA_SECRETS_DIR", secretsDir)
-		require.NoError(t, os.WriteFile(filepath.Join(secretsDir, "jira-bot-token.age"), nil, 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(secretsDir, "secrets.age"), nil, 0o600))
 
 		stderr := swapFile(t, &os.Stderr)
 
@@ -328,7 +333,7 @@ func TestNewBuildStore(t *testing.T) {
 
 		gotStderr, err := os.ReadFile(stderr)
 		require.NoError(t, err)
-		assert.Equal(t, "touch your YubiKey to read the Jira bot token\n", string(gotStderr))
+		assert.Equal(t, "touch your YubiKey to unlock your secrets for the build\n", string(gotStderr))
 	})
 
 	t.Run("error - jira token missing", func(t *testing.T) {

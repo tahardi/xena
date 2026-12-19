@@ -77,7 +77,7 @@ func TestTokendProfile(t *testing.T) {
 					"owner @{HOME}/.config/xena/age-identities.txt r,",
 					"owner @{HOME}/.config/xena/automation_ed25519{,.pub,-cert.pub} r,",
 					"owner @{HOME}/.config/xena/known_hosts r,",
-					"owner @{HOME}/.local/share/xena/secrets/{github-app-key,vm-disk-key,jira-bot-token}.age r,",
+					"owner @{HOME}/.local/share/xena/secrets/secrets.age r,",
 					"/usr/local/share/xena/config/vm.yaml r,",
 					"owner @{HOME}/.local/state/xena/secrets.sock rw,",
 				}, xenaRules)

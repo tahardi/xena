@@ -31,17 +31,22 @@ func (f *fakeSecretStore) Version(name string) (string, error) {
 	return f.versions[name], nil
 }
 
-func (f *fakeSecretStore) Get(_ context.Context, name string) ([]byte, error) {
+func (f *fakeSecretStore) All(_ context.Context) (map[string][]byte, error) {
 	f.calls++
 
 	if f.err != nil {
 		return nil, f.err
 	}
 
-	value := []byte(f.values[name])
-	f.returned = append(f.returned, value)
+	values := map[string][]byte{}
+	for name, value := range f.values {
+		values[name] = []byte(value)
+		if name == "vm-disk-key" {
+			f.returned = append(f.returned, values[name])
+		}
+	}
 
-	return value, nil
+	return values, nil
 }
 
 type fakeClock struct {
@@ -84,12 +89,12 @@ func TestKeyring_Get(t *testing.T) {
 			wantCalls: 1,
 		},
 		{
-			name:      "happy path - a different name inside the window decrypts once",
+			name:      "happy path - a different name inside the window does not decrypt",
 			reads:     []string{"vm-disk-key", "jira-bot-token", "vm-disk-key"},
 			advance:   time.Hour,
 			last:      "jira-bot-token",
 			wantValue: "jira",
-			wantCalls: 2,
+			wantCalls: 1,
 		},
 		{
 			name:      "happy path - a read after four hours decrypts again",
@@ -109,6 +114,12 @@ func TestKeyring_Get(t *testing.T) {
 			wantValue: "disk",
 			wantCalls: 2,
 			wantZero:  true,
+		},
+		{
+			name:      "error - a name the store does not hold",
+			last:      "github-pat",
+			wantCalls: 1,
+			wantErr:   tokend.ErrNotHeld,
 		},
 		{
 			name:      "error - the store refuses",
@@ -181,7 +192,7 @@ func TestKeyring_Get(t *testing.T) {
 
 		// then
 		require.NoError(t, err)
-		assert.Equal(t, 3, store.calls)
+		assert.Equal(t, 2, store.calls)
 	})
 
 	t.Run("happy path - the window ends with no reads at all", func(t *testing.T) {

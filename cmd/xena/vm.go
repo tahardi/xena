@@ -178,12 +178,19 @@ func runBuild(ctx context.Context, sub string, cfg config.VM, logger *slog.Logge
 }
 
 func newBuildStore(logger *slog.Logger) (*preloadStore, error) {
-	jira, err := newSecretTouchStore("read the Jira bot token", logger)
+	store, err := secrets.NewDefaultStore()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("building secrets store: %w", err)
 	}
 
-	return newPreloadStore(jira), nil
+	store.Prompt = nil
+	desktop := notify.Desktop{Run: notify.ExecRun}
+
+	announce := func(ctx context.Context) {
+		announceTouch(ctx, desktop, os.Stderr, logger, "unlock your secrets for the build")
+	}
+
+	return newPreloadStore(store, announce), nil
 }
 
 func printVMRecipe(out io.Writer, detail string, err error) error {

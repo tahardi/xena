@@ -28,8 +28,8 @@ func newTouchStore(out io.Writer, logger *slog.Logger) (*touchStore, error) {
 	return &touchStore{store: store, desktop: notify.Desktop{Run: notify.ExecRun}, out: out, logger: logger}, nil
 }
 
-func (s *touchStore) Get(ctx context.Context, name string) ([]byte, error) {
-	reason := "to unlock " + name + " for the next four hours"
+func (s *touchStore) All(ctx context.Context) (map[string][]byte, error) {
+	reason := "to unlock your secrets for the next four hours"
 
 	_, _ = fmt.Fprintln(s.out, "touch your YubiKey "+reason)
 
@@ -37,7 +37,7 @@ func (s *touchStore) Get(ctx context.Context, name string) ([]byte, error) {
 		s.logger.Warn("sending desktop notification", "error", err)
 	}
 
-	return s.store.Get(ctx, name)
+	return s.store.All(ctx)
 }
 
 func (s *touchStore) Version(name string) (string, error) {

@@ -23,13 +23,13 @@ var errUnknownSecret = errors.New("secret not found")
 
 type mapStore map[string]string
 
-func (m mapStore) Get(_ context.Context, name string) ([]byte, error) {
-	value, ok := m[name]
-	if !ok {
-		return nil, errUnknownSecret
+func (m mapStore) All(_ context.Context) (map[string][]byte, error) {
+	values := map[string][]byte{}
+	for name, value := range m {
+		values[name] = []byte(value)
 	}
 
-	return []byte(value), nil
+	return values, nil
 }
 
 func (m mapStore) Version(name string) (string, error) {
