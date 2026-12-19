@@ -20,26 +20,27 @@ import (
 )
 
 const (
-	sshCfg      = "ssh -F /c/ssh_config xena-dev -- "
-	jiraEnv     = "JIRA_SITE=https://example.atlassian.net\nJIRA_EMAIL=bot@example.com\nJIRA_TOKEN=jira-fake-0000\n"
-	versionCall = "agent claude-version"
-	settingCall = "agent hooks-check"
-	clearCall   = "agent token-clear"
-	daemonCall  = "systemctl --user restart xena-tokend.service"
-	activeCall  = "systemctl --user is-active xena-tokend.service"
-	hupCall     = "systemctl --user kill --kill-whom=main -s HUP xena-tokend.service"
-	tokenCall   = "agent token-ready"
-	healthCall  = "agent health"
-	jiraPut     = "agent secret-put jira-token"
-	cloneXena   = "agent repo-clone tahardi/xena"
-	cloneMaple  = "agent repo-clone tahardi/maple"
-	restoreCall = "memory restore true"
-	loginCall   = "interactive-ssh -F /c/ssh_config -t xena-dev -- claude"
-	loginCheck  = "agent login-check"
-	exitCall    = "ssh -F /c/ssh_config -O exit xena-dev"
-	wantTouch   = "touch your YubiKey to open the SSH session to the VM for the Claude login"
-	wantDaemon  = "touch your YubiKey to unlock the GitHub token service"
-	wantWaiting = "starting the GitHub token service: take your finger off the YubiKey and touch it when the " +
+	sshCfg         = "ssh -F /c/ssh_config xena-dev -- "
+	jiraEnv        = "JIRA_SITE=https://example.atlassian.net\nJIRA_EMAIL=bot@example.com\nJIRA_TOKEN=jira-fake-0000\n"
+	versionCall    = "agent claude-version"
+	settingCall    = "agent hooks-check"
+	clearCall      = "agent token-clear"
+	daemonCall     = "systemctl --user restart xena-tokend.service"
+	activeCall     = "systemctl --user is-active xena-tokend.service"
+	hupCall        = "systemctl --user kill --kill-whom=main -s HUP xena-tokend.service"
+	tokenCall      = "agent token-ready"
+	healthCall     = "agent health"
+	jiraPut        = "agent secret-put jira-token"
+	mapleConfigPut = "agent maple-config-put"
+	cloneXena      = "agent repo-clone tahardi/xena"
+	cloneMaple     = "agent repo-clone tahardi/maple"
+	restoreCall    = "memory restore true"
+	loginCall      = "interactive-ssh -F /c/ssh_config -t xena-dev -- claude"
+	loginCheck     = "agent login-check"
+	exitCall       = "ssh -F /c/ssh_config -O exit xena-dev"
+	wantTouch      = "touch your YubiKey to open the SSH session to the VM for the Claude login"
+	wantDaemon     = "touch your YubiKey to unlock the GitHub token service"
+	wantWaiting    = "starting the GitHub token service: take your finger off the YubiKey and touch it when the " +
 		"desktop notification asks; if a touch does nothing, wait for the next notification"
 	wantWaking = "asking the running GitHub token service for a token: if it asks for a touch, take your finger " +
 		"off the YubiKey and touch it when the desktop notification asks"
@@ -186,6 +187,7 @@ func TestProvisioner_Provision(t *testing.T) {
 			{Match: tokenCall, Err: errFake},
 			{Match: tokenCall},
 			{Match: jiraPut},
+			{Match: mapleConfigPut},
 			{Match: cloneXena},
 			{Match: cloneMaple},
 			{Match: restoreCall},
@@ -271,6 +273,7 @@ func TestProvisioner_Provision(t *testing.T) {
 		tokenCall,
 		tokenCall,
 		jiraPut,
+		mapleConfigPut,
 		cloneXena,
 		cloneMaple,
 		restoreCall,
@@ -466,6 +469,12 @@ func TestProvisioner_Provision(t *testing.T) {
 			wantPrefix: "pushing jira token: ",
 		},
 		{
+			name:       "error - maple config push fails",
+			responses:  replace(mapleConfigPut, response{Match: mapleConfigPut, Err: errFake}),
+			wantLines:  upTo(mapleConfigPut),
+			wantPrefix: "pushing maple config: ",
+		},
+		{
 			name:       "error - login session fails",
 			responses:  replace(loginCall, response{Match: loginCall, Err: errFake}),
 			wantLines:  upTo(loginCall),
@@ -486,7 +495,7 @@ func TestProvisioner_Provision(t *testing.T) {
 		{
 			name:          "error - used vm is not logged in",
 			usedVM:        true,
-			responses:     slices.Concat(happy()[:14], []response{{Match: exitCall}}),
+			responses:     slices.Concat(happy()[:15], []response{{Match: exitCall}}),
 			wantErr:       ErrUsedVM,
 			wantPrefix:    "logging in to claude: ",
 			wantLines:     upTo(loginCheck),
@@ -502,7 +511,7 @@ func TestProvisioner_Provision(t *testing.T) {
 		{
 			name:       "error - unreadable marker fails closed",
 			lockState:  true,
-			responses:  slices.Concat(happy()[:14], []response{{Match: exitCall}}),
+			responses:  slices.Concat(happy()[:15], []response{{Match: exitCall}}),
 			wantErr:    ErrUsedVM,
 			wantPrefix: "logging in to claude: ",
 			wantLines:  upTo(loginCheck),
@@ -528,6 +537,7 @@ func TestProvisioner_Provision(t *testing.T) {
 			// given
 			stateDir := t.TempDir()
 			t.Setenv("XENA_STATE_DIR", stateDir)
+			t.Setenv("XENA_MAPLE_VM_CONFIG", writeMapleConfig(t, mapleConfigWithRemote))
 
 			fresh := filepath.Join(stateDir, "vm-fresh")
 			switch {
