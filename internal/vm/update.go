@@ -34,6 +34,7 @@ var (
 		{"/usr/bin/systemctl", "--user", "--machine=dev@", "daemon-reload"},
 		{"/usr/sbin/sysctl", "--system"},
 		{"/usr/sbin/apparmor_parser", "-r", "/etc/apparmor.d/bwrap"},
+		{"/usr/sbin/apparmor_parser", "-r", "/etc/apparmor.d/maple"},
 		{"/usr/bin/systemctl", "restart", "systemd-resolved"},
 		{"/usr/bin/systemctl", "reload-or-restart", "ssh"},
 	}
