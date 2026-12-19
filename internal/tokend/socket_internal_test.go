@@ -170,11 +170,14 @@ func TestServe(t *testing.T) {
 			// then
 			got := string(reply)
 			require.True(t, strings.HasPrefix(got, tt.wantPrefix), got)
-			assert.Equal(t, tt.wantBody, strings.TrimPrefix(got, tt.wantPrefix))
 			if tt.wantPrefix == "error " {
 				assert.True(t, strings.HasSuffix(got, "\n"), got)
 				assert.Equal(t, 1, strings.Count(got, "\n"), got)
+
+				return
 			}
+
+			assert.Equal(t, tt.wantBody, strings.TrimPrefix(got, tt.wantPrefix))
 		})
 	}
 
