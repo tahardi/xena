@@ -24,6 +24,7 @@ func TestConsent(t *testing.T) {
 		name          string
 		sub           string
 		in            io.Reader
+		yes           bool
 		wantFirstLine string
 		wantContains  []string
 		wantEmpty     bool
@@ -80,6 +81,14 @@ func TestConsent(t *testing.T) {
 				"only when the vm has to start",
 			},
 		},
+		{
+			name:          "happy path - yes prints the steps without reading",
+			sub:           "update",
+			in:            strings.NewReader(""),
+			yes:           true,
+			wantFirstLine: "xena vm update will:",
+			wantContains:  []string{"write this checkout's vm setup files", "copy the desktop's Maple config"},
+		},
 		{name: "error - up answered no", sub: "up", in: strings.NewReader("n\n"), wantErr: errDeclined},
 		{name: "error - up answered empty", sub: "up", in: strings.NewReader("\n"), wantErr: errDeclined},
 		{name: "happy path - check prints nothing", sub: "check", in: strings.NewReader(""), wantEmpty: true},
@@ -101,7 +110,7 @@ func TestConsent(t *testing.T) {
 			var out bytes.Buffer
 
 			// when
-			err := consent(&out, tt.in, tt.sub)
+			err := consent(&out, tt.in, tt.sub, tt.yes)
 
 			// then
 			if tt.wantErr != nil {
@@ -144,7 +153,7 @@ func TestConsent(t *testing.T) {
 			var out bytes.Buffer
 
 			// when
-			err := consent(&out, strings.NewReader("y\n"), sub)
+			err := consent(&out, strings.NewReader("y\n"), sub, false)
 
 			// then
 			require.NoError(t, err)

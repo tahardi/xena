@@ -326,26 +326,35 @@ func TestMachine_CheckRecipe(t *testing.T) {
 		mainSHA       string
 		lsRemoteErr   error
 		want          string
+		wantRecorded  bool
+		wantChecked   bool
+		wantChanges   []Change
 		wantErr       error
 		wantErrPrefix string
 	}{
 		{
-			name:  "happy path - matches the stamp",
-			stamp: func(r Recipe) *Recipe { return &r },
-			want:  "up to date",
+			name:         "happy path - matches the stamp",
+			stamp:        func(r Recipe) *Recipe { return &r },
+			want:         "up to date",
+			wantRecorded: true,
+			wantChecked:  true,
 		},
 		{
-			name:    "happy path - dotclaude main moved",
-			stamp:   func(r Recipe) *Recipe { return &r },
-			mainSHA: strings.Repeat("b", 40),
-			want:    "update in place with make vm-update: dotclaude",
-			wantErr: ErrStale,
+			name:         "happy path - dotclaude main moved",
+			stamp:        func(r Recipe) *Recipe { return &r },
+			mainSHA:      strings.Repeat("b", 40),
+			want:         "update in place with make vm-update: dotclaude",
+			wantRecorded: true,
+			wantChecked:  true,
+			wantChanges:  []Change{{Part: "dotclaude"}},
+			wantErr:      ErrStale,
 		},
 		{
-			name:        "happy path - dotclaude main unreadable",
-			stamp:       func(r Recipe) *Recipe { return &r },
-			lsRemoteErr: errLsRemote,
-			want:        "up to date",
+			name:         "happy path - dotclaude main unreadable",
+			stamp:        func(r Recipe) *Recipe { return &r },
+			lsRemoteErr:  errLsRemote,
+			want:         "up to date",
+			wantRecorded: true,
 		},
 		{
 			name: "happy path - dotclaude main unreadable and claude changed",
@@ -353,9 +362,11 @@ func TestMachine_CheckRecipe(t *testing.T) {
 				r.Parts["claude"] = "old"
 				return &r
 			},
-			lsRemoteErr: errLsRemote,
-			want:        "update in place with make vm-update: claude",
-			wantErr:     ErrStale,
+			lsRemoteErr:  errLsRemote,
+			want:         "update in place with make vm-update: claude",
+			wantRecorded: true,
+			wantChanges:  []Change{{Part: "claude"}},
+			wantErr:      ErrStale,
 		},
 		{
 			name: "error - stamp differs",
@@ -364,8 +375,11 @@ func TestMachine_CheckRecipe(t *testing.T) {
 				r.Parts["image"] = "old"
 				return &r
 			},
-			want:    "update in place with make vm-update: vm/agent/xena-agent; rebuild: image",
-			wantErr: ErrStale,
+			want:         "update in place with make vm-update: vm/agent/xena-agent; rebuild: image",
+			wantRecorded: true,
+			wantChecked:  true,
+			wantChanges:  []Change{{Part: "image", Rebuild: true}, {Part: "vm/agent/xena-agent"}},
+			wantErr:      ErrStale,
 		},
 		{
 			name:          "error - stamp not json",
@@ -375,10 +389,11 @@ func TestMachine_CheckRecipe(t *testing.T) {
 			wantErrPrefix: "checking vm recipe: parsing vm recipe: ",
 		},
 		{
-			name:    "error - no stamp",
-			stamp:   func(Recipe) *Recipe { return nil },
-			want:    "not recorded, rebuild with make vm-rebuild to record it",
-			wantErr: ErrStale,
+			name:        "error - no stamp",
+			stamp:       func(Recipe) *Recipe { return nil },
+			want:        "not recorded, rebuild with make vm-rebuild to record it",
+			wantChecked: true,
+			wantErr:     ErrStale,
 		},
 		{
 			name:          "error - key missing",
@@ -428,7 +443,10 @@ func TestMachine_CheckRecipe(t *testing.T) {
 
 			// then
 			requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
-			require.Equal(t, tt.want, got)
+			require.Equal(t, tt.want, got.Detail)
+			require.Equal(t, tt.wantRecorded, got.Recorded)
+			require.Equal(t, tt.wantChecked, got.DotclaudeChecked)
+			require.Equal(t, tt.wantChanges, got.Changes)
 		})
 	}
 }

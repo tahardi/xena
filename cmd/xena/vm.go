@@ -31,6 +31,7 @@ var (
 	errMissingSnapshotName = errors.New("missing snapshot name")
 	errMissingCommit       = errors.New("missing commit")
 	errUnexpectedArgument  = errors.New("unexpected argument")
+	errJSONUnsupported     = errors.New("json output is only for check and update")
 )
 
 var vmIn io.Reader = os.Stdin
@@ -46,6 +47,11 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 		return runVMShell(ctx, defaultVMShellDeps(logger), vmSSHConfigPath(), args[1:])
 	case "copy":
 		return runVMCopy(ctx, defaultVMShellDeps(logger), vmSSHConfigPath(), args[1:])
+	}
+
+	args, yes, asJSON := vmFlags(args)
+
+	switch sub {
 	case "build", "start", "stop", "destroy":
 	case "provision", "rebuild", "check", "update", "logs", "up":
 		if len(args) != 1 {
@@ -71,12 +77,16 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 		return fmt.Errorf("%w: vm %s", errUnknownCommand, sub)
 	}
 
+	if asJSON && sub != "check" && sub != "update" {
+		return fmt.Errorf("checking arguments: %w: vm %s", errJSONUnsupported, sub)
+	}
+
 	consentKey := sub
 	if sub == "scratch" {
 		consentKey = sub + " " + args[1]
 	}
 
-	if err := consent(os.Stderr, vmIn, consentKey); err != nil {
+	if err := consent(os.Stderr, vmIn, consentKey, yes); err != nil {
 		return err
 	}
 
@@ -126,23 +136,15 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 	case "restore":
 		err = m.Restore(ctx, args[1])
 	case "check":
-		detail, checkErr := m.CheckRecipe(ctx)
-		err = printVMRecipe(os.Stdout, detail, checkErr)
+		check, checkErr := m.CheckRecipe(ctx)
+		if asJSON {
+			err = printVMCheckJSON(os.Stdout, check, checkErr)
+			break
+		}
+
+		err = printVMRecipe(os.Stdout, check.Detail, checkErr)
 	case "update":
-		if updateErr := m.Update(ctx, os.Stdout); updateErr != nil {
-			err = escapedError{err: updateErr}
-			break
-		}
-
-		runner, runnerErr := vmexec.Default()
-		if runnerErr != nil {
-			err = fmt.Errorf("building vm runner: %w", runnerErr)
-			break
-		}
-
-		if refreshErr := m.RefreshMaple(ctx, runner, cfg.Repos, os.Stderr); refreshErr != nil {
-			err = escapedError{err: fmt.Errorf("updating vm: %w", refreshErr)}
-		}
+		err = runVMUpdate(ctx, m, cfg.Repos, asJSON)
 	case "instructions":
 		if installErr := m.InstallInstructions(ctx, args[1], os.Stdout); installErr != nil {
 			err = escapedError{err: installErr}
@@ -215,7 +217,10 @@ func printVMRecipe(out io.Writer, detail string, err error) error {
 		return err
 	}
 
-	_, err = fmt.Fprintf(out, "vm recipe: %s\n", detail)
+	if _, printErr := fmt.Fprintf(out, "vm recipe: %s\n", detail); printErr != nil {
+		return printErr
+	}
+
 	return err
 }
 
