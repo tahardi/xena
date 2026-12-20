@@ -259,7 +259,7 @@ func (p *Provisioner) pushJiraToken(ctx context.Context) error {
 }
 
 func (p *Provisioner) pushMapleConfig(ctx context.Context) error {
-	return PushMapleConfig(ctx, p.agent, config.MapleVMConfig(), p.out, p.logger)
+	return PushMapleConfig(ctx, p.agent, config.MapleConfig(), config.MapleVMConfig(), p.out, p.logger)
 }
 
 func (p *Provisioner) cloneRepos(ctx context.Context) error {

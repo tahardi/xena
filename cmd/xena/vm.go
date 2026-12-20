@@ -361,7 +361,7 @@ func refreshMapleConfig(ctx context.Context, logger *slog.Logger) {
 			return err
 		}
 
-		return vm.PushMapleConfig(ctx, runner, config.MapleVMConfig(), os.Stderr, logger)
+		return vm.PushMapleConfig(ctx, runner, config.MapleConfig(), config.MapleVMConfig(), os.Stderr, logger)
 	}()
 	if err != nil {
 		_, _ = fmt.Fprintf(os.Stderr, "refreshing the VM's Maple config: %v\n", err)

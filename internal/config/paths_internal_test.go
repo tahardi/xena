@@ -175,6 +175,14 @@ func TestTokendSocketGroup(t *testing.T) {
 	})
 }
 
+func TestMapleConfig(t *testing.T) {
+	runPathCases(t, "XENA_MAPLE_CONFIG", MapleConfig, []pathCase{
+		{name: "happy path - env set", env: "/tmp/x", home: "/home/test", want: "/tmp/x"},
+		{name: "happy path - default", home: "/home/test", want: "/home/test/.config/maple/config.json"},
+		{name: "happy path - home unknown", want: "/nonexistent/.config/maple/config.json"},
+	})
+}
+
 func TestMapleVMConfig(t *testing.T) {
 	runPathCases(t, "XENA_MAPLE_VM_CONFIG", MapleVMConfig, []pathCase{
 		{name: "happy path - env set", env: "/tmp/x", home: "/home/test", want: "/tmp/x"},
