@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -31,6 +32,7 @@ var (
 	)
 	errUnknownConfigFile = errors.New("unknown config file")
 	errConfigTrailing    = errors.New("unexpected data after the settings")
+	errConfigTooLarge    = errors.New("settings on stdin are larger than 1 MiB")
 )
 
 type configDeps struct {
@@ -108,8 +110,17 @@ func setConfig(ctx context.Context, name string, deps configDeps) error {
 		return err
 	}
 
+	input, err := io.ReadAll(io.LimitReader(deps.in, configStdinLimit+1))
+	if err != nil {
+		return fmt.Errorf("reading %s settings from stdin: %w", name, err)
+	}
+
+	if len(input) > configStdinLimit {
+		return fmt.Errorf("reading %s settings from stdin: %w", name, errConfigTooLarge)
+	}
+
 	settings := f.fresh()
-	dec := json.NewDecoder(io.LimitReader(deps.in, configStdinLimit))
+	dec := json.NewDecoder(bytes.NewReader(input))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(settings); err != nil {
 		return fmt.Errorf("decoding %s settings from stdin: %w", name, err)

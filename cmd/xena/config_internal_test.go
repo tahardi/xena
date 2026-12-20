@@ -193,6 +193,16 @@ func TestRunConfig(t *testing.T) {
 			},
 		},
 		{
+			name:  "happy path - set allows a trailing newline",
+			args:  []string{"set", "backup"},
+			stdin: "{\"version\":1,\"mount\":\"/mnt/other\"}\n",
+			check: func(t *testing.T, out []byte) {
+				t.Helper()
+
+				assert.True(t, strings.HasSuffix(decodeSaved(t, out).Saved, "/backup.yaml"))
+			},
+		},
+		{
 			name:          "error - set rejects trailing data",
 			args:          []string{"set", "backup"},
 			stdin:         `{"version":1,"mount":"/mnt/other"}{"oops":1}`,
@@ -200,11 +210,11 @@ func TestRunConfig(t *testing.T) {
 			checkDir:      assertBackupUnchanged,
 		},
 		{
-			name:          "error - set rejects oversized input",
-			args:          []string{"set", "backup"},
-			stdin:         `{"version":1,"mount":"/mnt/` + strings.Repeat("a", configStdinLimit) + `"}`,
-			wantErrPrefix: "decoding backup settings from stdin",
-			checkDir:      assertBackupUnchanged,
+			name:     "error - set rejects oversized input",
+			args:     []string{"set", "backup"},
+			stdin:    `{"version":1,"mount":"/mnt/other"}` + strings.Repeat(" ", configStdinLimit) + `{"oops":1}`,
+			wantErr:  errConfigTooLarge,
+			checkDir: assertBackupUnchanged,
 		},
 		{
 			name:     "error - set rejects invalid settings",
@@ -278,6 +288,7 @@ func TestRunConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
 			dir := seedConfigDir(t)
+
 			if tt.backupFile != "" {
 				require.NoError(t, os.WriteFile(filepath.Join(dir, "backup.yaml"), []byte(tt.backupFile), 0o600))
 			}
