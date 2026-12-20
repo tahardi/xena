@@ -110,6 +110,7 @@ func newUpdateFixture(t *testing.T) (*Machine, []writeFile) {
 	configDir := t.TempDir()
 	t.Setenv("XENA_CONFIG_DIR", configDir)
 	t.Setenv("XENA_STATE_DIR", t.TempDir())
+	t.Setenv("XENA_MAPLE_CONFIG", writeMapleConfig(t, `{"projects": []}`))
 
 	keys := writeKeyFiles(t)
 	automation := "ssh-ed25519 " + ed25519Blob(t, "ssh-ed25519", nil) + " xena-automation"
@@ -276,6 +277,7 @@ func TestMachine_Update(t *testing.T) {
 		wantEnv       map[string][]string
 		wantNotEnv    map[string]string
 		configure     func(c *config.VM)
+		mapleConfig   string
 		wantOut       []string
 		wantNotOut    string
 		wantStamp     bool
@@ -475,6 +477,27 @@ func TestMachine_Update(t *testing.T) {
 			wantStamp:  true,
 		},
 		{
+			name:        "happy path - repos changed clones desktop project repos",
+			state:       StateRunning,
+			configure:   withRepos("tahardi/xena"),
+			mapleConfig: `{"projects": [{"repo": "tahardi/xena", "otherRepos": ["tahardi/maple"]}]}`,
+			stamp: func(r Recipe) *Recipe {
+				r.Parts["repos"] = "old"
+				return &r
+			},
+			responses: func([]writeFile) []response {
+				return softwareResponses(execExitsZero, execExits(1, ""), execExitsZero)
+			},
+			wantCalls: []string{
+				"guest-info",
+				"exec /usr/bin/test -d /home/dev/Documents/code/xena",
+				"exec /usr/bin/test -d /home/dev/Documents/code/maple",
+				wantClone,
+			},
+			wantOut:   []string{"updated repos\ncloned tahardi/maple\n"},
+			wantStamp: true,
+		},
+		{
 			name:      "happy path - all software parts changed",
 			state:     StateRunning,
 			configure: withRepos("tahardi/maple"),
@@ -525,6 +548,34 @@ func TestMachine_Update(t *testing.T) {
 			},
 			wantErr:       errGuestExecFailed,
 			wantErrPrefix: "updating vm: updating dotclaude: running /usr/bin/git in vm: ",
+		},
+		{
+			name:        "happy path - desktop repo clone failure only warns",
+			state:       StateRunning,
+			configure:   withRepos("tahardi/xena"),
+			mapleConfig: `{"projects": [{"repo": "tahardi/maple"}]}`,
+			stamp: func(r Recipe) *Recipe {
+				r.Parts["repos"] = "old"
+				return &r
+			},
+			responses: func([]writeFile) []response {
+				return softwareResponses(
+					execExitsZero,
+					execExits(1, ""),
+					execExits(128, "fatal: repository not found"),
+				)
+			},
+			wantCalls: []string{
+				"guest-info",
+				"exec /usr/bin/test -d /home/dev/Documents/code/xena",
+				"exec /usr/bin/test -d /home/dev/Documents/code/maple",
+				wantClone,
+			},
+			wantOut: []string{
+				"updated repos\nskipping a repo from the Maple config, so the VM goes without it: " +
+					"cloning tahardi/maple: running /usr/sbin/runuser in vm: ",
+			},
+			wantStamp: true,
 		},
 		{
 			name:      "error - clone fails",
@@ -682,6 +733,10 @@ func TestMachine_Update(t *testing.T) {
 			m, files := newUpdateFixture(t)
 			if tt.configure != nil {
 				tt.configure(&m.config)
+			}
+
+			if tt.mapleConfig != "" {
+				t.Setenv("XENA_MAPLE_CONFIG", writeMapleConfig(t, tt.mapleConfig))
 			}
 
 			responses := []response{{Match: stateCall, Out: tt.state + "\n"}}

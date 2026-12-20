@@ -263,15 +263,7 @@ func (p *Provisioner) pushMapleConfig(ctx context.Context) error {
 }
 
 func (p *Provisioner) cloneRepos(ctx context.Context) error {
-	for _, repo := range p.config.Repos {
-		p.logger.Info("cloning repo", "repo", repo)
-
-		if _, err := p.agent.Run(ctx, "repo-clone", []string{repo}, nil); err != nil {
-			return fmt.Errorf("cloning %s: %w", repo, err)
-		}
-	}
-
-	return nil
+	return CloneRepos(ctx, p.agent, p.config.Repos, config.MapleConfig(), p.out, p.logger)
 }
 
 func validateRepos(repos []string) error {
