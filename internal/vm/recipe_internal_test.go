@@ -321,6 +321,16 @@ func TestMachine_CheckRecipe(t *testing.T) {
 			want:        "up to date",
 		},
 		{
+			name: "happy path - dotclaude main unreadable and claude changed",
+			stamp: func(r Recipe) *Recipe {
+				r.Parts["claude"] = "old"
+				return &r
+			},
+			lsRemoteErr: errLsRemote,
+			want:        "update in place with make vm-update: claude",
+			wantErr:     ErrStale,
+		},
+		{
 			name: "error - stamp differs",
 			stamp: func(r Recipe) *Recipe {
 				r.Parts["vm/agent/xena-agent"] = "old"

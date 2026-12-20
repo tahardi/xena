@@ -142,7 +142,7 @@ func (m *Machine) Recipe() (Recipe, error) {
 func (m *Machine) CheckRecipe(ctx context.Context) (string, error) {
 	resolveErr := m.resolveDotclaude(ctx)
 	if resolveErr != nil {
-		m.logger.Warn("treating dotclaude as unchanged", "err", resolveErr)
+		m.logger.Warn("treating dotclaude as unchanged", "error", resolveErr)
 	}
 
 	want, err := m.Recipe()

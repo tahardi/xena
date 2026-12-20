@@ -119,6 +119,7 @@ func newUpdateFixture(t *testing.T) (*Machine, []writeFile) {
 
 	m := newTestMachine(t, newFakeExec(t, nil), &fakeSecrets{}, &fakeRotator{})
 	m.interactiveKey, m.backupKey, m.carryKey = keys[0], keys[1], keys[2]
+	m.config.DotclaudeRef = dotclaudeMain
 
 	touch, err := m.readTouchKeys()
 	require.NoError(t, err)
@@ -752,6 +753,7 @@ func TestMachine_Update(t *testing.T) {
 
 			current, err := m.Recipe()
 			require.NoError(t, err)
+			m.config.DotclaudeRef = ""
 
 			stamp := tt.stamp(Recipe{Version: current.Version, Parts: maps.Clone(current.Parts)})
 			if stamp != nil {

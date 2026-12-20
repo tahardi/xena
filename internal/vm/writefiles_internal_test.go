@@ -15,7 +15,9 @@ func renderTestSeed(t *testing.T) Seed {
 
 	keys := testKeys(t)
 	automation := "ssh-ed25519 " + ed25519Blob(t, "ssh-ed25519", nil) + " xena-automation"
-	data := NewSeedData(testConfig(), keys[0], keys[1], keys[2], automation, time.Unix(1792800000, 0))
+	cfg := testConfig()
+	cfg.DotclaudeRef = dotclaudeMain
+	data := NewSeedData(cfg, keys[0], keys[1], keys[2], automation, time.Unix(1792800000, 0))
 
 	seed, err := RenderSeed(data)
 	require.NoError(t, err)

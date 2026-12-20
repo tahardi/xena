@@ -68,6 +68,7 @@ func TestMachine_BuildScratch(t *testing.T) {
 		noDir         bool
 		cut           bool
 		stateErr      bool
+		lsRemoteErr   error
 		wantErr       error
 		wantErrPrefix string
 	}{
@@ -82,6 +83,13 @@ func TestMachine_BuildScratch(t *testing.T) {
 		{name: "error - vm dir missing", noDir: true, wantErrPrefix: "checking vm dir: "},
 		{name: "error - network cut", state: "undefined", cut: true, wantErr: ErrCut},
 		{name: "error - replacing scratch vm", stateErr: true, wantErrPrefix: "replacing scratch vm: "},
+		{
+			name:          "error - dotclaude main unreadable",
+			state:         "running",
+			lsRemoteErr:   errLsRemote,
+			wantErr:       errLsRemote,
+			wantErrPrefix: "building scratch vm: resolving dotclaude main: ",
+		},
 	}
 
 	for _, tt := range tests {
@@ -124,6 +132,7 @@ func TestMachine_BuildScratch(t *testing.T) {
 			}
 
 			responses := forScratch(slices.Concat(
+				[]response{lsRemoteResponse(dotclaudeMain, tt.lsRemoteErr)},
 				head,
 				[]response{
 					{Match: "ssh-keygen", Effect: func(args []string) {
@@ -185,9 +194,16 @@ func TestMachine_BuildScratch(t *testing.T) {
 				return
 			}
 
+			if tt.lsRemoteErr != nil {
+				requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
+				require.Equal(t, []string{lsRemoteCall}, fake.lines())
+				require.FileExists(t, m.DiskPath())
+				return
+			}
+
 			if tt.stateErr {
 				requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
-				require.Equal(t, linesForScratch([]string{stateCall}), fake.lines())
+				require.Equal(t, linesForScratch([]string{lsRemoteCall, stateCall}), fake.lines())
 				return
 			}
 
@@ -198,7 +214,7 @@ func TestMachine_BuildScratch(t *testing.T) {
 			}
 
 			disk := m.DiskPath()
-			wantHead := []string{stateCall}
+			wantHead := []string{lsRemoteCall, stateCall}
 			if tt.state == "running" {
 				wantHead = append(wantHead, lv+"destroy xena-dev", lv+"undefine xena-dev")
 			}
