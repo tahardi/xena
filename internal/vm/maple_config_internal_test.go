@@ -130,12 +130,14 @@ func TestMapleVMConfig(t *testing.T) {
 			name:       "error - host null",
 			host:       "null",
 			overlay:    mapleOverlayConfig,
+			wantErr:    errNotJSONObject,
 			wantPrefix: "parsing maple config: ",
 		},
 		{
 			name:       "error - overlay null",
 			host:       mapleHostConfig,
 			overlay:    "null",
+			wantErr:    errNotJSONObject,
 			wantPrefix: "parsing maple vm config: ",
 		},
 		{
