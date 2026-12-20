@@ -35,7 +35,6 @@ expose:
 prompt_timeout_seconds: 60
 claude_code_version: "2.1.310"
 npm_version: "11.21.2"
-dotclaude_ref: "0123456789abcdef0123456789abcdef01234567"
 repos:
   - tahardi/xena
   - tahardi/dotclaude
@@ -84,7 +83,6 @@ func TestLoadVM(t *testing.T) {
 				PromptTimeoutSeconds: 60,
 				ClaudeCodeVersion:    "2.1.310",
 				NpmVersion:           "11.21.2",
-				DotclaudeRef:         "0123456789abcdef0123456789abcdef01234567",
 				Repos:                []string{"tahardi/xena", "tahardi/dotclaude"},
 				Git:                  VMGit{Name: "xena-bot", Email: "bot@example.com"},
 				Scratch: VMScratch{
@@ -142,7 +140,7 @@ func TestLoadVM(t *testing.T) {
 		require.Regexp(t, `^52:54:00(:[0-9a-f]{2}){3}$`, got.Network.MAC)
 		require.Regexp(t, `^[0-9]+\.[0-9]+\.[0-9]+$`, got.ClaudeCodeVersion)
 		require.Regexp(t, `^[0-9]+\.[0-9]+\.[0-9]+$`, got.NpmVersion)
-		require.Regexp(t, `^[0-9a-f]{40}$`, got.DotclaudeRef)
+		require.Empty(t, got.DotclaudeRef)
 		require.NotEmpty(t, got.Repos)
 		for _, repo := range got.Repos {
 			require.Regexp(t, `^tahardi/[A-Za-z0-9._-]+$`, repo)
@@ -160,6 +158,18 @@ func TestLoadVM(t *testing.T) {
 		// given
 		path := filepath.Join(t.TempDir(), "vm.yaml")
 		require.NoError(t, os.WriteFile(path, []byte("version: 1\nmemory_mb: 16384\n"), 0o640))
+
+		// when
+		_, err := LoadVM(path)
+
+		// then
+		require.ErrorContains(t, err, "decoding")
+	})
+	t.Run("error - dotclaude ref key", func(t *testing.T) {
+		// given
+		path := filepath.Join(t.TempDir(), "vm.yaml")
+		content := "version: 1\ndotclaude_ref: \"0123456789abcdef0123456789abcdef01234567\"\n"
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o640))
 
 		// when
 		_, err := LoadVM(path)

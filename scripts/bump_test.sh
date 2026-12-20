@@ -3,7 +3,6 @@ set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 bump_sh="$script_dir/bump.sh"
-old_ref=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 failures=0
 
 write_fake() {
@@ -24,7 +23,6 @@ vm_yaml() {
 		'name: xena-dev' \
 		'claude_code_version: "2.1.314"' \
 		'npm_version: "11.21.2"' \
-		"dotclaude_ref: \"$old_ref\"" \
 		'repos:' \
 		'  - tahardi/xena'
 }
@@ -32,8 +30,6 @@ vm_yaml() {
 setup() {
 	work=$(mktemp -d)
 	export FAKE_LOG="$work/fake.log"
-	export GIT_CONFIG_GLOBAL=/dev/null
-	export GIT_CONFIG_NOSYSTEM=1
 	mkdir -p "$work/config" "$work/fakebin"
 	: >"$FAKE_LOG"
 
@@ -46,13 +42,6 @@ if [[ -n "${FAKE_CURL_FAIL:-}" ]]; then
 fi
 printf '%s\n' "${FAKE_DIST_TAGS:-}"
 EOF
-
-	git init -q --bare -b main "$work/dotclaude.git"
-	git init -q -b main "$work/dotclaude"
-	git -C "$work/dotclaude" -c user.email=test@example.com -c user.name=Test \
-		commit -q --allow-empty -m initial
-	git -C "$work/dotclaude" push -q "$work/dotclaude.git" main
-	main_sha=$(git -C "$work/dotclaude.git" rev-parse main)
 }
 
 teardown() {
@@ -61,7 +50,6 @@ teardown() {
 
 run_bump() {
 	XENA_REPO_DIR="$work" \
-		XENA_DOTCLAUDE_URL="${XENA_DOTCLAUDE_URL:-$work/dotclaude.git}" \
 		PATH="$work/fakebin:$PATH" \
 		"$bump_sh" "$@"
 }
@@ -134,32 +122,6 @@ test_bump_claude_refuses_registry_failure() {
 	assert_unchanged
 }
 
-test_bump_dotclaude_sets_main_commit() {
-	local out
-
-	out=$(run_bump dotclaude)
-
-	assert_only_line_changed "dotclaude_ref: \"$main_sha\""
-	[[ "$out" == "dotclaude_ref: $old_ref -> $main_sha" ]] || fail "unexpected output: $out"
-}
-
-test_bump_dotclaude_refuses_unreachable_repo() {
-	XENA_DOTCLAUDE_URL="$work/missing.git" assert_refused \
-		"reading dotclaude main from $work/missing.git failed" dotclaude
-
-	assert_unchanged
-}
-
-test_bump_dotclaude_refuses_repo_without_main() {
-	git init -q --bare -b main "$work/nomain.git"
-	git -C "$work/dotclaude" push -q "$work/nomain.git" main:other
-
-	XENA_DOTCLAUDE_URL="$work/nomain.git" assert_refused \
-		"reading dotclaude main from $work/nomain.git: got \"\", want a 40-character commit" dotclaude
-
-	assert_unchanged
-}
-
 test_bump_refuses_missing_key() {
 	grep -v '^claude_code_version:' "$work/vm.yaml.orig" >"$work/config/vm.yaml"
 
@@ -175,14 +137,21 @@ test_bump_usage() {
 	status=$?
 	set -e
 	[[ $status == 2 ]] || fail "no argument exited $status, want 2"
-	[[ "$err" == "usage: bump.sh claude | dotclaude" ]] || fail "unexpected usage: $err"
+	[[ "$err" == "usage: bump.sh claude" ]] || fail "unexpected usage: $err"
 
 	set +e
 	err=$(run_bump nope 2>&1 >/dev/null)
 	status=$?
 	set -e
 	[[ $status == 2 ]] || fail "bump.sh nope exited $status, want 2"
-	[[ "$err" == "usage: bump.sh claude | dotclaude" ]] || fail "unexpected usage: $err"
+	[[ "$err" == "usage: bump.sh claude" ]] || fail "unexpected usage: $err"
+
+	set +e
+	err=$(run_bump dotclaude 2>&1 >/dev/null)
+	status=$?
+	set -e
+	[[ $status == 2 ]] || fail "bump.sh dotclaude exited $status, want 2"
+	[[ "$err" == "usage: bump.sh claude" ]] || fail "unexpected usage: $err"
 
 	assert_unchanged
 }
@@ -216,9 +185,6 @@ tests=(
 	test_bump_claude_refuses_bad_version
 	test_bump_claude_refuses_non_json
 	test_bump_claude_refuses_registry_failure
-	test_bump_dotclaude_sets_main_commit
-	test_bump_dotclaude_refuses_unreachable_repo
-	test_bump_dotclaude_refuses_repo_without_main
 	test_bump_refuses_missing_key
 	test_bump_usage
 )

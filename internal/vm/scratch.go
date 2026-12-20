@@ -16,6 +16,10 @@ func (m *Machine) BuildScratch(ctx context.Context, client *http.Client, now tim
 		return fmt.Errorf("checking vm dir: %w", err)
 	}
 
+	if err := m.resolveDotclaude(ctx); err != nil {
+		return fmt.Errorf("building scratch vm: %w", err)
+	}
+
 	if err := m.DestroyScratch(ctx); err != nil {
 		return fmt.Errorf("replacing scratch vm: %w", err)
 	}

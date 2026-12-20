@@ -23,7 +23,6 @@ expose:
 prompt_timeout_seconds: 60
 claude_code_version: "2.1.346"
 npm_version: "11.19.0"
-dotclaude_ref: "53d6e045e86f8ffbef5f6d55fcbe2758ee6920d1"
 repos:
   - tahardi/xena
   - tahardi/dotclaude

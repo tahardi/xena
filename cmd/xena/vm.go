@@ -124,7 +124,7 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 	case "restore":
 		err = m.Restore(ctx, args[1])
 	case "check":
-		detail, checkErr := m.CheckRecipe()
+		detail, checkErr := m.CheckRecipe(ctx)
 		err = printVMRecipe(os.Stdout, detail, checkErr)
 	case "update":
 		if updateErr := m.Update(ctx, os.Stdout); updateErr != nil {

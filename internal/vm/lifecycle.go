@@ -428,6 +428,10 @@ func (m *Machine) Build(ctx context.Context, client *http.Client, now time.Time)
 		return nil, err
 	}
 
+	if err := m.resolveDotclaude(ctx); err != nil {
+		return nil, fmt.Errorf("building vm: %w", err)
+	}
+
 	recipe, err := m.Recipe()
 	if err != nil {
 		return nil, fmt.Errorf("building vm: %w", err)

@@ -75,10 +75,6 @@ vm-provision: agent
 bump-claude:
 	./scripts/bump.sh claude
 
-.PHONY: bump-dotclaude
-bump-dotclaude:
-	./scripts/bump.sh dotclaude
-
 .PHONY: vm-update
 vm-update: agent
 	XENA_REPO_CONFIG_DIR=$(CURDIR)/config go run ./cmd/xena vm update
