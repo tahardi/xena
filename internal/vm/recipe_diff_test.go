@@ -113,3 +113,34 @@ func TestDescribe(t *testing.T) {
 		})
 	}
 }
+
+func TestChange_InPlace(t *testing.T) {
+	tests := []struct {
+		name   string
+		change vm.Change
+		want   bool
+	}{
+		{name: "happy path - claude", change: vm.Change{Part: "claude"}, want: true},
+		{name: "happy path - keys", change: vm.Change{Part: "keys"}, want: true},
+		{name: "happy path - agent", change: vm.Change{Part: "vm/agent/xena-agent"}, want: true},
+		{name: "happy path - image needs a rebuild", change: vm.Change{Part: "image", Rebuild: true}},
+		{
+			name:   "happy path - firstboot needs a rebuild",
+			change: vm.Change{Part: "vm/cloud-init/files/firstboot.sh", Rebuild: true},
+		},
+		{name: "happy path - no file pass", change: vm.Change{Part: "vm/other"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			change := tt.change
+
+			// when
+			got := change.InPlace()
+
+			// then
+			require.Equal(t, tt.want, got)
+		})
+	}
+}

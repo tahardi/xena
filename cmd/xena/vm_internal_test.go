@@ -68,7 +68,31 @@ func TestRunVM(t *testing.T) {
 			vmIn:          "y\n",
 			wantErrPrefix: "loading vm config: ",
 		},
+		{
+			name:          "error - rebuild with yes skips the prompt",
+			args:          []string{"rebuild", "--yes"},
+			vmIn:          "n\n",
+			wantErrPrefix: "loading vm config: ",
+		},
+		{
+			name:          "error - snapshot with a name and yes skips the prompt",
+			args:          []string{"snapshot", "pre", "--yes"},
+			vmIn:          "n\n",
+			wantErrPrefix: "loading vm config: ",
+		},
+		{
+			name:          "error - check with json and an extra argument",
+			args:          []string{"check", "--json", "extra"},
+			wantErr:       errUnexpectedArgument,
+			wantErrPrefix: "checking arguments: ",
+		},
 		{name: "error - start without vm config", args: []string{"start"}, wantErrPrefix: "loading vm config: "},
+		{
+			name:          "error - json on start",
+			args:          []string{"start", "--json"},
+			wantErr:       errJSONUnsupported,
+			wantErrPrefix: "checking arguments: ",
+		},
 		{
 			name:          "error - up with an unexpected argument",
 			args:          []string{"up", "extra"},
@@ -83,12 +107,22 @@ func TestRunVM(t *testing.T) {
 		},
 		{name: "error - check without vm config", args: []string{"check"}, wantErrPrefix: "loading vm config: "},
 		{
+			name:          "error - check with json without vm config",
+			args:          []string{"check", "--json"},
+			wantErrPrefix: "loading vm config: ",
+		},
+		{
 			name:          "error - update takes no arguments",
 			args:          []string{"update", "extra"},
 			wantErr:       errUnexpectedArgument,
 			wantErrPrefix: "checking arguments: ",
 		},
 		{name: "error - update without vm config", args: []string{"update"}, wantErrPrefix: "loading vm config: "},
+		{
+			name:          "error - update with json without vm config",
+			args:          []string{"update", "--json"},
+			wantErrPrefix: "loading vm config: ",
+		},
 		{
 			name:          "error - logs takes no arguments",
 			args:          []string{"logs", "extra"},
@@ -189,10 +223,11 @@ func TestPrintVMRecipe(t *testing.T) {
 	}{
 		{name: "happy path - up to date", detail: "up to date", want: "vm recipe: up to date\n"},
 		{
-			name:   "happy path - stale",
-			detail: "update in place: claude",
-			err:    vm.ErrStale,
-			want:   "vm recipe: update in place: claude\n",
+			name:    "error - stale prints and fails",
+			detail:  "update in place: claude",
+			err:     vm.ErrStale,
+			want:    "vm recipe: update in place: claude\n",
+			wantErr: vm.ErrStale,
 		},
 		{name: "error - check fails", detail: "unknown", err: errFakeCheck, wantErr: errFakeCheck},
 	}

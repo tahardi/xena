@@ -148,24 +148,26 @@ func (m *Machine) Recipe() (Recipe, error) {
 	return NewRecipe(m.config, keys[0], keys[1], keys[2])
 }
 
-func (m *Machine) CheckRecipe(ctx context.Context) (string, error) {
+func (m *Machine) CheckRecipe(ctx context.Context) (RecipeCheck, error) {
 	resolveErr := m.resolveDotclaude(ctx)
 	if resolveErr != nil {
 		m.logger.Warn("treating dotclaude as unchanged", "error", resolveErr)
 	}
 
+	unknown := RecipeCheck{Detail: recipeUnknown}
+
 	want, err := m.Recipe()
 	if err != nil {
-		return recipeUnknown, fmt.Errorf("checking vm recipe: %w", err)
+		return unknown, fmt.Errorf("checking vm recipe: %w", err)
 	}
 
 	built, err := ReadRecipe(RecipePath())
 	if errors.Is(err, fs.ErrNotExist) {
-		return notRecorded, ErrStale
+		return RecipeCheck{Detail: notRecorded, DotclaudeChecked: resolveErr == nil}, ErrStale
 	}
 
 	if err != nil {
-		return recipeUnknown, fmt.Errorf("checking vm recipe: %w", err)
+		return unknown, fmt.Errorf("checking vm recipe: %w", err)
 	}
 
 	changes := Diff(built, want)
@@ -173,9 +175,13 @@ func (m *Machine) CheckRecipe(ctx context.Context) (string, error) {
 		changes = slices.DeleteFunc(changes, func(c Change) bool { return c.Part == "dotclaude" })
 	}
 
+	check := RecipeCheck{Detail: recipeUpToDate, Recorded: true, DotclaudeChecked: resolveErr == nil}
 	if len(changes) == 0 {
-		return recipeUpToDate, nil
+		return check, nil
 	}
 
-	return Describe(changes), ErrStale
+	check.Detail = Describe(changes)
+	check.Changes = changes
+
+	return check, ErrStale
 }

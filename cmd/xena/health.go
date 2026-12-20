@@ -52,7 +52,8 @@ func vmRecipeCheck(cfg config.VM, logger *slog.Logger) health.Check {
 		}
 		defer func() { _ = m.Close() }()
 
-		return m.CheckRecipe(ctx)
+		check, err := m.CheckRecipe(ctx)
+		return check.Detail, err
 	}}
 }
 

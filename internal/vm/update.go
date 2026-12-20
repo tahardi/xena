@@ -65,7 +65,7 @@ func (m *Machine) Update(ctx context.Context, out io.Writer) error {
 
 	if state == stateUndef {
 		_, err = fmt.Fprintln(out, "no vm to update")
-		return err
+		return errors.Join(fmt.Errorf("updating vm: %w", ErrUndefined), err)
 	}
 
 	built, err := ReadRecipe(RecipePath())

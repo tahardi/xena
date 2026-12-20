@@ -81,7 +81,7 @@ var consentLines = map[string][]string{
 	},
 }
 
-func consent(out io.Writer, in io.Reader, sub string) error {
+func consent(out io.Writer, in io.Reader, sub string, yes bool) error {
 	lines, ok := consentLines[sub]
 	if !ok {
 		return nil
@@ -91,6 +91,11 @@ func consent(out io.Writer, in io.Reader, sub string) error {
 	for _, line := range lines {
 		_, _ = fmt.Fprintf(out, "- %s\n", line)
 	}
+
+	if yes {
+		return nil
+	}
+
 	_, _ = fmt.Fprint(out, "type y to continue: ")
 
 	answer, err := bufio.NewReader(in).ReadString('\n')

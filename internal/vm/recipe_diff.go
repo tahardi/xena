@@ -72,3 +72,7 @@ func Describe(changes []Change) string {
 
 	return strings.Join(out, "; ")
 }
+
+func (c Change) InPlace() bool {
+	return !c.Rebuild && filePassPart(c.Part)
+}
