@@ -40,6 +40,7 @@ Xena moves agentic coding into a disposable, encrypted VM behind a network wall 
 | `xena memory reviewed DIGEST` | Mark the copy shown by `xena memory diff` as reviewed; refuses if memory changed since. |
 | `xena memory restore [--latest]` | Load the copy as of the last review into a fresh VM; `--latest` loads the newest synced copy instead. Refuses when the chosen copy is empty or the VM already has memory. |
 | `xena backup [restore ARCHIVE DIR \| verify ARCHIVE]` | Write an age-encrypted archive of the secrets store, config, state, and service logs to the external backup drive, keeping 30 daily and 2 monthly archives; `restore` unpacks an archive into an empty folder and `verify` checks one against its manifest (one touch each; `--identity FILE` picks another YubiKey identity). Runs nightly at 02:00. Settings live in `~/.config/xena/backup.yaml`; copy `config/backup.example.yaml` to start. |
+| `xena config show --json \| set NAME` | Print the audit, backup, inventory, and GitHub App settings as JSON, or save one of them (`audit`, `backup`, `inventory`, `github-app`) from JSON on stdin after the same check as at load, keeping the old file as `NAME.yaml.bak`. Comments in the file are dropped. A GitHub App change costs one YubiKey touch, then restarts the token service, which asks for its own unlock touch. |
 
 ## Services
 

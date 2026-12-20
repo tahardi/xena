@@ -12,10 +12,10 @@ const appConfigVersion = 1
 var ErrMissingID = errors.New("app_id and installation_id are required")
 
 type AppConfig struct {
-	Version        int      `yaml:"version"`
-	AppID          int64    `yaml:"app_id"`
-	InstallationID int64    `yaml:"installation_id"`
-	Repos          []string `yaml:"repos"`
+	Version        int      `json:"version"         yaml:"version"`
+	AppID          int64    `json:"app_id"          yaml:"app_id"`
+	InstallationID int64    `json:"installation_id" yaml:"installation_id"`
+	Repos          []string `json:"repos"           yaml:"repos"`
 }
 
 func LoadAppConfig(path string) (AppConfig, error) {

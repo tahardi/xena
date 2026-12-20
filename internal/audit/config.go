@@ -17,13 +17,13 @@ const (
 var ErrInvalidConfig = errors.New("invalid audit config")
 
 type Config struct {
-	Version           int           `yaml:"version"`
-	Vault             string        `yaml:"vault"`
-	ClaudeCodeVersion string        `yaml:"claude_code_version"`
-	MinUbuntuVersion  string        `yaml:"min_ubuntu_version"`
-	GHScopes          []string      `yaml:"gh_scopes"`
-	ExtraListeners    []string      `yaml:"extra_listeners"`
-	CheckTimeout      time.Duration `yaml:"check_timeout"`
+	Version           int           `json:"version"             yaml:"version"`
+	Vault             string        `json:"vault"               yaml:"vault"`
+	ClaudeCodeVersion string        `json:"claude_code_version" yaml:"claude_code_version"`
+	MinUbuntuVersion  string        `json:"min_ubuntu_version"  yaml:"min_ubuntu_version"`
+	GHScopes          []string      `json:"gh_scopes"           yaml:"gh_scopes"`
+	ExtraListeners    []string      `json:"extra_listeners"     yaml:"extra_listeners"`
+	CheckTimeout      time.Duration `json:"check_timeout"       yaml:"check_timeout"`
 }
 
 func LoadConfig(path string) (Config, error) {

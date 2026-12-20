@@ -73,6 +73,11 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 		return runDisplayCmd(ctx, args[1:], logger)
 	case "backup":
 		return runBackup(ctx, args[1:], logger)
+	case "config":
+		out := os.Stdout
+		os.Stdout = os.Stderr
+
+		return runConfig(ctx, args[1:], newConfigDeps(out, logger))
 	default:
 		return fmt.Errorf("%w: %s", errUnknownCommand, args[0])
 	}
