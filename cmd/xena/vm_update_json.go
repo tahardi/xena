@@ -39,6 +39,8 @@ func newVMUpdateJSON(output string, err error) vmUpdateJSON {
 	switch {
 	case errors.Is(err, vm.ErrRebuildNeeded):
 		result.Outcome = "rebuild_needed"
+	case errors.Is(err, vm.ErrNoVM):
+		result.Outcome = "no_vm"
 	case errors.Is(err, vm.ErrNotRunning):
 		result.Outcome = "not_running"
 	case errors.Is(err, vm.ErrCut):

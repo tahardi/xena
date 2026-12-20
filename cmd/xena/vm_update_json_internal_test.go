@@ -58,6 +58,17 @@ func TestNewVMUpdateJSON(t *testing.T) {
 			},
 		},
 		{
+			name:   "error - no vm",
+			output: "no vm to update\n",
+			err:    fmt.Errorf("updating vm: %w", vm.ErrNoVM),
+			want: vmUpdateJSON{
+				Version: 1,
+				Outcome: "no_vm",
+				Output:  []string{"no vm to update"},
+				Error:   "updating vm: no vm exists",
+			},
+		},
+		{
 			name: "error - not running",
 			err:  fmt.Errorf("updating vm: %w", vm.ErrNotRunning),
 			want: vmUpdateJSON{
