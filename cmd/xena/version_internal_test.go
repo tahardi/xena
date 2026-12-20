@@ -33,6 +33,9 @@ func fakeLsRemote(t *testing.T, tags []string, err error) health.Command {
 }
 
 func TestLatestRelease(t *testing.T) {
+	gitScript := "echo 'fatal: unable to access github' >&2; echo more >&2; exit 128"
+	_, gitErr := exec.CommandContext(context.Background(), "sh", "-c", gitScript).Output()
+
 	tests := []struct {
 		name          string
 		tags          []string
@@ -40,6 +43,7 @@ func TestLatestRelease(t *testing.T) {
 		want          string
 		wantErr       error
 		wantErrPrefix string
+		wantErrText   string
 	}{
 		{
 			name: "happy path - highest by number",
@@ -59,8 +63,10 @@ func TestLatestRelease(t *testing.T) {
 		},
 		{
 			name:          "error - ls-remote exits with git's message",
-			runErr:        &exec.ExitError{Stderr: []byte("fatal: unable to access github\nmore\n")},
-			wantErrPrefix: "finding latest xena release: <nil>: fatal: unable to access github",
+			runErr:        gitErr,
+			wantErr:       gitErr,
+			wantErrPrefix: "finding latest xena release: ",
+			wantErrText:   "finding latest xena release: exit status 128: fatal: unable to access github",
 		},
 		{
 			name:          "error - no release tags",
@@ -86,6 +92,11 @@ func TestLatestRelease(t *testing.T) {
 				}
 
 				require.True(t, strings.HasPrefix(err.Error(), tt.wantErrPrefix), err.Error())
+
+				if tt.wantErrText != "" {
+					require.EqualError(t, err, tt.wantErrText)
+				}
+
 				return
 			}
 
