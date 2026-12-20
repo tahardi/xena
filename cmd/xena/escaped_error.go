@@ -11,8 +11,12 @@ type escapedError struct {
 }
 
 func (e escapedError) Error() string {
+	return escapeText(e.err.Error())
+}
+
+func escapeText(text string) string {
 	var b strings.Builder
-	for _, r := range e.err.Error() {
+	for _, r := range text {
 		if unicode.IsPrint(r) {
 			b.WriteRune(r)
 			continue

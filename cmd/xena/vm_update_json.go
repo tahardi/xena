@@ -26,7 +26,9 @@ type vmUpdateJSON struct {
 func newVMUpdateJSON(output string, err error) vmUpdateJSON {
 	lines := []string{}
 	if trimmed := strings.TrimSuffix(output, "\n"); trimmed != "" {
-		lines = strings.Split(trimmed, "\n")
+		for line := range strings.SplitSeq(trimmed, "\n") {
+			lines = append(lines, escapeText(line))
+		}
 	}
 
 	result := vmUpdateJSON{Version: vmUpdateVersion, Outcome: "done", Output: lines}

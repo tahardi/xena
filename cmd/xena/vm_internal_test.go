@@ -74,6 +74,18 @@ func TestRunVM(t *testing.T) {
 			vmIn:          "n\n",
 			wantErrPrefix: "loading vm config: ",
 		},
+		{
+			name:          "error - snapshot with a name and yes skips the prompt",
+			args:          []string{"snapshot", "pre", "--yes"},
+			vmIn:          "n\n",
+			wantErrPrefix: "loading vm config: ",
+		},
+		{
+			name:          "error - check with json and an extra argument",
+			args:          []string{"check", "--json", "extra"},
+			wantErr:       errUnexpectedArgument,
+			wantErrPrefix: "checking arguments: ",
+		},
 		{name: "error - start without vm config", args: []string{"start"}, wantErrPrefix: "loading vm config: "},
 		{
 			name:          "error - json on start",

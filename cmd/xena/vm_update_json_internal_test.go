@@ -29,6 +29,15 @@ func TestNewVMUpdateJSON(t *testing.T) {
 			},
 		},
 		{
+			name:   "happy path - control codes in the output are escaped",
+			output: "cloning x: exit 128: fatal\x1b[31m\n",
+			want: vmUpdateJSON{
+				Version: 1,
+				Outcome: "done",
+				Output:  []string{`cloning x: exit 128: fatal\x1b[31m`},
+			},
+		},
+		{
 			name:   "happy path - up to date",
 			output: "vm already up to date\n",
 			want:   vmUpdateJSON{Version: 1, Outcome: "done", Output: []string{"vm already up to date"}},
