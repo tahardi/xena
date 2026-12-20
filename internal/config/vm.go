@@ -19,6 +19,7 @@ type VM struct {
 	ClaudeCodeVersion    string    `yaml:"claude_code_version"`
 	NpmVersion           string    `yaml:"npm_version"`
 	DotclaudeRef         string    `yaml:"-"`
+	XenaVersion          string    `yaml:"-"`
 	Repos                []string  `yaml:"repos"`
 	Git                  VMGit     `yaml:"git"`
 	Scratch              VMScratch `yaml:"scratch"`

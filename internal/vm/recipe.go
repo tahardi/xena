@@ -34,8 +34,15 @@ const (
 var ErrStale = errors.New("vm is out of date")
 
 type Recipe struct {
-	Version int               `json:"version"`
-	Parts   map[string]string `json:"parts"`
+	Version   int               `json:"version"`
+	Parts     map[string]string `json:"parts"`
+	Installed Installed         `json:"installed"`
+}
+
+type Installed struct {
+	Xena       string `json:"xena"`
+	Dotclaude  string `json:"dotclaude"`
+	ClaudeCode string `json:"claude_code"`
 }
 
 func NewRecipe(c config.VM, interactiveKey, backupKey, carryKey string) (Recipe, error) {
@@ -87,7 +94,9 @@ func NewRecipe(c config.VM, interactiveKey, backupKey, carryKey string) (Recipe,
 		return Recipe{}, fmt.Errorf("making vm recipe: %w", err)
 	}
 
-	return Recipe{Version: recipeVersion, Parts: parts}, nil
+	installed := Installed{Xena: c.XenaVersion, Dotclaude: c.DotclaudeRef, ClaudeCode: c.ClaudeCodeVersion}
+
+	return Recipe{Version: recipeVersion, Parts: parts, Installed: installed}, nil
 }
 
 func hashValues(values ...string) string {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/tahardi/xena/internal/config"
 	"github.com/tahardi/xena/internal/health"
+	"github.com/tahardi/xena/internal/vm"
 )
 
 const (
@@ -45,6 +46,7 @@ func TestBuildStatus(t *testing.T) {
 		alertsDir      bool
 		oldHeartbeat   bool
 		noHeartbeatDir bool
+		recipe         string
 		want           statusJSON
 		wantErr        string
 		wantErrIs      error
@@ -145,6 +147,52 @@ func TestBuildStatus(t *testing.T) {
 			},
 		},
 		{
+			name:   "happy path - vm versions from the recipe",
+			guard:  guardOK,
+			audit:  auditClean,
+			recipe: `{"version":1,"parts":{},"installed":{"xena":"v0.5.63","dotclaude":"abc","claude_code":"2.1.3"}}`,
+			want: statusJSON{
+				Version:    1,
+				Health:     []health.Result{okResult},
+				Alerts:     []statusAlert{},
+				Guard:      statusGuard{LastRun: "2026-10-24T02:00:00Z", Passed: true},
+				Audit:      statusAudit{LastRun: "2026-10-24T03:00:00Z", Drift: 2},
+				VMVersions: &vm.Installed{Xena: "v0.5.63", Dotclaude: "abc", ClaudeCode: "2.1.3"},
+			},
+		},
+		{
+			name:  "happy path - no recipe gives no vm versions",
+			guard: guardOK,
+			audit: auditClean,
+			want: statusJSON{
+				Version: 1,
+				Health:  []health.Result{okResult},
+				Alerts:  []statusAlert{},
+				Guard:   statusGuard{LastRun: "2026-10-24T02:00:00Z", Passed: true},
+				Audit:   statusAudit{LastRun: "2026-10-24T03:00:00Z", Drift: 2},
+			},
+		},
+		{
+			name:   "happy path - recipe without installed block gives no vm versions",
+			guard:  guardOK,
+			audit:  auditClean,
+			recipe: `{"version":1,"parts":{}}`,
+			want: statusJSON{
+				Version: 1,
+				Health:  []health.Result{okResult},
+				Alerts:  []statusAlert{},
+				Guard:   statusGuard{LastRun: "2026-10-24T02:00:00Z", Passed: true},
+				Audit:   statusAudit{LastRun: "2026-10-24T03:00:00Z", Drift: 2},
+			},
+		},
+		{
+			name:    "error - malformed recipe",
+			guard:   guardOK,
+			audit:   auditClean,
+			recipe:  "nope",
+			wantErr: "parsing vm recipe: ",
+		},
+		{
 			name:    "error - malformed guard file",
 			guard:   "{",
 			audit:   auditClean,
@@ -205,6 +253,7 @@ func TestBuildStatus(t *testing.T) {
 			writeIfSet(t, filepath.Join(stateDir, "alerts-ack.yaml"), tt.ack)
 			writeIfSet(t, filepath.Join(stateDir, "guard", "last.json"), tt.guard)
 			writeIfSet(t, filepath.Join(stateDir, "audit", "last.json"), tt.audit)
+			writeIfSet(t, filepath.Join(stateDir, "vm-recipe.json"), tt.recipe)
 
 			heartbeat := filepath.Join(gatewayDir, "maple-session")
 			if tt.noHeartbeatDir {
@@ -338,7 +387,7 @@ func TestStatusJSON(t *testing.T) {
 	want := `{"version":1,"cut":false,"health":[{"name":"vm","ok":true,"detail":"shut off"}],` +
 		`"alerts":[{"time":"2026-10-24T11:00:00Z","rule":"drop","severity":"high"}],` +
 		`"guard":{"last_run":"2026-10-24T02:00:00Z","passed":true},` +
-		`"audit":{"last_run":"2026-10-24T03:00:00Z","drift":0}}`
+		`"audit":{"last_run":"2026-10-24T03:00:00Z","drift":0},"vm_versions":null}`
 
 	// when
 	got, err := json.Marshal(status)

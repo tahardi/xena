@@ -94,6 +94,10 @@ func (m *Machine) Update(ctx context.Context, out io.Writer) error {
 	}
 
 	if len(changes) == 0 {
+		if err = WriteRecipe(RecipePath(), want); err != nil {
+			return fmt.Errorf("updating vm: %w", err)
+		}
+
 		_, err = fmt.Fprintln(out, "the vm is up to date")
 		return err
 	}

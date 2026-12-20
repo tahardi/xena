@@ -49,9 +49,10 @@ func changedParts(a, b Recipe) []string {
 
 func TestNewRecipe(t *testing.T) {
 	tests := []struct {
-		name   string
-		change func(c *config.VM, keys *[3]string)
-		want   []string
+		name          string
+		change        func(c *config.VM, keys *[3]string)
+		want          []string
+		wantInstalled Installed
 	}{
 		{
 			name:   "happy path - same inputs give the same recipe",
@@ -139,6 +140,20 @@ func TestNewRecipe(t *testing.T) {
 			want:   []string{"dotclaude"},
 		},
 		{
+			name: "happy path - installed versions are recorded, not compared",
+			change: func(c *config.VM, _ *[3]string) {
+				c.XenaVersion = "v0.5.63"
+				c.DotclaudeRef = strings.Repeat("c", 40)
+				c.ClaudeCodeVersion = "2.1.3"
+			},
+			want: []string{"claude", "dotclaude"},
+			wantInstalled: Installed{
+				Xena:       "v0.5.63",
+				Dotclaude:  strings.Repeat("c", 40),
+				ClaudeCode: "2.1.3",
+			},
+		},
+		{
 			name:   "happy path - repo order",
 			change: func(c *config.VM, _ *[3]string) { slices.Reverse(c.Repos) },
 			want:   []string{"repos"},
@@ -178,6 +193,11 @@ func TestNewRecipe(t *testing.T) {
 			// then
 			require.NoError(t, err)
 			require.Equal(t, tt.want, changedParts(before, after))
+			require.Empty(t, Diff(after, Recipe{Version: after.Version, Parts: after.Parts}))
+
+			if tt.wantInstalled != (Installed{}) {
+				require.Equal(t, tt.wantInstalled, after.Installed)
+			}
 		})
 	}
 
@@ -243,9 +263,15 @@ func TestReadRecipe(t *testing.T) {
 	tests := []struct {
 		name          string
 		content       *string
+		want          Recipe
 		wantErr       error
 		wantErrPrefix string
 	}{
+		{
+			name:    "happy path - recipe without installed block",
+			content: new(`{"version":1,"parts":{}}`),
+			want:    Recipe{Version: 1, Parts: map[string]string{}},
+		},
 		{
 			name:          "error - missing file",
 			wantErr:       fs.ErrNotExist,
@@ -267,10 +293,11 @@ func TestReadRecipe(t *testing.T) {
 			}
 
 			// when
-			_, err := ReadRecipe(path)
+			got, err := ReadRecipe(path)
 
 			// then
 			requireErr(t, err, tt.wantErr, tt.wantErrPrefix)
+			require.Equal(t, tt.want, got)
 		})
 	}
 }

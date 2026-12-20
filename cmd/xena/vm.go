@@ -85,6 +85,8 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 		return err
 	}
 
+	cfg.XenaVersion = version
+
 	if sub == "scratch" {
 		return runScratch(ctx, cfg, args[1], logger)
 	}
