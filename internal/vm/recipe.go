@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -137,7 +139,12 @@ func (m *Machine) Recipe() (Recipe, error) {
 	return NewRecipe(m.config, keys[0], keys[1], keys[2])
 }
 
-func (m *Machine) CheckRecipe() (string, error) {
+func (m *Machine) CheckRecipe(ctx context.Context) (string, error) {
+	resolveErr := m.resolveDotclaude(ctx)
+	if resolveErr != nil {
+		m.logger.Warn("treating dotclaude as unchanged", "err", resolveErr)
+	}
+
 	want, err := m.Recipe()
 	if err != nil {
 		return recipeUnknown, fmt.Errorf("checking vm recipe: %w", err)
@@ -153,6 +160,10 @@ func (m *Machine) CheckRecipe() (string, error) {
 	}
 
 	changes := Diff(built, want)
+	if resolveErr != nil {
+		changes = slices.DeleteFunc(changes, func(c Change) bool { return c.Part == "dotclaude" })
+	}
+
 	if len(changes) == 0 {
 		return recipeUpToDate, nil
 	}

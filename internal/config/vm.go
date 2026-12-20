@@ -18,7 +18,7 @@ type VM struct {
 	PromptTimeoutSeconds int       `yaml:"prompt_timeout_seconds"`
 	ClaudeCodeVersion    string    `yaml:"claude_code_version"`
 	NpmVersion           string    `yaml:"npm_version"`
-	DotclaudeRef         string    `yaml:"dotclaude_ref"`
+	DotclaudeRef         string    `yaml:"-"`
 	Repos                []string  `yaml:"repos"`
 	Git                  VMGit     `yaml:"git"`
 	Scratch              VMScratch `yaml:"scratch"`

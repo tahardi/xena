@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"context"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -295,6 +296,8 @@ func TestMachine_CheckRecipe(t *testing.T) {
 		stamp         func(r Recipe) *Recipe
 		noKey         bool
 		notJSON       bool
+		mainSHA       string
+		lsRemoteErr   error
 		want          string
 		wantErr       error
 		wantErrPrefix string
@@ -303,6 +306,19 @@ func TestMachine_CheckRecipe(t *testing.T) {
 			name:  "happy path - matches the stamp",
 			stamp: func(r Recipe) *Recipe { return &r },
 			want:  "up to date",
+		},
+		{
+			name:    "happy path - dotclaude main moved",
+			stamp:   func(r Recipe) *Recipe { return &r },
+			mainSHA: strings.Repeat("b", 40),
+			want:    "update in place with make vm-update: dotclaude",
+			wantErr: ErrStale,
+		},
+		{
+			name:        "happy path - dotclaude main unreadable",
+			stamp:       func(r Recipe) *Recipe { return &r },
+			lsRemoteErr: errLsRemote,
+			want:        "up to date",
 		},
 		{
 			name: "error - stamp differs",
@@ -347,8 +363,16 @@ func TestMachine_CheckRecipe(t *testing.T) {
 			keys := writeKeyFiles(t)
 			m := NewMachine(cfg, t.TempDir(), "", keys[0], keys[1], keys[2], nil, nil, 0, slog.New(slog.DiscardHandler))
 
+			mainSHA := dotclaudeMain
+			if tt.mainSHA != "" {
+				mainSHA = tt.mainSHA
+			}
+			m.run = newFakeExec(t, []response{lsRemoteResponse(mainSHA, tt.lsRemoteErr)}).run
+
+			m.config.DotclaudeRef = dotclaudeMain
 			current, err := m.Recipe()
 			require.NoError(t, err)
+			m.config.DotclaudeRef = ""
 
 			if stamp := tt.stamp(current); stamp != nil {
 				require.NoError(t, WriteRecipe(RecipePath(), *stamp))
@@ -363,7 +387,7 @@ func TestMachine_CheckRecipe(t *testing.T) {
 			}
 
 			// when
-			got, err := m.CheckRecipe()
+			got, err := m.CheckRecipe(context.Background())
 
 			// then
 			requireErr(t, err, tt.wantErr, tt.wantErrPrefix)

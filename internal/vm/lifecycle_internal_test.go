@@ -1177,6 +1177,7 @@ func TestMachine_Build(t *testing.T) {
 		noDir         bool
 		noKey         bool
 		fresh         bool
+		lsRemoteErr   error
 		wantCalls     []string
 		wantErr       error
 		wantErrPrefix string
@@ -1209,8 +1210,15 @@ func TestMachine_Build(t *testing.T) {
 		{
 			name:          "error - key missing",
 			noKey:         true,
-			wantCalls:     []string{stateCall},
+			wantCalls:     []string{stateCall, lsRemoteCall},
 			wantErrPrefix: "building vm: reading ssh key: ",
+		},
+		{
+			name:          "error - dotclaude main unreadable",
+			lsRemoteErr:   errLsRemote,
+			wantCalls:     []string{stateCall, lsRemoteCall},
+			wantErr:       errLsRemote,
+			wantErrPrefix: "building vm: resolving dotclaude main: ",
 		},
 	}
 
@@ -1236,10 +1244,11 @@ func TestMachine_Build(t *testing.T) {
 			hostKey := ed25519Blob(t, "ssh-ed25519", nil)
 			var seedSources, prepareSources string
 
-			head := []response{{Match: stateCall, Out: "undefined\n"}}
+			domain := "undefined\n"
 			if tt.exists {
-				head = []response{{Match: stateCall, Out: "shut off\n"}}
+				domain = "shut off\n"
 			}
+			head := []response{{Match: stateCall, Out: domain}, lsRemoteResponse(dotclaudeMain, tt.lsRemoteErr)}
 
 			var prepare []response
 			if !tt.fresh {
@@ -1344,7 +1353,7 @@ func TestMachine_Build(t *testing.T) {
 			}
 
 			want := slices.Concat(
-				[]string{stateCall},
+				[]string{stateCall, lsRemoteCall},
 				prepareWant,
 				[]string{
 					"ssh-keygen -q -t ed25519 -N  -C xena-automation -f " + automation,

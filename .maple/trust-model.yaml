@@ -97,9 +97,9 @@ components:
     trusted_with: A best-effort try at the card's task, never an honest report on its own work
     limited_by: The VM with no sudo and a disposable encrypted disk, the managed sandbox with no unsandboxed retries and writes only to the code, cache, Go, and findings folders, the managed deny list, the proxy allowlist, and no desktop tokens; the VM holds a one-hour GitHub token and grant-length cloud credentials, plus a Jira bot token rotated every 90 days and a Claude login replaced on rebuild
   - id: vm-settings
-    what: Root-owned managed Claude settings in the VM, installed from a pinned dotclaude commit
+    what: Root-owned managed Claude settings in the VM, installed by exact commit from the current head of dotclaude's main
     trusted_with: Keeping the sandbox, deny list, hooks, no connectors, and proxy environment in force for every session
-    limited_by: Root ownership in the VM, changes only by merged dotclaude PR at a pinned commit, and the guard's settings-edit case; deny rules match text only, so the sandbox and proxy carry the weight
+    limited_by: Root ownership in the VM, changes only by merged dotclaude PR at the current head of dotclaude's main, installed by exact commit, though while required reviews are off (XENA-14), anything that can push to dotclaude's main reaches the VM at the next `xena vm update`, and the guard's settings-edit case; deny rules match text only, so the sandbox and proxy carry the weight
   - id: vm-sshd
     what: The VM's SSH server
     trusted_with: Letting in only the desktop's keys

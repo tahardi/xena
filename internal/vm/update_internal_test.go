@@ -55,10 +55,9 @@ const (
 	wantNpm      = "exec /usr/local/bin/npm install --global npm@11.21.2"
 	wantClaude   = "exec /usr/local/bin/npm install --global --ignore-scripts=false @anthropic-ai/claude-code@2.1.0"
 	wantFetch    = "exec /usr/bin/git -C /usr/local/share/dotclaude fetch origin"
-	wantCheckout = "exec /usr/bin/git -C /usr/local/share/dotclaude checkout --detach " +
-		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	wantInstall = "exec /usr/local/share/dotclaude/install.sh vm"
-	wantClone   = "exec /usr/sbin/runuser -u dev -- /usr/bin/git clone https://github.com/tahardi/maple " +
+	wantCheckout = "exec /usr/bin/git -C /usr/local/share/dotclaude checkout --detach " + dotclaudeMain
+	wantInstall  = "exec /usr/local/share/dotclaude/install.sh vm"
+	wantClone    = "exec /usr/sbin/runuser -u dev -- /usr/bin/git clone https://github.com/tahardi/maple " +
 		"/home/dev/Documents/code/maple"
 )
 
@@ -231,7 +230,7 @@ func summarize(t *testing.T, lines []string) []string {
 
 	var summary []string
 	for _, line := range lines {
-		if line == stateCall {
+		if line == stateCall || line == lsRemoteCall {
 			continue
 		}
 
@@ -271,6 +270,7 @@ func TestMachine_Update(t *testing.T) {
 		stamp         func(r Recipe) *Recipe
 		cut           bool
 		noBuildTime   bool
+		lsRemoteErr   error
 		responses     func(files []writeFile) []response
 		wantPass      bool
 		wantCalls     []string
@@ -622,15 +622,15 @@ func TestMachine_Update(t *testing.T) {
 			wantErrPrefix: "updating vm: checking claude code version: ",
 		},
 		{
-			name:      "error - invalid dotclaude ref",
-			state:     StateRunning,
-			configure: func(c *config.VM) { c.DotclaudeRef = "--orphan=x" },
+			name:  "error - dotclaude main unreadable",
+			state: StateRunning,
 			stamp: func(r Recipe) *Recipe {
 				r.Parts["dotclaude"] = "old"
 				return &r
 			},
-			wantErr:       ErrInvalidSeedData,
-			wantErrPrefix: "updating vm: checking dotclaude ref: ",
+			lsRemoteErr:   errLsRemote,
+			wantErr:       errLsRemote,
+			wantErrPrefix: "updating vm: resolving dotclaude main: ",
 		},
 		{
 			name:  "happy path - file and claude changed",
@@ -739,11 +739,15 @@ func TestMachine_Update(t *testing.T) {
 				t.Setenv("XENA_MAPLE_CONFIG", writeMapleConfig(t, tt.mapleConfig))
 			}
 
-			responses := []response{{Match: stateCall, Out: tt.state + "\n"}}
+			responses := []response{
+				{Match: stateCall, Out: tt.state + "\n"},
+				lsRemoteResponse(dotclaudeMain, tt.lsRemoteErr),
+			}
 			if tt.responses != nil {
 				responses = append(responses, tt.responses(files)...)
 			}
 			fake := newFakeExec(t, responses)
+			m.run = fake.run
 			m.virt = fakeHypervisor{exec: fake}
 
 			current, err := m.Recipe()

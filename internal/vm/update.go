@@ -78,6 +78,10 @@ func (m *Machine) Update(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("updating vm: %w", err)
 	}
 
+	if err = m.resolveDotclaude(ctx); err != nil {
+		return fmt.Errorf("updating vm: %w", err)
+	}
+
 	want, err := m.Recipe()
 	if err != nil {
 		return fmt.Errorf("updating vm: %w", err)

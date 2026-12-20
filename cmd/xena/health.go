@@ -45,14 +45,14 @@ func defaultChecks(logger *slog.Logger) []health.Check {
 }
 
 func vmRecipeCheck(cfg config.VM, logger *slog.Logger) health.Check {
-	return health.Check{Name: "vm-recipe", Run: func(context.Context) (string, error) {
+	return health.Check{Name: "vm-recipe", Run: func(ctx context.Context) (string, error) {
 		m, err := newMachine(cfg, logger)
 		if err != nil {
 			return "unknown", err
 		}
 		defer func() { _ = m.Close() }()
 
-		return m.CheckRecipe()
+		return m.CheckRecipe(ctx)
 	}}
 }
 
