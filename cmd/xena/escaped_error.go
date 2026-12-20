@@ -14,6 +14,10 @@ func (e escapedError) Error() string {
 	return escapeText(e.err.Error())
 }
 
+func (e escapedError) Unwrap() error {
+	return e.err
+}
+
 func escapeText(text string) string {
 	var b strings.Builder
 	for _, r := range text {
@@ -27,8 +31,4 @@ func escapeText(text string) string {
 	}
 
 	return b.String()
-}
-
-func (e escapedError) Unwrap() error {
-	return e.err
 }
