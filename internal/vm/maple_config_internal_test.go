@@ -89,6 +89,12 @@ func TestMapleVMConfig(t *testing.T) {
 			want:    `{"projects": []}`,
 		},
 		{
+			name:    "happy path - drops base from host",
+			host:    `{"projects": [], "base": "~/.config/maple/config.json"}`,
+			overlay: `{}`,
+			want:    `{"projects": []}`,
+		},
+		{
 			name:        "error - host missing",
 			overlay:     mapleOverlayConfig,
 			hostMissing: true,
@@ -112,6 +118,24 @@ func TestMapleVMConfig(t *testing.T) {
 			name:       "error - overlay not json",
 			host:       mapleHostConfig,
 			overlay:    "nope",
+			wantPrefix: "parsing maple vm config: ",
+		},
+		{
+			name:       "error - host not an object",
+			host:       "[]",
+			overlay:    mapleOverlayConfig,
+			wantPrefix: "parsing maple config: ",
+		},
+		{
+			name:       "error - host null",
+			host:       "null",
+			overlay:    mapleOverlayConfig,
+			wantPrefix: "parsing maple config: ",
+		},
+		{
+			name:       "error - overlay null",
+			host:       mapleHostConfig,
+			overlay:    "null",
 			wantPrefix: "parsing maple vm config: ",
 		},
 		{

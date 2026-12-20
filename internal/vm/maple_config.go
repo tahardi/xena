@@ -15,6 +15,8 @@ import (
 	"github.com/tahardi/xena/internal/vmexec"
 )
 
+var errNotJSONObject = errors.New("not a JSON object")
+
 func PushMapleConfig(
 	ctx context.Context,
 	agent vmexec.Runner,
@@ -34,7 +36,12 @@ func PushMapleConfig(
 			name = "Maple config"
 		}
 
-		_, _ = fmt.Fprintf(out, "no %s at %s, so the VM keeps its own; create it and run xena vm up\n", name, pathErr.Path)
+		_, _ = fmt.Fprintf(
+			out,
+			"no %s at %s, so the VM keeps its own; create it and run xena vm up\n",
+			name,
+			pathErr.Path,
+		)
 
 		return nil
 	}
@@ -79,9 +86,13 @@ func readConfigFields(path, name string) (map[string]json.RawMessage, error) {
 		return nil, fmt.Errorf("reading %s: %w", name, err)
 	}
 
-	fields := map[string]json.RawMessage{}
+	var fields map[string]json.RawMessage
 	if err = json.Unmarshal(raw, &fields); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", name, err)
+	}
+
+	if fields == nil {
+		return nil, fmt.Errorf("parsing %s: %w", name, errNotJSONObject)
 	}
 
 	return fields, nil
