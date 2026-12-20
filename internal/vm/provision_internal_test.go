@@ -537,7 +537,8 @@ func TestProvisioner_Provision(t *testing.T) {
 			// given
 			stateDir := t.TempDir()
 			t.Setenv("XENA_STATE_DIR", stateDir)
-			t.Setenv("XENA_MAPLE_VM_CONFIG", writeMapleConfig(t, mapleConfigWithRemote))
+			t.Setenv("XENA_MAPLE_CONFIG", writeMapleConfig(t, mapleHostConfig))
+			t.Setenv("XENA_MAPLE_VM_CONFIG", writeMapleConfig(t, mapleOverlayConfig))
 
 			fresh := filepath.Join(stateDir, "vm-fresh")
 			switch {

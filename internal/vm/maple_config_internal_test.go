@@ -15,10 +15,11 @@ import (
 )
 
 const (
-	mapleConfigWithRemote = `{"worktreesDir": "/home/dev/wts", "projects": [{"name": "xena"}], ` +
+	mapleHostConfig = `{"vaultDir": "/home/bear/vault", "projects": [{"name": "xena"}], ` +
 		`"remote": {"host": "xena-dev"}}`
-	mapleConfigNoRemote = `{"worktreesDir": "/home/dev/wts", "projects": [{"name": "xena"}]}`
-	mapleConfigCall     = "agent maple-config-put"
+	mapleOverlayConfig = `{"vaultDir": "/home/dev/vault", "remote": {"host": "xena-dev"}}`
+	mapleMergedConfig  = `{"vaultDir": "/home/dev/vault", "projects": [{"name": "xena"}]}`
+	mapleConfigCall    = "agent maple-config-put"
 )
 
 func writeMapleConfig(t *testing.T, content string) string {
@@ -30,37 +31,130 @@ func writeMapleConfig(t *testing.T, content string) string {
 	return path
 }
 
+func mapleConfigPaths(t *testing.T, host, overlay string, hostMissing, overlayMissing bool) (string, string) {
+	t.Helper()
+
+	hostPath := filepath.Join(t.TempDir(), "config.json")
+	if !hostMissing {
+		hostPath = writeMapleConfig(t, host)
+	}
+
+	overlayPath := filepath.Join(t.TempDir(), "config.json")
+	if !overlayMissing {
+		overlayPath = writeMapleConfig(t, overlay)
+	}
+
+	return hostPath, overlayPath
+}
+
 func TestMapleVMConfig(t *testing.T) {
 	tests := []struct {
-		name       string
-		content    string
-		missing    bool
-		want       string
-		wantErr    error
-		wantPrefix string
+		name           string
+		host           string
+		overlay        string
+		hostMissing    bool
+		overlayMissing bool
+		want           string
+		wantErr        error
+		wantPrefix     string
 	}{
-		{name: "happy path - drops remote", content: mapleConfigWithRemote, want: mapleConfigNoRemote},
-		{name: "happy path - no remote", content: mapleConfigNoRemote, want: mapleConfigNoRemote},
 		{
-			name:       "error - missing file",
-			missing:    true,
-			wantErr:    fs.ErrNotExist,
-			wantPrefix: "reading maple vm config: ",
+			name:    "happy path - overlay key replaces host key",
+			host:    mapleHostConfig,
+			overlay: mapleOverlayConfig,
+			want:    mapleMergedConfig,
 		},
-		{name: "error - not json", content: "nope", wantPrefix: "parsing maple vm config: "},
-		{name: "error - not an object", content: "[]", wantPrefix: "parsing maple vm config: "},
+		{
+			name:    "happy path - nested object replaced whole",
+			host:    `{"jira": {"a": 1, "b": 2}}`,
+			overlay: `{"jira": {"a": 3}}`,
+			want:    `{"jira": {"a": 3}}`,
+		},
+		{
+			name:    "happy path - drops remote from overlay",
+			host:    `{"projects": []}`,
+			overlay: `{"remote": {"host": "xena-dev"}}`,
+			want:    `{"projects": []}`,
+		},
+		{
+			name:    "happy path - drops remote from host",
+			host:    `{"projects": [], "remote": {"host": "xena-dev"}}`,
+			overlay: `{}`,
+			want:    `{"projects": []}`,
+		},
+		{
+			name:    "happy path - drops base from overlay",
+			host:    `{"projects": []}`,
+			overlay: `{"base": "~/.config/maple/config.json"}`,
+			want:    `{"projects": []}`,
+		},
+		{
+			name:    "happy path - drops base from host",
+			host:    `{"projects": [], "base": "~/.config/maple/config.json"}`,
+			overlay: `{}`,
+			want:    `{"projects": []}`,
+		},
+		{
+			name:        "error - host missing",
+			overlay:     mapleOverlayConfig,
+			hostMissing: true,
+			wantErr:     fs.ErrNotExist,
+			wantPrefix:  "reading maple config: ",
+		},
+		{
+			name:           "error - overlay missing",
+			host:           mapleHostConfig,
+			overlayMissing: true,
+			wantErr:        fs.ErrNotExist,
+			wantPrefix:     "reading maple vm config: ",
+		},
+		{
+			name:       "error - host not json",
+			host:       "nope",
+			overlay:    mapleOverlayConfig,
+			wantPrefix: "parsing maple config: ",
+		},
+		{
+			name:       "error - overlay not json",
+			host:       mapleHostConfig,
+			overlay:    "nope",
+			wantPrefix: "parsing maple vm config: ",
+		},
+		{
+			name:       "error - host not an object",
+			host:       "[]",
+			overlay:    mapleOverlayConfig,
+			wantPrefix: "parsing maple config: ",
+		},
+		{
+			name:       "error - host null",
+			host:       "null",
+			overlay:    mapleOverlayConfig,
+			wantErr:    errNotJSONObject,
+			wantPrefix: "parsing maple config: ",
+		},
+		{
+			name:       "error - overlay null",
+			host:       mapleHostConfig,
+			overlay:    "null",
+			wantErr:    errNotJSONObject,
+			wantPrefix: "parsing maple vm config: ",
+		},
+		{
+			name:       "error - overlay not an object",
+			host:       mapleHostConfig,
+			overlay:    "[]",
+			wantPrefix: "parsing maple vm config: ",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
-			path := filepath.Join(t.TempDir(), "config.json")
-			if !tt.missing {
-				path = writeMapleConfig(t, tt.content)
-			}
+			hostPath, overlayPath := mapleConfigPaths(t, tt.host, tt.overlay, tt.hostMissing, tt.overlayMissing)
 
 			// when
-			got, err := mapleVMConfig(path)
+			got, err := mapleVMConfig(hostPath, overlayPath)
 
 			// then
 			requireErr(t, err, tt.wantErr, tt.wantPrefix)
@@ -78,34 +172,46 @@ func TestMapleVMConfig(t *testing.T) {
 
 func TestPushMapleConfig(t *testing.T) {
 	tests := []struct {
-		name       string
-		content    string
-		missing    bool
-		responses  []response
-		wantStdin  string
-		wantOut    string
-		wantPrefix string
+		name           string
+		host           string
+		overlay        string
+		hostMissing    bool
+		overlayMissing bool
+		responses      []response
+		wantStdin      string
+		wantOut        string
+		wantPrefix     string
 	}{
 		{
-			name:      "happy path - sends the config without remote",
-			content:   mapleConfigWithRemote,
+			name:      "happy path - sends the merged config without remote",
+			host:      mapleHostConfig,
+			overlay:   mapleOverlayConfig,
 			responses: []response{{Match: mapleConfigCall}},
-			wantStdin: mapleConfigNoRemote,
+			wantStdin: mapleMergedConfig,
 		},
 		{
-			name:    "happy path - missing desktop file skips",
-			missing: true,
-			wantOut: "no Maple VM config at ",
+			name:        "happy path - host missing skips",
+			overlay:     mapleOverlayConfig,
+			hostMissing: true,
+			wantOut:     "no Maple config at ",
+		},
+		{
+			name:           "happy path - overlay missing skips",
+			host:           mapleHostConfig,
+			overlayMissing: true,
+			wantOut:        "no Maple VM config at ",
 		},
 		{
 			name:       "error - agent fails",
-			content:    mapleConfigWithRemote,
+			host:       mapleHostConfig,
+			overlay:    mapleOverlayConfig,
 			responses:  []response{{Match: mapleConfigCall, Err: errFake}},
 			wantPrefix: "pushing maple config: ",
 		},
 		{
 			name:       "error - not json",
-			content:    "nope",
+			host:       mapleHostConfig,
+			overlay:    "nope",
 			wantPrefix: "parsing maple vm config: ",
 		},
 	}
@@ -113,16 +219,20 @@ func TestPushMapleConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
-			path := filepath.Join(t.TempDir(), "config.json")
-			if !tt.missing {
-				path = writeMapleConfig(t, tt.content)
-			}
+			hostPath, overlayPath := mapleConfigPaths(t, tt.host, tt.overlay, tt.hostMissing, tt.overlayMissing)
 
 			fake := newFakeExec(t, tt.responses)
 			out := &bytes.Buffer{}
 
 			// when
-			err := PushMapleConfig(context.Background(), fakeAgent{exec: fake}, path, out, slog.New(slog.DiscardHandler))
+			err := PushMapleConfig(
+				context.Background(),
+				fakeAgent{exec: fake},
+				hostPath,
+				overlayPath,
+				out,
+				slog.New(slog.DiscardHandler),
+			)
 
 			// then
 			requireErr(t, err, nil, tt.wantPrefix)
@@ -139,8 +249,13 @@ func TestPushMapleConfig(t *testing.T) {
 				require.JSONEq(t, tt.wantStdin, stdins[0])
 			}
 
+			missing := overlayPath
+			if tt.hostMissing {
+				missing = hostPath
+			}
+
 			if tt.wantOut != "" {
-				require.Contains(t, out.String(), tt.wantOut+path)
+				require.Contains(t, out.String(), tt.wantOut+missing)
 			}
 		})
 	}

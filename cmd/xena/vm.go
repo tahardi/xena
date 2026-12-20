@@ -112,7 +112,7 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 		}
 
 		if err == nil {
-			refreshMapleConfig(ctx, logger)
+			refreshMaple(ctx, cfg.Repos, logger)
 		}
 	case "stop":
 		syncBeforeStop(ctx, m, newStopPuller(logger), os.Stderr, stopSyncTimeout)
@@ -354,16 +354,19 @@ func newSecretTouchStore(reason string, logger *slog.Logger) (*secrets.Agent, er
 	return secrets.NewAgent(config.SecretsSocket(), fallback, os.Stderr), nil
 }
 
-func refreshMapleConfig(ctx context.Context, logger *slog.Logger) {
+func refreshMaple(ctx context.Context, repos []string, logger *slog.Logger) {
 	err := func() error {
 		runner, err := vmexec.Default()
 		if err != nil {
 			return err
 		}
 
-		return vm.PushMapleConfig(ctx, runner, config.MapleVMConfig(), os.Stderr, logger)
+		pushErr := vm.PushMapleConfig(ctx, runner, config.MapleConfig(), config.MapleVMConfig(), os.Stderr, logger)
+		cloneErr := vm.CloneRepos(ctx, runner, repos, config.MapleConfig(), os.Stderr, logger)
+
+		return errors.Join(pushErr, cloneErr)
 	}()
 	if err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "refreshing the VM's Maple config: %v\n", err)
+		_, _ = fmt.Fprintf(os.Stderr, "refreshing the VM's Maple config and repos: %v\n", err)
 	}
 }

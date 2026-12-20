@@ -252,45 +252,72 @@ func (m *Machine) applyDotclaude(ctx context.Context, env []string) (string, err
 }
 
 func (m *Machine) applyRepos(ctx context.Context, env []string) (string, error) {
+	extras, warnings := vmRepos(m.config.Repos, config.MapleConfig())
+
+	var note strings.Builder
+	for _, warning := range warnings {
+		note.WriteString("\n" + warning)
+	}
+
+	for _, repo := range m.config.Repos {
+		cloned, err := m.cloneMissingRepo(ctx, env, repo)
+		if err != nil {
+			return "", err
+		}
+
+		if cloned {
+			note.WriteString("\ncloned " + repo)
+		}
+	}
+
+	for _, repo := range extras {
+		cloned, err := m.cloneMissingRepo(ctx, env, repo)
+		switch {
+		case err != nil:
+			note.WriteString("\n" + skippedCloneWarning(err))
+		case cloned:
+			note.WriteString("\ncloned " + repo)
+		}
+	}
+
+	return note.String(), nil
+}
+
+func (m *Machine) cloneMissingRepo(ctx context.Context, env []string, repo string) (bool, error) {
+	dest := repoDest(repo)
+
+	err := m.guestExec(ctx, env, "/usr/bin/test", "-d", dest)
+	if err == nil {
+		return false, nil
+	}
+
+	if !errors.Is(err, errGuestExecFailed) {
+		return false, fmt.Errorf("cloning %s: %w", repo, err)
+	}
+
+	m.logger.Info("cloning repo", "repo", repo)
+
 	devEnv := append(slices.DeleteFunc(slices.Clone(env), func(v string) bool {
 		return strings.HasPrefix(v, "HOME=")
 	}), "HOME="+vmHome)
 
-	var note strings.Builder
-	for _, repo := range m.config.Repos {
-		dest := repoDest(repo)
-
-		err := m.guestExec(ctx, env, "/usr/bin/test", "-d", dest)
-		if err == nil {
-			continue
-		}
-
-		if !errors.Is(err, errGuestExecFailed) {
-			return "", fmt.Errorf("cloning %s: %w", repo, err)
-		}
-
-		m.logger.Info("cloning repo", "repo", repo)
-
-		err = m.guestExec(
-			ctx,
-			devEnv,
-			runuserPath,
-			"-u",
-			"dev",
-			"--",
-			gitPath,
-			"clone",
-			"https://github.com/"+repo,
-			dest,
-		)
-		if err != nil {
-			return "", fmt.Errorf("cloning %s: %w", repo, err)
-		}
-
-		note.WriteString("\ncloned " + repo)
+	err = m.guestExec(
+		ctx,
+		devEnv,
+		runuserPath,
+		"-u",
+		"dev",
+		"--",
+		gitPath,
+		"clone",
+		"https://github.com/"+repo,
+		dest,
+	)
+	if err != nil {
+		return false, fmt.Errorf("cloning %s: %w", repo, err)
 	}
 
-	return note.String(), nil
+	return true, nil
 }
 
 func (m *Machine) updateSeedData() (SeedData, error) {

@@ -9,17 +9,39 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 
 	"github.com/tahardi/xena/internal/vmexec"
 )
 
-func PushMapleConfig(ctx context.Context, agent vmexec.Runner, path string, out io.Writer, logger *slog.Logger) error {
-	content, err := mapleVMConfig(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		logger.Info("no maple vm config on this desktop, skipping push", "path", path)
+var errNotJSONObject = errors.New("not a JSON object")
 
-		_, _ = fmt.Fprintf(out, "no Maple VM config at %s, so the VM gets none; create it and run xena vm up\n", path)
+func PushMapleConfig(
+	ctx context.Context,
+	agent vmexec.Runner,
+	hostPath string,
+	overlayPath string,
+	out io.Writer,
+	logger *slog.Logger,
+) error {
+	content, err := mapleVMConfig(hostPath, overlayPath)
+
+	var pathErr *fs.PathError
+	if errors.Is(err, fs.ErrNotExist) && errors.As(err, &pathErr) {
+		logger.Info("maple config missing on this desktop, skipping push", "path", pathErr.Path)
+
+		name := "Maple VM config"
+		if pathErr.Path == hostPath {
+			name = "Maple config"
+		}
+
+		_, _ = fmt.Fprintf(
+			out,
+			"no %s at %s, so the VM keeps its own; create it and run xena vm up\n",
+			name,
+			pathErr.Path,
+		)
 
 		return nil
 	}
@@ -35,18 +57,20 @@ func PushMapleConfig(ctx context.Context, agent vmexec.Runner, path string, out 
 	return nil
 }
 
-func mapleVMConfig(path string) ([]byte, error) {
-	raw, err := os.ReadFile(path)
+func mapleVMConfig(hostPath, overlayPath string) ([]byte, error) {
+	fields, err := readConfigFields(hostPath, "maple config")
 	if err != nil {
-		return nil, fmt.Errorf("reading maple vm config: %w", err)
+		return nil, err
 	}
 
-	var fields map[string]json.RawMessage
-	if err = json.Unmarshal(raw, &fields); err != nil {
-		return nil, fmt.Errorf("parsing maple vm config: %w", err)
+	overlay, err := readConfigFields(overlayPath, "maple vm config")
+	if err != nil {
+		return nil, err
 	}
 
+	maps.Copy(fields, overlay)
 	delete(fields, "remote")
+	delete(fields, "base")
 
 	content, err := json.MarshalIndent(fields, "", "  ")
 	if err != nil {
@@ -54,4 +78,22 @@ func mapleVMConfig(path string) ([]byte, error) {
 	}
 
 	return append(content, '\n'), nil
+}
+
+func readConfigFields(path, name string) (map[string]json.RawMessage, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", name, err)
+	}
+
+	var fields map[string]json.RawMessage
+	if err = json.Unmarshal(raw, &fields); err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", name, err)
+	}
+
+	if fields == nil {
+		return nil, fmt.Errorf("parsing %s: %w", name, errNotJSONObject)
+	}
+
+	return fields, nil
 }
