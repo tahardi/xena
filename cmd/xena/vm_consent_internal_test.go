@@ -38,6 +38,13 @@ func TestConsent(t *testing.T) {
 			wantContains:  []string{"stop and destroy the vm, its disk, and all its snapshots", "touch your YubiKey"},
 		},
 		{
+			name:          "happy path - update names the Maple config",
+			sub:           "update",
+			in:            strings.NewReader("y\n"),
+			wantFirstLine: "xena vm update will:",
+			wantContains:  []string{"copy the desktop's Maple config into the vm"},
+		},
+		{
 			name:          "happy path - yes without a newline",
 			sub:           "rebuild",
 			in:            strings.NewReader("y"),

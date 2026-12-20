@@ -129,6 +129,17 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 	case "update":
 		if updateErr := m.Update(ctx, os.Stdout); updateErr != nil {
 			err = escapedError{err: updateErr}
+			break
+		}
+
+		runner, runnerErr := vmexec.Default()
+		if runnerErr != nil {
+			err = fmt.Errorf("building vm runner: %w", runnerErr)
+			break
+		}
+
+		if refreshErr := m.RefreshMaple(ctx, runner, cfg.Repos, os.Stderr); refreshErr != nil {
+			err = escapedError{err: fmt.Errorf("updating vm: %w", refreshErr)}
 		}
 	case "instructions":
 		if installErr := m.InstallInstructions(ctx, args[1], os.Stdout); installErr != nil {

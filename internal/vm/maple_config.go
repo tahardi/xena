@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 
+	"github.com/tahardi/xena/internal/config"
 	"github.com/tahardi/xena/internal/vmexec"
 )
 
@@ -55,6 +56,23 @@ func PushMapleConfig(
 	}
 
 	return nil
+}
+
+func (m *Machine) RefreshMaple(ctx context.Context, agent vmexec.Runner, repos []string, out io.Writer) error {
+	state, err := m.State(ctx)
+	if err != nil {
+		return err
+	}
+
+	if state != StateRunning {
+		_, _ = fmt.Fprintln(out, "the vm is not running, so its Maple config and repos were not refreshed")
+		return nil
+	}
+
+	return errors.Join(
+		PushMapleConfig(ctx, agent, config.MapleConfig(), config.MapleVMConfig(), out, m.logger),
+		CloneRepos(ctx, agent, repos, config.MapleConfig(), out, m.logger),
+	)
 }
 
 func mapleVMConfig(hostPath, overlayPath string) ([]byte, error) {
