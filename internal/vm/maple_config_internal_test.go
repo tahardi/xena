@@ -260,3 +260,149 @@ func TestPushMapleConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestMachine_RefreshMaple(t *testing.T) {
+	const (
+		hostWithRepo   = `{"projects": [{"name": "maple", "repo": "tahardi/maple"}], "remote": {"host": "xena-dev"}}`
+		mergedWithRepo = `{"vaultDir": "/home/dev/vault", "projects": [{"name": "maple", "repo": "tahardi/maple"}]}`
+		wantSkip       = "the vm is not running, so its Maple config and repos were not refreshed"
+	)
+
+	tests := []struct {
+		name        string
+		state       string
+		stateErr    bool
+		host        string
+		hostMissing bool
+		repos       []string
+		responses   []response
+		wantCalls   []string
+		wantStdin   string
+		wantOut     string
+		wantErr     error
+		wantPrefix  string
+		wantText    []string
+	}{
+		{
+			name:      "happy path - running vm gets the merged config and missing repos",
+			state:     StateRunning,
+			host:      hostWithRepo,
+			responses: []response{{Match: mapleConfigCall}, {Match: cloneMaple}},
+			wantCalls: []string{stateCall, mapleConfigCall, cloneMaple},
+			wantStdin: mergedWithRepo,
+		},
+		{
+			name:      "happy path - idle vm counts as running",
+			state:     stateIdle,
+			host:      hostWithRepo,
+			responses: []response{{Match: mapleConfigCall}, {Match: cloneMaple}},
+			wantCalls: []string{stateCall, mapleConfigCall, cloneMaple},
+			wantStdin: mergedWithRepo,
+		},
+		{
+			name:      "happy path - vm off skips",
+			state:     "shut off",
+			host:      hostWithRepo,
+			wantCalls: []string{stateCall},
+			wantOut:   wantSkip,
+		},
+		{
+			name:      "happy path - no vm skips",
+			state:     "undefined",
+			host:      hostWithRepo,
+			wantCalls: []string{stateCall},
+			wantOut:   wantSkip,
+		},
+		{
+			name:        "happy path - missing desktop config skips the push",
+			state:       StateRunning,
+			hostMissing: true,
+			wantCalls:   []string{stateCall},
+			wantOut:     "so the VM keeps its own",
+		},
+		{
+			name:      "happy path - maple project clone fails only warns",
+			state:     StateRunning,
+			host:      hostWithRepo,
+			responses: []response{{Match: mapleConfigCall}, {Match: cloneMaple, Err: errFake}},
+			wantCalls: []string{stateCall, mapleConfigCall, cloneMaple},
+			wantOut:   "skipping a repo from the Maple config",
+		},
+		{
+			name:       "error - push fails",
+			state:      StateRunning,
+			host:       hostWithRepo,
+			responses:  []response{{Match: mapleConfigCall, Err: errFake}, {Match: cloneMaple}},
+			wantCalls:  []string{stateCall, mapleConfigCall, cloneMaple},
+			wantErr:    errFake,
+			wantPrefix: "pushing maple config: ",
+		},
+		{
+			name:       "error - clone fails",
+			state:      StateRunning,
+			host:       hostWithRepo,
+			repos:      []string{"tahardi/xena"},
+			responses:  []response{{Match: mapleConfigCall}, {Match: cloneXena, Err: errFake}},
+			wantCalls:  []string{stateCall, mapleConfigCall, cloneXena},
+			wantErr:    errFake,
+			wantPrefix: "cloning tahardi/xena: ",
+		},
+		{
+			name:      "error - push and clone both fail",
+			state:     StateRunning,
+			host:      hostWithRepo,
+			repos:     []string{"tahardi/xena"},
+			responses: []response{{Match: mapleConfigCall, Err: errFake}, {Match: cloneXena, Err: errFake}},
+			wantCalls: []string{stateCall, mapleConfigCall, cloneXena},
+			wantErr:   errFake,
+			wantText:  []string{"pushing maple config: ", "cloning tahardi/xena: "},
+		},
+		{
+			name:       "error - state fails",
+			stateErr:   true,
+			host:       hostWithRepo,
+			wantCalls:  []string{stateCall},
+			wantErr:    errFake,
+			wantPrefix: "reading vm state: ",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			hostPath, overlayPath := mapleConfigPaths(t, tt.host, mapleOverlayConfig, tt.hostMissing, false)
+			t.Setenv("XENA_MAPLE_CONFIG", hostPath)
+			t.Setenv("XENA_MAPLE_VM_CONFIG", overlayPath)
+
+			stateResp := response{Match: stateCall, Out: tt.state + "\n"}
+			if tt.stateErr {
+				stateResp = response{Match: stateCall, Err: errFake}
+			}
+
+			fake := newFakeExec(t, append([]response{stateResp}, tt.responses...))
+			m := newTestMachine(t, fake, &fakeSecrets{}, &fakeRotator{})
+			out := &bytes.Buffer{}
+
+			// when
+			err := m.RefreshMaple(context.Background(), fakeAgent{exec: fake}, tt.repos, out)
+
+			// then
+			requireErr(t, err, tt.wantErr, tt.wantPrefix)
+			require.Equal(t, tt.wantCalls, fake.lines())
+
+			for _, text := range tt.wantText {
+				require.Contains(t, err.Error(), text)
+			}
+
+			if tt.wantStdin != "" {
+				stdins := fake.stdinOf(mapleConfigCall)
+				require.Len(t, stdins, 1)
+				require.JSONEq(t, tt.wantStdin, stdins[0])
+			}
+
+			if tt.wantOut != "" {
+				require.Contains(t, out.String(), tt.wantOut)
+			}
+		})
+	}
+}

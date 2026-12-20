@@ -73,6 +73,8 @@ var consentLines = map[string][]string{
 	"update": {
 		"use admin access to write this checkout's vm setup files through the guest agent",
 		"reload the vm services that read those files",
+		"copy the desktop's Maple config into the vm over the automation key and clone missing project repos, " +
+			"when the vm is running",
 	},
 	"instructions": {
 		"use admin access to swap the vm's Claude instructions and skills through the guest agent",
