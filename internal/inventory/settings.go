@@ -18,11 +18,11 @@ const (
 )
 
 type Settings struct {
-	WarnDays         int    `yaml:"warn_days"`
-	JiraScript       string `yaml:"jira_script"`
-	JiraProject      string `yaml:"jira_project"`
-	RetryAttempts    int    `yaml:"retry_attempts"`
-	RetryWaitSeconds int    `yaml:"retry_wait_seconds"`
+	WarnDays         int    `json:"warn_days"          yaml:"warn_days"`
+	JiraScript       string `json:"jira_script"        yaml:"jira_script"`
+	JiraProject      string `json:"jira_project"       yaml:"jira_project"`
+	RetryAttempts    int    `json:"retry_attempts"     yaml:"retry_attempts"`
+	RetryWaitSeconds int    `json:"retry_wait_seconds" yaml:"retry_wait_seconds"`
 }
 
 func (s Settings) RetryWait() time.Duration {

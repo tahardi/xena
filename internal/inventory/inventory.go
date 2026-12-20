@@ -31,23 +31,23 @@ const (
 )
 
 type Inventory struct {
-	Version  int      `yaml:"version"`
-	Settings Settings `yaml:"settings"`
-	Entries  []Token  `yaml:"entries"`
+	Version  int      `json:"version"  yaml:"version"`
+	Settings Settings `json:"settings" yaml:"settings"`
+	Entries  []Token  `json:"entries"  yaml:"entries"`
 }
 
 type Token struct {
-	Name         string    `yaml:"name"`
-	Service      string    `yaml:"service"`
-	Owner        string    `yaml:"owner"`
-	Scope        string    `yaml:"scope"`
-	Stored       string    `yaml:"stored"`
-	Rotated      time.Time `yaml:"rotated"`
-	Expires      time.Time `yaml:"expires,omitempty"`
-	RotationDays *int      `yaml:"rotation_days,omitempty"`
-	CanSpend     bool      `yaml:"can_spend"`
-	SpendCap     string    `yaml:"spend_cap,omitempty"`
-	Rotate       string    `yaml:"rotate"`
+	Name         string    `json:"name"                    yaml:"name"`
+	Service      string    `json:"service"                 yaml:"service"`
+	Owner        string    `json:"owner"                   yaml:"owner"`
+	Scope        string    `json:"scope"                   yaml:"scope"`
+	Stored       string    `json:"stored"                  yaml:"stored"`
+	Rotated      time.Time `json:"rotated"                 yaml:"rotated"`
+	Expires      time.Time `json:"expires,omitzero"        yaml:"expires,omitempty"`
+	RotationDays *int      `json:"rotation_days,omitempty" yaml:"rotation_days,omitempty"`
+	CanSpend     bool      `json:"can_spend"               yaml:"can_spend"`
+	SpendCap     string    `json:"spend_cap,omitempty"     yaml:"spend_cap,omitempty"`
+	Rotate       string    `json:"rotate"                  yaml:"rotate"`
 }
 
 func Load(path string) (Inventory, error) {

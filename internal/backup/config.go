@@ -13,8 +13,8 @@ const CurrentVersion = 1
 var ErrInvalidMount = errors.New("mount is not set to an absolute path")
 
 type Config struct {
-	Version int    `yaml:"version"`
-	Mount   string `yaml:"mount"`
+	Version int    `json:"version" yaml:"version"`
+	Mount   string `json:"mount"   yaml:"mount"`
 }
 
 func LoadConfig(path string) (Config, error) {
