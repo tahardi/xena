@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
@@ -66,6 +67,12 @@ func latestRelease(ctx context.Context, run health.Command) (string, error) {
 	defer cancel()
 
 	out, err := run(ctx, "git", "ls-remote", "--tags", "--refs", xenaURL)
+
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		reason, _, _ := strings.Cut(strings.TrimSpace(string(exitErr.Stderr)), "\n")
+		return "", fmt.Errorf("finding latest xena release: %w: %s", err, reason)
+	}
+
 	if err != nil {
 		return "", fmt.Errorf("finding latest xena release: %w", err)
 	}

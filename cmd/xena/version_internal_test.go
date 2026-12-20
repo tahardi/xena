@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -56,6 +58,11 @@ func TestLatestRelease(t *testing.T) {
 			wantErrPrefix: "finding latest xena release: ",
 		},
 		{
+			name:          "error - ls-remote exits with git's message",
+			runErr:        &exec.ExitError{Stderr: []byte("fatal: unable to access github\nmore\n")},
+			wantErrPrefix: "finding latest xena release: <nil>: fatal: unable to access github",
+		},
+		{
 			name:          "error - no release tags",
 			tags:          []string{"trace-abc"},
 			wantErr:       errNoRelease,
@@ -72,8 +79,12 @@ func TestLatestRelease(t *testing.T) {
 			got, err := latestRelease(context.Background(), run)
 
 			// then
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
+			if tt.wantErrPrefix != "" {
+				require.Error(t, err)
+				if tt.wantErr != nil {
+					require.ErrorIs(t, err, tt.wantErr)
+				}
+
 				require.True(t, strings.HasPrefix(err.Error(), tt.wantErrPrefix), err.Error())
 				return
 			}
@@ -97,6 +108,8 @@ func TestUpdateAvailable(t *testing.T) {
 		{installed: "dev", latest: "v0.5.62", want: false},
 		{installed: "try", latest: "v0.5.62", want: false},
 		{installed: "trace-abc1234", latest: "v0.5.62", want: false},
+		{installed: "v0.5.61", latest: "", want: false},
+		{installed: "v0.5.61", latest: "v1.0.0-rc1", want: false},
 	}
 
 	for _, tt := range tests {
@@ -117,6 +130,7 @@ func TestRunVersion(t *testing.T) {
 	tests := []struct {
 		name          string
 		args          []string
+		installed     string
 		tags          []string
 		runErr        error
 		want          string
@@ -131,6 +145,13 @@ func TestRunVersion(t *testing.T) {
 			args: []string{"--json"},
 			tags: []string{"v0.5.61", "v0.5.62"},
 			want: `{"version":1,"installed":"v0.5.61","latest":"v0.5.62","update_available":true}` + "\n",
+		},
+		{
+			name:      "happy path - json dev build",
+			args:      []string{"--json"},
+			installed: "dev",
+			tags:      []string{"v0.5.62"},
+			want:      `{"version":1,"installed":"dev","latest":"v0.5.62","update_available":false}` + "\n",
 		},
 		{
 			name:   "happy path - json offline",
@@ -156,10 +177,12 @@ func TestRunVersion(t *testing.T) {
 				return lsRemote(ctx, name, args...)
 			}
 
+			installed := cmp.Or(tt.installed, "v0.5.61")
+
 			var out bytes.Buffer
 
 			// when
-			err := runVersion(context.Background(), tt.args, &out, "v0.5.61", run)
+			err := runVersion(context.Background(), tt.args, &out, installed, run)
 
 			// then
 			if tt.wantErrPrefix != "" {

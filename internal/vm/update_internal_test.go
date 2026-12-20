@@ -358,10 +358,11 @@ func TestMachine_Update(t *testing.T) {
 				r.Parts["vm/guard/net-lan.sh"] = "old"
 				return &r
 			},
-			responses: func(files []writeFile) []response { return filePassResponses(files, "") },
-			wantPass:  true,
-			wantOut:   []string{"updated files\n"},
-			wantStamp: true,
+			responses:     func(files []writeFile) []response { return filePassResponses(files, "") },
+			wantPass:      true,
+			wantOut:       []string{"updated files\n"},
+			wantStamp:     true,
+			wantInstalled: true,
 		},
 		{
 			name:  "happy path - git changed",
