@@ -292,6 +292,14 @@ func TestMachine_RefreshMaple(t *testing.T) {
 			wantStdin: mergedWithRepo,
 		},
 		{
+			name:      "happy path - idle vm counts as running",
+			state:     stateIdle,
+			host:      hostWithRepo,
+			responses: []response{{Match: mapleConfigCall}, {Match: cloneMaple}},
+			wantCalls: []string{stateCall, mapleConfigCall, cloneMaple},
+			wantStdin: mergedWithRepo,
+		},
+		{
 			name:      "happy path - vm off skips",
 			state:     "shut off",
 			host:      hostWithRepo,

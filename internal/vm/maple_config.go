@@ -64,7 +64,7 @@ func (m *Machine) RefreshMaple(ctx context.Context, agent vmexec.Runner, repos [
 		return err
 	}
 
-	if state != StateRunning {
+	if state != StateRunning && state != stateIdle {
 		m.logger.Info("vm not running, skipping maple refresh", "state", state)
 		_, _ = fmt.Fprintln(out, "the vm is not running, so its Maple config and repos were not refreshed")
 		return nil
