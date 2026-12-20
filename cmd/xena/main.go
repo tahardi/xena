@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/tahardi/xena/internal/health"
 	"github.com/tahardi/xena/internal/secrets"
 )
 
@@ -35,8 +36,7 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 	}
 	switch args[0] {
 	case "version":
-		_, err := fmt.Fprintln(os.Stdout, version)
-		return err
+		return runVersion(ctx, args[1:], os.Stdout, version, health.ExecCommand)
 	case "secrets":
 		store, err := secrets.NewDefaultStore()
 		if err != nil {

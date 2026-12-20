@@ -6,7 +6,7 @@ Xena moves agentic coding into a disposable, encrypted VM behind a network wall 
 
 | Command | What it does |
 |---|---|
-| `xena version` | Prints the installed version. |
+| `xena version [--json]` | Prints the installed version; `--json` also shows the newest release and whether an update is available. |
 | `xena secrets put\|list\|verify\|delete\|migrate` | Store and check secrets in the YubiKey-encrypted secrets store. Every secret lives in one encrypted file, `secrets.age`, so one touch opens them all; `put`, `list`, and `delete` also cost a touch, and a damaged file loses every secret together. `verify` with no name checks the file decrypts and says how many secrets it holds. `migrate` moves secrets from the older one-file-per-secret layout into it, one touch per old file, and leaves the old files for you to delete. The touch-check secret keeps its own file. |
 | `xena audit [--json]` | Checks the desktop against the spec and lists every drift with its fix. Exits non-zero on drift. Runs daily at 04:00. Settings live in `~/.config/xena/audit.yaml`; copy `config/audit.example.yaml` to start. |
 | `xena firewall cut\|resume\|reapply` | Cut or restore the VM's network at the desktop firewall, or re-apply a recorded cut after the table reloads. Root only, normally run by `xena-cut.service`, `xena-resume.service`, and `xena-nftables.service`. |

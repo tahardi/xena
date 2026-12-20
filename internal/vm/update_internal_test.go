@@ -282,15 +282,17 @@ func TestMachine_Update(t *testing.T) {
 		wantOut       []string
 		wantNotOut    string
 		wantStamp     bool
+		wantInstalled bool
 		wantErr       error
 		wantErrPrefix string
 	}{
 		{
-			name:      "happy path - up to date",
-			state:     StateRunning,
-			stamp:     func(r Recipe) *Recipe { return &r },
-			wantOut:   []string{"the vm is up to date\n"},
-			wantStamp: true,
+			name:          "happy path - up to date",
+			state:         StateRunning,
+			stamp:         func(r Recipe) *Recipe { return &r },
+			wantOut:       []string{"the vm is up to date\n"},
+			wantStamp:     true,
+			wantInstalled: true,
 		},
 		{
 			name:      "happy path - no vm",
@@ -342,11 +344,12 @@ func TestMachine_Update(t *testing.T) {
 			wantOut: []string{"no vm to update\n"},
 		},
 		{
-			name:      "happy path - vm off and up to date",
-			state:     stateShutOff,
-			stamp:     func(r Recipe) *Recipe { return &r },
-			wantOut:   []string{"the vm is up to date\n"},
-			wantStamp: true,
+			name:          "happy path - vm off and up to date",
+			state:         stateShutOff,
+			stamp:         func(r Recipe) *Recipe { return &r },
+			wantOut:       []string{"the vm is up to date\n"},
+			wantStamp:     true,
+			wantInstalled: true,
 		},
 		{
 			name:  "happy path - guard changed",
@@ -822,9 +825,14 @@ func TestMachine_Update(t *testing.T) {
 			got, err := ReadRecipe(RecipePath())
 			require.NoError(t, err)
 			if tt.wantStamp {
-				require.Equal(t, current, got)
+				require.Equal(t, current.Version, got.Version)
+				require.Equal(t, current.Parts, got.Parts)
 			} else {
-				require.NotEqual(t, current, got)
+				require.NotEqual(t, current.Parts, got.Parts)
+			}
+
+			if tt.wantInstalled {
+				require.Equal(t, dotclaudeMain, got.Installed.Dotclaude)
 			}
 		})
 	}

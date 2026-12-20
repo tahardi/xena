@@ -15,6 +15,7 @@ import (
 
 	"github.com/tahardi/xena/internal/config"
 	"github.com/tahardi/xena/internal/health"
+	"github.com/tahardi/xena/internal/vm"
 	"github.com/tahardi/xena/internal/watch"
 )
 
@@ -26,12 +27,13 @@ const (
 )
 
 type statusJSON struct {
-	Version int             `json:"version"`
-	Cut     bool            `json:"cut"`
-	Health  []health.Result `json:"health"`
-	Alerts  []statusAlert   `json:"alerts"`
-	Guard   statusGuard     `json:"guard"`
-	Audit   statusAudit     `json:"audit"`
+	Version    int             `json:"version"`
+	Cut        bool            `json:"cut"`
+	Health     []health.Result `json:"health"`
+	Alerts     []statusAlert   `json:"alerts"`
+	Guard      statusGuard     `json:"guard"`
+	Audit      statusAudit     `json:"audit"`
+	VMVersions *vm.Installed   `json:"vm_versions"`
 }
 
 type statusAlert struct {
@@ -133,6 +135,15 @@ func buildStatus(
 
 	if !found {
 		status.Health = append(status.Health, health.Result{Name: "audit", Detail: "never run"})
+	}
+
+	recipe, err := vm.ReadRecipe(vm.RecipePath())
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return statusJSON{}, err
+	}
+
+	if recipe.Installed != (vm.Installed{}) {
+		status.VMVersions = &recipe.Installed
 	}
 
 	return status, nil
