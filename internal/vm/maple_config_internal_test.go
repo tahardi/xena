@@ -281,6 +281,7 @@ func TestMachine_RefreshMaple(t *testing.T) {
 		wantOut     string
 		wantErr     error
 		wantPrefix  string
+		wantText    []string
 	}{
 		{
 			name:      "happy path - running vm gets the merged config and missing repos",
@@ -309,7 +310,15 @@ func TestMachine_RefreshMaple(t *testing.T) {
 			state:       StateRunning,
 			hostMissing: true,
 			wantCalls:   []string{stateCall},
-			wantOut:     "no Maple config at ",
+			wantOut:     "so the VM keeps its own",
+		},
+		{
+			name:      "happy path - maple project clone fails only warns",
+			state:     StateRunning,
+			host:      hostWithRepo,
+			responses: []response{{Match: mapleConfigCall}, {Match: cloneMaple, Err: errFake}},
+			wantCalls: []string{stateCall, mapleConfigCall, cloneMaple},
+			wantOut:   "skipping a repo from the Maple config",
 		},
 		{
 			name:       "error - push fails",
@@ -329,6 +338,16 @@ func TestMachine_RefreshMaple(t *testing.T) {
 			wantCalls:  []string{stateCall, mapleConfigCall, cloneXena},
 			wantErr:    errFake,
 			wantPrefix: "cloning tahardi/xena: ",
+		},
+		{
+			name:      "error - push and clone both fail",
+			state:     StateRunning,
+			host:      hostWithRepo,
+			repos:     []string{"tahardi/xena"},
+			responses: []response{{Match: mapleConfigCall, Err: errFake}, {Match: cloneXena, Err: errFake}},
+			wantCalls: []string{stateCall, mapleConfigCall, cloneXena},
+			wantErr:   errFake,
+			wantText:  []string{"pushing maple config: ", "cloning tahardi/xena: "},
 		},
 		{
 			name:       "error - state fails",
@@ -362,6 +381,10 @@ func TestMachine_RefreshMaple(t *testing.T) {
 			// then
 			requireErr(t, err, tt.wantErr, tt.wantPrefix)
 			require.Equal(t, tt.wantCalls, fake.lines())
+
+			for _, text := range tt.wantText {
+				require.Contains(t, err.Error(), text)
+			}
 
 			if tt.wantStdin != "" {
 				stdins := fake.stdinOf(mapleConfigCall)
