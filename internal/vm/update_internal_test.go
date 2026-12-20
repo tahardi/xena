@@ -300,7 +300,7 @@ func TestMachine_Update(t *testing.T) {
 			stamp:         func(r Recipe) *Recipe { return &r },
 			wantOut:       []string{"no vm to update\n"},
 			wantStamp:     true,
-			wantErr:       ErrNoVM,
+			wantErr:       ErrUndefined,
 			wantErrPrefix: "updating vm: ",
 		},
 		{
@@ -344,7 +344,7 @@ func TestMachine_Update(t *testing.T) {
 			state:         stateUndef,
 			stamp:         func(Recipe) *Recipe { return nil },
 			wantOut:       []string{"no vm to update\n"},
-			wantErr:       ErrNoVM,
+			wantErr:       ErrUndefined,
 			wantErrPrefix: "updating vm: ",
 		},
 		{

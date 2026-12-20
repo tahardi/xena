@@ -28,7 +28,6 @@ const (
 
 var (
 	ErrRebuildNeeded = errors.New("vm needs a rebuild")
-	ErrNoVM          = errors.New("no vm exists")
 
 	fileReloads = [][]string{
 		{"/usr/bin/systemctl", "daemon-reload"},
@@ -66,7 +65,7 @@ func (m *Machine) Update(ctx context.Context, out io.Writer) error {
 
 	if state == stateUndef {
 		_, err = fmt.Fprintln(out, "no vm to update")
-		return errors.Join(fmt.Errorf("updating vm: %w", ErrNoVM), err)
+		return errors.Join(fmt.Errorf("updating vm: %w", ErrUndefined), err)
 	}
 
 	built, err := ReadRecipe(RecipePath())
