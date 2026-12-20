@@ -30,6 +30,7 @@ var (
 		"usage: xena config show --json | xena config set audit|backup|inventory|github-app",
 	)
 	errUnknownConfigFile = errors.New("unknown config file")
+	errConfigTrailing    = errors.New("unexpected data after the settings")
 )
 
 type configDeps struct {
@@ -38,20 +39,6 @@ type configDeps struct {
 	out     io.Writer
 	touch   func(ctx context.Context) error
 	restart func(ctx context.Context) error
-}
-
-type configSaved struct {
-	Version         int    `json:"version"`
-	Saved           string `json:"saved"`
-	Backup          string `json:"backup"`
-	TokendRestarted bool   `json:"tokend_restarted"`
-}
-
-type configEntry struct {
-	Path     string `json:"path"`
-	Exists   bool   `json:"exists"`
-	Settings any    `json:"settings,omitempty"`
-	Error    string `json:"error,omitempty"`
 }
 
 func newConfigDeps(out io.Writer, logger *slog.Logger) configDeps {
@@ -100,14 +87,19 @@ func showConfig(deps configDeps) error {
 		settings, err := f.load(path)
 		if err != nil {
 			entry.Error = err.Error()
-		} else {
-			entry.Settings = settings
+			files[f.name] = entry
+
+			continue
+		}
+
+		if entry.Settings, err = json.Marshal(settings); err != nil {
+			return fmt.Errorf("encoding %s settings: %w", f.name, err)
 		}
 
 		files[f.name] = entry
 	}
 
-	return json.NewEncoder(deps.out).Encode(map[string]any{"version": configJSONVersion, "files": files})
+	return json.NewEncoder(deps.out).Encode(configShown{Version: configJSONVersion, Files: files})
 }
 
 func setConfig(ctx context.Context, name string, deps configDeps) error {
@@ -121,6 +113,10 @@ func setConfig(ctx context.Context, name string, deps configDeps) error {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(settings); err != nil {
 		return fmt.Errorf("decoding %s settings from stdin: %w", name, err)
+	}
+
+	if err := dec.Decode(&json.RawMessage{}); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("decoding %s settings from stdin: %w", name, errConfigTrailing)
 	}
 
 	data, err := yaml.Marshal(settings)

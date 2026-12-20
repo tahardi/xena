@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tahardi/xena/internal/audit"
 	"github.com/tahardi/xena/internal/backup"
 	"github.com/tahardi/xena/internal/config"
 	"github.com/tahardi/xena/internal/github"
@@ -29,23 +30,14 @@ var (
 	errTestNoSystemd = errors.New("no systemd")
 )
 
-type shownConfig struct {
-	Version int                   `json:"version"`
-	Files   map[string]shownEntry `json:"files"`
-}
-
-type shownEntry struct {
-	Path     string          `json:"path"`
-	Exists   bool            `json:"exists"`
-	Settings json.RawMessage `json:"settings"`
-	Error    string          `json:"error"`
-}
-
 func TestRunConfig(t *testing.T) {
 	tests := []struct {
 		name          string
 		args          []string
 		remove        string
+		backupFile    string
+		backupMode    os.FileMode
+		fromShow      bool
 		stdin         string
 		touchErr      error
 		restartErr    error
@@ -99,6 +91,24 @@ func TestRunConfig(t *testing.T) {
 				}
 			},
 		},
+		{
+			name:       "happy path - show reports an invalid file",
+			args:       []string{"show", "--json"},
+			backupFile: "version: 1\nmount: relative\n",
+			check: func(t *testing.T, out []byte) {
+				t.Helper()
+
+				shown := decodeShown(t, out)
+				assert.True(t, shown.Files["backup"].Exists)
+				assert.Contains(t, shown.Files["backup"].Error, backup.ErrInvalidMount.Error())
+				assert.Empty(t, shown.Files["backup"].Settings)
+
+				for _, name := range []string{"audit", "inventory", "github-app"} {
+					assert.Empty(t, shown.Files[name].Error, name)
+					assert.NotEmpty(t, shown.Files[name].Settings, name)
+				}
+			},
+		},
 		{name: "error - show without json", args: []string{"show"}, wantErr: errConfigUsage},
 		{
 			name:  "happy path - set saves and keeps a backup",
@@ -143,6 +153,58 @@ func TestRunConfig(t *testing.T) {
 				assertConfigMode(t, filepath.Join(dir, "backup.yaml"))
 				assert.NoFileExists(t, filepath.Join(dir, "backup.yaml.bak"))
 			},
+		},
+		{
+			name:       "happy path - set keeps the mode of the old file",
+			args:       []string{"set", "backup"},
+			stdin:      `{"version":1,"mount":"/mnt/other"}`,
+			backupMode: 0o640,
+			check:      func(*testing.T, []byte) {},
+			checkDir: func(t *testing.T, dir string) {
+				t.Helper()
+
+				for _, name := range []string{"backup.yaml", "backup.yaml.bak"} {
+					info, err := os.Stat(filepath.Join(dir, name))
+					require.NoError(t, err)
+					assert.Equal(t, os.FileMode(0o640), info.Mode().Perm(), name)
+				}
+			},
+		},
+		{
+			name:     "happy path - set saves the audit settings show printed",
+			args:     []string{"set", "audit"},
+			fromShow: true,
+			check:    func(*testing.T, []byte) {},
+			checkDir: func(t *testing.T, dir string) {
+				t.Helper()
+
+				assertSameAsBackup(t, dir, "audit", func(path string) (any, error) { return audit.LoadConfig(path) })
+			},
+		},
+		{
+			name:     "happy path - set saves the inventory show printed",
+			args:     []string{"set", "inventory"},
+			fromShow: true,
+			check:    func(*testing.T, []byte) {},
+			checkDir: func(t *testing.T, dir string) {
+				t.Helper()
+
+				assertSameAsBackup(t, dir, "inventory", func(path string) (any, error) { return inventory.Load(path) })
+			},
+		},
+		{
+			name:          "error - set rejects trailing data",
+			args:          []string{"set", "backup"},
+			stdin:         `{"version":1,"mount":"/mnt/other"}{"oops":1}`,
+			wantErrPrefix: "decoding backup settings from stdin",
+			checkDir:      assertBackupUnchanged,
+		},
+		{
+			name:          "error - set rejects oversized input",
+			args:          []string{"set", "backup"},
+			stdin:         `{"version":1,"mount":"/mnt/` + strings.Repeat("a", configStdinLimit) + `"}`,
+			wantErrPrefix: "decoding backup settings from stdin",
+			checkDir:      assertBackupUnchanged,
 		},
 		{
 			name:     "error - set rejects invalid settings",
@@ -216,6 +278,14 @@ func TestRunConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
 			dir := seedConfigDir(t)
+			if tt.backupFile != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "backup.yaml"), []byte(tt.backupFile), 0o600))
+			}
+
+			if tt.backupMode != 0 {
+				require.NoError(t, os.Chmod(filepath.Join(dir, "backup.yaml"), tt.backupMode))
+			}
+
 			if tt.remove != "" {
 				require.NoError(t, os.Remove(filepath.Join(dir, tt.remove)))
 			}
@@ -236,11 +306,16 @@ func TestRunConfig(t *testing.T) {
 				},
 			}
 
+			if tt.fromShow {
+				deps.in = shownSettings(t, dir, tt.args[1])
+			}
+
 			// when
 			err := runConfig(context.Background(), tt.args, deps)
 
 			// then
 			assert.Equal(t, tt.wantCalls, calls)
+			assertNoCheckFiles(t, dir)
 			if tt.checkDir != nil {
 				tt.checkDir(t, dir)
 			}
@@ -273,7 +348,12 @@ func seedConfigDir(t *testing.T) string {
 		files[name+".yaml"] = data
 	}
 
-	files["audit.yaml"] = bytes.Replace(files["audit.yaml"], []byte("/home/example/Documents/vault"), []byte(t.TempDir()), 1)
+	files["audit.yaml"] = bytes.Replace(
+		files["audit.yaml"],
+		[]byte("/home/example/Documents/vault"),
+		[]byte(t.TempDir()),
+		1,
+	)
 
 	for name, data := range files {
 		// #nosec G703 -- the names are fixed above and the folder is the test's own temp folder.
@@ -321,10 +401,10 @@ func assertAppUnchanged(t *testing.T, dir string) {
 	assert.NoFileExists(t, filepath.Join(dir, "github-app.yaml.bak"))
 }
 
-func decodeShown(t *testing.T, out []byte) shownConfig {
+func decodeShown(t *testing.T, out []byte) configShown {
 	t.Helper()
 
-	var shown shownConfig
+	var shown configShown
 	require.NoError(t, json.Unmarshal(out, &shown))
 
 	return shown
@@ -337,4 +417,32 @@ func decodeSaved(t *testing.T, out []byte) configSaved {
 	require.NoError(t, json.Unmarshal(out, &saved))
 
 	return saved
+}
+
+func shownSettings(t *testing.T, dir, name string) *bytes.Reader {
+	t.Helper()
+
+	var out bytes.Buffer
+	require.NoError(t, runConfig(context.Background(), []string{"show", "--json"}, configDeps{dir: dir, out: &out}))
+
+	return bytes.NewReader(decodeShown(t, out.Bytes()).Files[name].Settings)
+}
+
+func assertSameAsBackup(t *testing.T, dir, name string, load func(path string) (any, error)) {
+	t.Helper()
+
+	want, err := load(filepath.Join(dir, name+".yaml.bak"))
+	require.NoError(t, err)
+
+	got, err := load(filepath.Join(dir, name+".yaml"))
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+}
+
+func assertNoCheckFiles(t *testing.T, dir string) {
+	t.Helper()
+
+	left, err := filepath.Glob(filepath.Join(dir, ".*.check-*"))
+	require.NoError(t, err)
+	assert.Empty(t, left)
 }
