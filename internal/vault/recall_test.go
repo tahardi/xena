@@ -105,6 +105,23 @@ func TestRecall_Find(t *testing.T) {
 			wantHas:     []string{"[tech:Projects/v.md]\ntags: xena-vm, x\nvm"},
 		},
 		{
+			name: "happy path - leaves out an empty tag list",
+			results: []vault.SearchResult{
+				{Path: "Learning/a.md", Snippet: "alpha", Tags: []string{}, Similarity: new(0.9)},
+			},
+			prompt:      "how does alpha work",
+			wantQueries: []string{"how does alpha work"},
+			wantHas:     []string{"[tech:Learning/a.md]\nalpha"},
+			wantMissing: []string{"tags:"},
+		},
+		{
+			name:        "happy path - cuts a long prompt by characters",
+			results:     hits,
+			prompt:      strings.Repeat("é ", 600),
+			wantQueries: []string{strings.Repeat("é ", 500)},
+			wantHas:     []string{"[tech:Learning/a.md > A > One]\nalpha"},
+		},
+		{
 			name:        "happy path - cuts a long prompt",
 			results:     hits,
 			prompt:      strings.Repeat("word ", 300),
