@@ -21,7 +21,7 @@ func TestVaultProfile(t *testing.T) {
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
 
-				require.Contains(t, lines, "profile xena-vault /usr/local/bin/xena-vault {")
+				require.Contains(t, lines, "profile xena-vault /usr/local/bin/xena-vault flags=(attach_disconnected) {")
 			},
 		},
 		{
@@ -63,7 +63,8 @@ func TestVaultProfile(t *testing.T) {
 					"@{PROC}/sys/kernel/random/boot_id r,",
 					"@{PROC}/sys/net/core/somaxconn r,",
 					"@{sys}/fs/cgroup/{,**/}cpu.max r,",
-					"@{sys}/devices/system/cpu/{present,kernel_max} r,",
+					"@{sys}/devices/system/cpu/ r,",
+					"@{sys}/devices/system/cpu/** r,",
 					"@{sys}/class/drm/ r,",
 					"@{sys}/devices/pci[0-9]*/**/{device,vendor} r,",
 					"/dev/null rw,",
@@ -129,6 +130,24 @@ func TestVaultProfile(t *testing.T) {
 				}
 
 				require.Equal(t, []string{"owner @{HOME}/Documents/obsidian-vault-tech/Projects/** w,"}, writes)
+			},
+		},
+		{
+			name: "happy path - reads CPU info only to size the model's thread pools",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				var cpu []string
+				for _, rule := range apparmortest.FileRules(lines) {
+					if strings.Contains(rule, "/devices/system/cpu") {
+						cpu = append(cpu, rule)
+					}
+				}
+
+				require.Equal(t, []string{
+					"@{sys}/devices/system/cpu/ r,",
+					"@{sys}/devices/system/cpu/** r,",
+				}, cpu)
 			},
 		},
 		{
