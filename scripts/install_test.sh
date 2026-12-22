@@ -455,7 +455,7 @@ test_install_warns_when_anchorhold_model_missing() {
 
 	run_install v0.1.0 >/dev/null 2>"$err" || fail "install failed"
 
-	grep -qF "vault search model missing; run anchorhold index once while online" "$err" ||
+	grep -qF "vault search model missing; run anchorhold search xena once while online" "$err" ||
 		fail "missing vault model warning"
 }
 

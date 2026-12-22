@@ -333,7 +333,7 @@ create_dirs() {
 
 check_vault_model() {
 	if [[ ! -d "$anchorhold_model" ]]; then
-		warn "vault search model missing; run anchorhold index once while online"
+		warn "vault search model missing; run anchorhold search xena once while online"
 	fi
 }
 
