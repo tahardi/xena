@@ -400,7 +400,11 @@ func TestServer_Handle(t *testing.T) {
 		require.False(t, result.IsError)
 		require.NoError(t, json.Unmarshal([]byte(result.Content[0].Text), &reply))
 		require.Equal(t, "UserPromptSubmit", reply.HookSpecificOutput.HookEventName)
-		require.Contains(t, reply.HookSpecificOutput.AdditionalContext, "[tech:Learning/Security/xss.md > XSS]\nescape output")
+		require.Contains(
+			t,
+			reply.HookSpecificOutput.AdditionalContext,
+			"[tech:Learning/Security/xss.md > XSS]\nescape output",
+		)
 		require.Equal(t, []string{"how do I stop xss"}, h.notes.queries)
 		require.Equal(t, []logs.GatewayEntry{entry("recall", "", "allow")}, h.log.decisions())
 	})

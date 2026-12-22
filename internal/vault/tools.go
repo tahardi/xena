@@ -78,8 +78,9 @@ var toolList = []map[string]any{
 		},
 	},
 	{
-		"name":        logs.ToolRecallReset,
-		"description": "Called by the VM's session hook, not by Claude. Do not call this tool. Forgets what a session was shown.",
+		"name": logs.ToolRecallReset,
+		"description": "Called by the VM's session hook, not by Claude. Do not call this tool. " +
+			"Forgets what a session was shown.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{

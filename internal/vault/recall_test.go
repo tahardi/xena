@@ -35,6 +35,7 @@ func TestRecall_Find(t *testing.T) {
 		results     []vault.SearchResult
 		searchErr   error
 		before      []string
+		later       []vault.SearchResult
 		prompt      string
 		wantQueries []string
 		wantHas     []string
@@ -57,6 +58,58 @@ func TestRecall_Find(t *testing.T) {
 			prompt:      "tell me about alpha again",
 			wantQueries: []string{"how does alpha work", "tell me about alpha again"},
 			wantEmpty:   true,
+		},
+		{
+			name: "happy path - keeps a hit at the threshold",
+			results: []vault.SearchResult{
+				{Path: "Learning/a.md", Snippet: "alpha", Similarity: new(0.5)},
+			},
+			prompt:      "how does alpha work",
+			wantQueries: []string{"how does alpha work"},
+			wantHas:     []string{"[tech:Learning/a.md]\nalpha"},
+		},
+		{
+			name:    "happy path - shows only the new section of a mix",
+			results: hits,
+			before:  []string{"how does alpha work"},
+			later: []vault.SearchResult{
+				hits[0],
+				{Path: "Learning/e.md", Heading: "E", Snippet: "epsilon", Similarity: new(0.7)},
+			},
+			prompt:      "tell me about alpha again",
+			wantQueries: []string{"how does alpha work", "tell me about alpha again"},
+			wantHas:     []string{"[tech:Learning/e.md > E]\nepsilon"},
+			wantMissing: []string{"Learning/a.md"},
+		},
+		{
+			name: "happy path - keeps the best three unseen hits",
+			results: []vault.SearchResult{
+				{Path: "Learning/a.md", Snippet: "a", Similarity: new(0.9)},
+				{Path: "Learning/b.md", Snippet: "b", Similarity: new(0.8)},
+				{Path: "Learning/c.md", Snippet: "c", Similarity: new(0.7)},
+				{Path: "Learning/e.md", Snippet: "e", Similarity: new(0.6)},
+			},
+			before:      []string{"how does alpha work"},
+			prompt:      "tell me about alpha again",
+			wantQueries: []string{"how does alpha work", "tell me about alpha again"},
+			wantHas:     []string{"[tech:Learning/e.md]\ne"},
+			wantMissing: []string{"Learning/a.md", "Learning/b.md", "Learning/c.md"},
+		},
+		{
+			name: "happy path - shows a note's tags",
+			results: []vault.SearchResult{
+				{Path: "Projects/v.md", Snippet: "vm", Tags: []string{"xena-vm", "x"}, Similarity: new(0.9)},
+			},
+			prompt:      "how does alpha work",
+			wantQueries: []string{"how does alpha work"},
+			wantHas:     []string{"[tech:Projects/v.md]\ntags: xena-vm, x\nvm"},
+		},
+		{
+			name:        "happy path - cuts a long prompt",
+			results:     hits,
+			prompt:      strings.Repeat("word ", 300),
+			wantQueries: []string{strings.Repeat("word ", 200)},
+			wantHas:     []string{"[tech:Learning/a.md > A > One]\nalpha"},
 		},
 		{
 			name:      "happy path - skips short prompts",
@@ -106,6 +159,10 @@ func TestRecall_Find(t *testing.T) {
 				require.NoError(t, err)
 			}
 
+			if tt.later != nil {
+				notes.semantic = tt.later
+			}
+
 			// when
 			got, err := recall.Find(t.Context(), tt.prompt, "s1")
 
@@ -125,7 +182,7 @@ func TestRecall_Find(t *testing.T) {
 			}
 
 			require.LessOrEqual(t, utf8.RuneCountInString(got), 1000)
-			require.Equal(t, 3, notes.searchLimit)
+			require.Equal(t, 15, notes.searchLimit)
 			for _, want := range tt.wantHas {
 				require.Contains(t, got, want)
 			}
@@ -135,6 +192,30 @@ func TestRecall_Find(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("happy path - starts the shown list over when full", func(t *testing.T) {
+		// given
+		first := []vault.SearchResult{{Path: "Learning/first.md", Snippet: "first", Similarity: new(0.9)}}
+		notes := &fakeNotes{semantic: first}
+		recall := newRecall(t, notes)
+		_, err := recall.Find(t.Context(), "how does alpha work", "s1")
+		require.NoError(t, err)
+
+		// when
+		for i := range vault.MaxRecallShown {
+			notes.semantic = []vault.SearchResult{
+				{Path: "Learning/n" + strconv.Itoa(i) + ".md", Snippet: "n", Similarity: new(0.9)},
+			}
+			_, err := recall.Find(t.Context(), "how does alpha work", "s1")
+			require.NoError(t, err)
+		}
+
+		// then
+		notes.semantic = first
+		got, err := recall.Find(t.Context(), "how does alpha work", "s1")
+		require.NoError(t, err)
+		require.Contains(t, got, "[tech:Learning/first.md]\nfirst")
+	})
 }
 
 func TestRecall_Reset(t *testing.T) {

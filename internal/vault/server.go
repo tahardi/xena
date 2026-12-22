@@ -385,17 +385,17 @@ func (s *Server) recall(ctx context.Context, raw json.RawMessage) toolResult {
 
 	s.log(logs.ToolRecall, "", logs.DecisionAllow)
 
-	context, err := s.Recall.Find(ctx, *args.Prompt, *args.SessionID)
+	found, err := s.Recall.Find(ctx, *args.Prompt, *args.SessionID)
 	if err != nil {
 		s.Logger.Warn("recalling notes", "error", err)
 		return textResult("{}", false)
 	}
 
-	if context == "" {
+	if found == "" {
 		return textResult("{}", false)
 	}
 	return jsonResult(map[string]any{
-		"hookSpecificOutput": map[string]string{"hookEventName": "UserPromptSubmit", "additionalContext": context},
+		"hookSpecificOutput": map[string]string{"hookEventName": "UserPromptSubmit", "additionalContext": found},
 	})
 }
 

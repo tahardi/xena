@@ -14,6 +14,7 @@ type SearchResult struct {
 	Title      string   `json:"title"`
 	Heading    string   `json:"heading"`
 	Snippet    string   `json:"snippet"`
+	Tags       []string `json:"tags,omitempty"`
 	Similarity *float64 `json:"similarity,omitempty"`
 }
 

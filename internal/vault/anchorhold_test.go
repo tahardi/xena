@@ -64,7 +64,7 @@ func TestAnchorhold_Search(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []string{"search", "--json", "-n", "7", "--vault", "tech", "--", "-q"}, readFakeArgs(t, dir))
 		require.Equal(t, []vault.SearchResult{
-			{Path: "Projects/a.md", Title: "A", Heading: "H", Snippet: "s"},
+			{Path: "Projects/a.md", Title: "A", Heading: "H", Snippet: "s", Tags: []string{}},
 			{Path: "Ideas.md", Title: "Ideas", Snippet: "t"},
 		}, got)
 	})
@@ -79,7 +79,11 @@ func TestAnchorhold_Search(t *testing.T) {
 
 		// then
 		require.NoError(t, err)
-		require.Equal(t, []string{"search", "--json", "-n", "3", "--semantic", "--vault", "tech", "--", "q"}, readFakeArgs(t, dir))
+		require.Equal(
+			t,
+			[]string{"search", "--json", "-n", "3", "--semantic", "--vault", "tech", "--", "q"},
+			readFakeArgs(t, dir),
+		)
 		require.Equal(t, []vault.SearchResult{
 			{Path: "Learning/a.md", Heading: "H", Snippet: "s", Similarity: new(0.61)},
 		}, got)
@@ -320,7 +324,12 @@ func TestAnchorhold_MinSimilarity(t *testing.T) {
 		want    float64
 		wantErr bool
 	}{
-		{name: "happy path - reads the recall threshold", out: `{"recall":{"min_similarity":0.45}}`, exit: "0", want: 0.45},
+		{
+			name: "happy path - reads the recall threshold",
+			out:  `{"recall":{"min_similarity":0.45}}`,
+			exit: "0",
+			want: 0.45,
+		},
 		{name: "error - no recall threshold", out: `{"recall":{}}`, exit: "0", wantErr: true},
 		{name: "error - bad json", out: "not json secret", exit: "0", wantErr: true},
 		{name: "error - non-zero exit", out: "secret", exit: "2", wantErr: true},
