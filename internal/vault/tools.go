@@ -9,7 +9,7 @@ import (
 var toolList = []map[string]any{
 	{
 		"name":        logs.ToolSearch,
-		"description": "Search vault notes. Only hits in Projects/, Learning/Security/, and Ideas.md are returned.",
+		"description": "Search the tech vault's notes. Hidden folders and non-Markdown files are never returned.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -26,7 +26,7 @@ var toolList = []map[string]any{
 	},
 	{
 		"name": logs.ToolGetNote,
-		"description": "Read one note by its exact vault-relative path. Allowed: Projects/**/*.md, Learning/Security/<name>.md, and Ideas.md. " +
+		"description": "Read one note by its exact path in the tech vault. Allowed: any .md note outside hidden folders. " +
 			"Any other path is refused and logged as a security alert.",
 		"inputSchema": map[string]any{
 			"type": "object",
@@ -43,8 +43,8 @@ var toolList = []map[string]any{
 	},
 	{
 		"name": logs.ToolWriteNote,
-		"description": "Write one note by its exact vault-relative path. Allowed: Projects/**/*.md except Projects/Xena/Reports/, " +
-			"Learning/Security/<name>.md, and Ideas.md. Any other path is refused and logged as a security alert. " +
+		"description": "Write one note by its exact path in the tech vault. Allowed: Projects/**/*.md only. " +
+			"Any other path is refused and logged as a security alert. " +
 			"Every written note gets source: xena-vm and the title xena-vm: <file name> in its frontmatter, " +
 			"and a #xena-vm line at the top of its body. Frontmatter in content is dropped; an existing note keeps its own. " +
 			"A write is refused when the resulting note is over 1 MB or when the day's write budget is spent.",

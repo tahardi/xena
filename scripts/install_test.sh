@@ -43,13 +43,7 @@ EOF
 
 	write_fake xena </dev/null
 
-	write_fake anchorhold <<'EOF'
-echo "anchorhold-env TMPDIR=${TMPDIR-} HF_HUB_OFFLINE=${HF_HUB_OFFLINE-}" >>"$FAKE_LOG"
-if [[ -n "${FAKE_ANCHORHOLD_NO_MODEL:-}" ]]; then
-	exit 0
-fi
-mkdir -p "$TMPDIR/fastembed_cache/models--qdrant--all-MiniLM-L6-v2-onnx"
-EOF
+	write_fake anchorhold </dev/null
 
 	write_fake getent <<'EOF'
 [[ " ${FAKE_GETENT-xena-proxy xena-watch xena-prompt xena-tokend} " == *" $2 "* ]]
@@ -209,7 +203,7 @@ run_install() {
 		DESTDIR="$root" \
 		SUDO="" \
 		XENA_ALLOWED_SIGNERS="$signers" \
-		XENA_VAULT_CACHE="$work/vault-cache" \
+		XENA_ANCHORHOLD_MODEL="$work/anchorhold-model" \
 		PATH="$work/fakebin:$PATH" \
 		TMPDIR="$work/tmp" \
 		"$install_sh" install "$@"
@@ -220,7 +214,7 @@ run_trace() {
 		DESTDIR="$root" \
 		SUDO="" \
 		XENA_ALLOWED_SIGNERS="$signers" \
-		XENA_VAULT_CACHE="$work/vault-cache" \
+		XENA_ANCHORHOLD_MODEL="$work/anchorhold-model" \
 		PATH="$work/fakebin:$PATH" \
 		TMPDIR="$work/tmp" \
 		"$install_sh" "$@"
@@ -450,33 +444,29 @@ test_install_loads_apparmor() {
 	done
 }
 
-test_install_seeds_vault_model() {
-	local seed_line enable_line
+test_install_never_runs_anchorhold() {
+	run_install v0.1.0 >/dev/null 2>&1
 
-	HF_HUB_OFFLINE=1 run_install v0.1.0 >/dev/null
-
-	assert_dir "$work/vault-cache/fastembed_cache/models--qdrant--all-MiniLM-L6-v2-onnx"
-	assert_mode 700 "$work/vault-cache"
-	assert_log "anchorhold-env TMPDIR=$work/vault-cache HF_HUB_OFFLINE="
-	seed_line=$(grep -n '^anchorhold-env ' "$FAKE_LOG" | head -1 | cut -d: -f1)
-	enable_line=$(grep -nE '^systemctl --user (enable|restart) ' "$FAKE_LOG" | head -1 | cut -d: -f1)
-	[[ $seed_line -lt $enable_line ]] || fail "vault model seeded after the user services restarted"
+	assert_no_log_match '^anchorhold'
 }
 
-test_install_keeps_seeded_vault_model() {
-	mkdir -p "$work/vault-cache/fastembed_cache/models--qdrant--all-MiniLM-L6-v2-onnx"
-
-	run_install v0.1.0 >/dev/null
-
-	assert_no_log_match '^anchorhold '
-}
-
-test_install_warns_when_vault_model_seed_fails() {
+test_install_warns_when_anchorhold_model_missing() {
 	local err="$work/err"
 
-	FAKE_FAIL=anchorhold run_install v0.1.0 >/dev/null 2>"$err" || fail "install failed"
+	run_install v0.1.0 >/dev/null 2>"$err" || fail "install failed"
 
-	grep -qF "vault search model missing" "$err" || fail "missing vault model warning"
+	grep -qF "vault search model missing; run anchorhold index once while online" "$err" ||
+		fail "missing vault model warning"
+}
+
+test_install_quiet_when_anchorhold_model_present() {
+	local err="$work/err"
+
+	mkdir -p "$work/anchorhold-model"
+
+	run_install v0.1.0 >/dev/null 2>"$err" || fail "install failed"
+
+	! grep -qF "vault search model missing" "$err" || fail "unexpected vault model warning"
 }
 
 test_install_updates_vm() {
@@ -503,15 +493,6 @@ test_trace_skips_vm_update() {
 	run_trace trace >/dev/null
 
 	assert_no_log_match '^xena vm update'
-}
-
-test_install_warns_when_vault_model_still_missing() {
-	local err="$work/err"
-
-	FAKE_ANCHORHOLD_NO_MODEL=1 run_install v0.1.0 >/dev/null 2>"$err" || fail "install failed"
-
-	assert_log_match '^anchorhold-env '
-	grep -qF "vault search model missing" "$err" || fail "missing vault model warning"
 }
 
 test_install_defines_network() {
@@ -1654,13 +1635,12 @@ tests=(
 	test_install_skips_missing_apparmor
 	test_install_removes_dropped_apparmor
 	test_install_stops_when_apparmor_fails
-	test_install_seeds_vault_model
-	test_install_keeps_seeded_vault_model
-	test_install_warns_when_vault_model_seed_fails
+	test_install_never_runs_anchorhold
+	test_install_warns_when_anchorhold_model_missing
+	test_install_quiet_when_anchorhold_model_present
 	test_install_updates_vm
 	test_install_warns_when_vm_update_fails
 	test_trace_skips_vm_update
-	test_install_warns_when_vault_model_still_missing
 	test_install_defines_network
 	test_install_starts_network_once
 	test_install_restarts_changed_network

@@ -172,12 +172,12 @@ func checkTokens(now time.Time) (string, error) {
 }
 
 func checkVaultModel() (string, error) {
-	cache, err := os.UserCacheDir()
+	home, err := os.UserHomeDir()
 	if err != nil {
 		return "missing", ErrNotOK
 	}
 
-	model := filepath.Join(cache, "xena", "vault", "fastembed_cache", "models--qdrant--all-MiniLM-L6-v2-onnx")
+	model := filepath.Join(home, ".local", "state", "anchorhold", "models", "models--Qdrant--all-MiniLM-L6-v2-onnx")
 	info, err := os.Stat(model)
 	if err != nil || !info.IsDir() {
 		return "missing", ErrNotOK

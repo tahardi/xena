@@ -37,16 +37,16 @@ func TestVaultProfile(t *testing.T) {
 					"owner @{HOME}/.local/share/uv/python/cpython-3.*-linux-x86_64-gnu/** mr,",
 					"owner @{HOME}/Documents/code/anchorhold/src/ r,",
 					"owner @{HOME}/Documents/code/anchorhold/src/** r,",
-					"owner @{HOME}/.config/anchorhold/config.toml r,",
+					"owner @{HOME}/.config/anchorhold/config.{toml,yaml} r,",
 					"owner @{HOME}/.local/state/anchorhold/ r,",
 					"owner @{HOME}/.local/state/anchorhold/index.db{,-wal,-shm} rwk,",
+					"owner @{HOME}/.local/state/anchorhold/models/ r,",
+					"owner @{HOME}/.local/state/anchorhold/models/** r,",
 					"owner @{HOME}/.cache/xena/vault/ rw,",
 					"owner @{HOME}/.cache/xena/vault/** rwkl,",
-					"owner @{HOME}/Documents/obsidian-vault/ r,",
-					"owner @{HOME}/Documents/obsidian-vault/** r,",
-					"owner @{HOME}/Documents/obsidian-vault/Projects/** w,",
-					"owner @{HOME}/Documents/obsidian-vault/Learning/Security/*.md w,",
-					"owner @{HOME}/Documents/obsidian-vault/Ideas.md w,",
+					"owner @{HOME}/Documents/obsidian-vault-tech/ r,",
+					"owner @{HOME}/Documents/obsidian-vault-tech/** r,",
+					"owner @{HOME}/Documents/obsidian-vault-tech/Projects/** w,",
 					"owner @{HOME}/.config/maple/snapshots/ w,",
 					"owner @{HOME}/.config/maple/snapshots/session r,",
 					"owner @{HOME}/.config/maple/snapshots/*/ w,",
@@ -117,7 +117,7 @@ func TestVaultProfile(t *testing.T) {
 			},
 		},
 		{
-			name: "happy path - writes vault notes only under Projects, Learning lessons, and Ideas",
+			name: "happy path - writes vault notes only under the tech vault's Projects",
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
 
@@ -128,11 +128,25 @@ func TestVaultProfile(t *testing.T) {
 					}
 				}
 
+				require.Equal(t, []string{"owner @{HOME}/Documents/obsidian-vault-tech/Projects/** w,"}, writes)
+			},
+		},
+		{
+			name: "happy path - reads the search model without writing it",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				var models []string
+				for _, rule := range apparmortest.FileRules(lines) {
+					if strings.Contains(rule, "/.local/state/anchorhold/models") {
+						models = append(models, rule)
+					}
+				}
+
 				require.Equal(t, []string{
-					"owner @{HOME}/Documents/obsidian-vault/Projects/** w,",
-					"owner @{HOME}/Documents/obsidian-vault/Learning/Security/*.md w,",
-					"owner @{HOME}/Documents/obsidian-vault/Ideas.md w,",
-				}, writes)
+					"owner @{HOME}/.local/state/anchorhold/models/ r,",
+					"owner @{HOME}/.local/state/anchorhold/models/** r,",
+				}, models)
 			},
 		},
 		{

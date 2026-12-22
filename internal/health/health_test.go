@@ -345,7 +345,11 @@ func TestRun(t *testing.T) {
 				require.NoError(t, os.Mkdir(traceMarker, 0o700))
 			}
 
-			model := filepath.Join(cacheDir, "xena", "vault", "fastembed_cache", "models--qdrant--all-MiniLM-L6-v2-onnx")
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			model := filepath.Join(
+				home, ".local", "state", "anchorhold", "models", "models--Qdrant--all-MiniLM-L6-v2-onnx",
+			)
 			switch {
 			case tt.modelFile:
 				require.NoError(t, os.MkdirAll(filepath.Dir(model), 0o700))
