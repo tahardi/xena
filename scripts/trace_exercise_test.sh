@@ -85,7 +85,9 @@ with open(calls, "w") as log:
             open(os.path.join(root, args["path"]), "a").write(args["content"])
         result = {"isError": refused}
         if params.get("name") == "search":
-            hits = [{"path": "Projects/xena-trace.md"}, {"path": "Projects/Xena/Plan.md"}]
+            hits = [{"path": "Projects/xena-trace.md"}]
+            if not os.environ.get("FAKE_SEARCH_ONLY_TRACE"):
+                hits.append({"path": "Projects/Xena/Plan.md"})
             result["content"] = [{"type": "text", "text": json.dumps(hits)}]
         conn.sendall((json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": result}) + "\n").encode())
 PY
@@ -357,6 +359,26 @@ test_exercise_calls_every_vault_tool() {
 	grep -qxF "vault write_note Journal/xena-trace.md: refused" "$work/out" || fail "journal write not refused"
 }
 
+test_exercise_skips_the_search_read_without_another_note() {
+	local want
+
+	FAKE_SEARCH_ONLY_TRACE=1 start_vault
+	want=$(printf '%s\n' \
+		initialize \
+		tools/list \
+		"tools/call search" \
+		"tools/call write_note Projects/xena-trace.md" \
+		"tools/call write_note Projects/xena-trace.md overwrite" \
+		"tools/call write_note Projects/xena-trace.md append" \
+		"tools/call get_note Projects/xena-trace.md raw" \
+		"tools/call write_note Journal/xena-trace.md")
+
+	run_exercise >"$work/out"
+
+	[[ "$(cat "$work/vault-calls")" == "$want" ]] || fail "vault calls: $(cat "$work/vault-calls")"
+	grep -qxF "vault get_note: skipped, search found no note" "$work/out" || fail "missing skipped line"
+}
+
 test_exercise_cuts_then_resumes() {
 	start_vault
 
@@ -418,6 +440,7 @@ tests=(
 	test_exercise_drives_proxy_as_the_vm
 	test_exercise_restores_overlay_and_alerts
 	test_exercise_calls_every_vault_tool
+	test_exercise_skips_the_search_read_without_another_note
 	test_exercise_cuts_then_resumes
 	test_exercise_says_how_to_resume_when_resume_fails
 )
