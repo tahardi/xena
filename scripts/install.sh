@@ -7,8 +7,7 @@ repo_dir=${XENA_REPO_DIR:-$(dirname "$script_dir")}
 destdir=${DESTDIR:-}
 sudo_cmd=${SUDO-sudo}
 signers=${XENA_ALLOWED_SIGNERS:-$HOME/.config/xena/allowed_signers}
-vault_cache=${XENA_VAULT_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/xena/vault}
-vault_model=fastembed_cache/models--qdrant--all-MiniLM-L6-v2-onnx
+anchorhold_model=${XENA_ANCHORHOLD_MODEL:-$HOME/.local/state/anchorhold/models/models--Qdrant--all-MiniLM-L6-v2-onnx}
 user=$(id -un)
 vm_name=${XENA_VM_NAME:-xena-dev}
 trace_marker=/var/lib/xena/trace-mode
@@ -332,19 +331,10 @@ create_dirs() {
 	as_root systemd-tmpfiles --create "$destdir/etc/tmpfiles.d/xena-guard.conf"
 }
 
-seed_vault_model() {
-	if [[ -d "$vault_cache/$vault_model" ]]; then
-		return 0
+check_vault_model() {
+	if [[ ! -d "$anchorhold_model" ]]; then
+		warn "vault search model missing; run anchorhold search xena once while online"
 	fi
-
-	install -d -m 0700 "$vault_cache"
-
-	if ! (unset HF_HUB_OFFLINE && TMPDIR="$vault_cache" anchorhold search -- xena >/dev/null) ||
-		[[ ! -d "$vault_cache/$vault_model" ]]; then
-		warn "vault search model missing; rerun make install while online"
-	fi
-
-	return 0
 }
 
 expand_syscalls() {
@@ -527,7 +517,7 @@ install_build() {
 	create_users
 	create_dirs
 	install_trace_files
-	seed_vault_model
+	check_vault_model
 	check_not_cut
 
 	if [[ -n "$trace_mode" ]]; then

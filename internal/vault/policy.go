@@ -14,11 +14,8 @@ import (
 )
 
 const (
-	maxPathBytes  = 1024
-	ideasNote     = "Ideas.md"
-	projectsDir   = "Projects/"
-	lessonsDir    = "Learning/Security/"
-	reportsPrefix = "projects/xena/reports/"
+	maxPathBytes = 1024
+	projectsDir  = "Projects/"
 )
 
 var (
@@ -80,10 +77,7 @@ func (p *Policy) CheckRead(rel string) error {
 		}
 	}
 
-	inProjects := strings.HasPrefix(rel, projectsDir) && strings.HasSuffix(rel, ".md")
-	lesson, isLesson := strings.CutPrefix(rel, lessonsDir)
-	inLessons := isLesson && strings.HasSuffix(lesson, ".md") && !strings.Contains(lesson, "/")
-	if rel != ideasNote && !inProjects && !inLessons {
+	if !strings.HasSuffix(rel, ".md") {
 		return ErrScope
 	}
 
@@ -95,7 +89,7 @@ func (p *Policy) CheckWrite(rel string) error {
 		return err
 	}
 
-	if strings.HasPrefix(strings.ToLower(rel), reportsPrefix) {
+	if !strings.HasPrefix(rel, projectsDir) {
 		return ErrScope
 	}
 	return nil

@@ -52,6 +52,7 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 	flags := flag.NewFlagSet("xena-vault", flag.ContinueOnError)
 	flags.SetOutput(os.Stdout)
 	bin := flags.String("anchorhold", "anchorhold", "anchorhold binary to run")
+	vaultName := flags.String("vault", "tech", "shared anchorhold vault the VM may use")
 	socket := flags.String("socket", filepath.Join(config.StateDir(), "vault.sock"), "path of the gateway socket")
 	snapshots := flags.String("snapshots", config.SnapshotDir(), "folder where note snapshots are kept")
 	budget := flags.String(
@@ -69,7 +70,7 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 		return fmt.Errorf("parsing flags: %w", err)
 	}
 
-	notes := vault.Anchorhold{Bin: *bin, Slots: make(chan struct{}, slots)}
+	notes := vault.Anchorhold{Bin: *bin, Vault: *vaultName, Slots: make(chan struct{}, slots)}
 	root, err := notes.Root(ctx)
 	if err != nil {
 		return err

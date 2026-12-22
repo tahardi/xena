@@ -30,7 +30,7 @@ func newFakeAnchorhold(t *testing.T, out string, exit string) (vault.Anchorhold,
 
 	t.Setenv("FAKE_OUT", out)
 	t.Setenv("FAKE_EXIT", exit)
-	return vault.Anchorhold{Bin: bin}, dir
+	return vault.Anchorhold{Bin: bin, Vault: "tech"}, dir
 }
 
 func readFakeArgs(t *testing.T, dir string) []string {
@@ -62,7 +62,7 @@ func TestAnchorhold_Search(t *testing.T) {
 
 		// then
 		require.NoError(t, err)
-		require.Equal(t, []string{"search", "--json", "-n", "7", "--", "-q"}, readFakeArgs(t, dir))
+		require.Equal(t, []string{"search", "--json", "-n", "7", "--vault", "tech", "--", "-q"}, readFakeArgs(t, dir))
 		require.Equal(t, []vault.SearchResult{
 			{Path: "Projects/a.md", Title: "A", Heading: "H", Snippet: "s"},
 			{Path: "Ideas.md", Title: "Ideas", Snippet: "t"},
@@ -105,7 +105,7 @@ func TestAnchorhold_Get(t *testing.T) {
 
 		// then
 		require.NoError(t, err)
-		require.Equal(t, []string{"get", "--json", "--", "Projects/a.md"}, readFakeArgs(t, dir))
+		require.Equal(t, []string{"get", "--json", "--vault", "tech", "--", "Projects/a.md"}, readFakeArgs(t, dir))
 		require.Equal(t, vault.Note{
 			Path:     "Projects/a.md",
 			Title:    "A",
@@ -158,12 +158,17 @@ func TestAnchorhold_Write(t *testing.T) {
 		wantArgs []string
 		wantErr  string
 	}{
-		{name: "happy path - create", mode: "create", exit: "0", wantArgs: []string{"write", "--", "Projects/a.md"}},
+		{
+			name:     "happy path - create",
+			mode:     "create",
+			exit:     "0",
+			wantArgs: []string{"write", "--vault", "tech", "--no-index", "--", "Projects/a.md"},
+		},
 		{
 			name:     "happy path - overwrite",
 			mode:     "overwrite",
 			exit:     "0",
-			wantArgs: []string{"write", "--overwrite", "--", "Projects/a.md"},
+			wantArgs: []string{"write", "--overwrite", "--vault", "tech", "--no-index", "--", "Projects/a.md"},
 		},
 		{name: "error - append", mode: "append", exit: "0", wantErr: "writing note: unknown mode"},
 		{name: "error - non-zero exit", mode: "create", exit: "2", wantErr: "writing note"},
@@ -194,52 +199,89 @@ func TestAnchorhold_Write(t *testing.T) {
 }
 
 func TestAnchorhold_Root(t *testing.T) {
-	t.Run("happy path - vault field", func(t *testing.T) {
+	const vaults = `{"vaults":[{"name":"personal","path":"~/p","shared":false},` +
+		`{"name":"tech","path":"~/t","shared":true}]}`
+
+	t.Run("happy path - named shared vault", func(t *testing.T) {
 		// given
-		notes, dir := newFakeAnchorhold(t, `{"vault":"/home/me/vault","notes":3}`, "0")
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		notes, dir := newFakeAnchorhold(t, vaults, "0")
 
 		// when
 		got, err := notes.Root(t.Context())
 
 		// then
 		require.NoError(t, err)
-		require.Equal(t, []string{"status", "--json"}, readFakeArgs(t, dir))
-		require.Equal(t, "/home/me/vault", got)
+		require.Equal(t, []string{"config", "show", "--json"}, readFakeArgs(t, dir))
+		require.Equal(t, filepath.Join(home, "t"), got)
 	})
 
-	rootErrors := []struct {
+	kept := []struct {
 		name string
-		out  string
-		exit string
+		path string
 	}{
-		{name: "error - bad json", out: "not json secret", exit: "0"},
-		{name: "error - non-zero exit", out: `{"vault":"/home/me/vault"}`, exit: "2"},
+		{name: "happy path - absolute vault path kept", path: "/srv/t"},
+		{name: "happy path - other user's home path kept", path: "~other/t"},
+	}
+	for _, tt := range kept {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			t.Setenv("HOME", t.TempDir())
+			notes, _ := newFakeAnchorhold(t, `{"vaults":[{"name":"tech","path":"`+tt.path+`","shared":true}]}`, "0")
+
+			// when
+			got, err := notes.Root(t.Context())
+
+			// then
+			require.NoError(t, err)
+			require.Equal(t, tt.path, got)
+		})
+	}
+
+	rootErrors := []struct {
+		name  string
+		out   string
+		exit  string
+		vault string
+		want  string
+	}{
+		{name: "error - bad json", out: "not json secret", exit: "0", vault: "tech"},
+		{name: "error - non-zero exit", out: vaults, exit: "2", vault: "tech"},
+		{
+			name:  "error - no vault named",
+			out:   vaults,
+			exit:  "0",
+			vault: "infra",
+			want:  "reading vault root: no vault named infra",
+		},
+		{
+			name:  "error - vault is not shared",
+			out:   vaults,
+			exit:  "0",
+			vault: "personal",
+			want:  "reading vault root: vault is not shared",
+		},
 	}
 	for _, tt := range rootErrors {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
 			notes, _ := newFakeAnchorhold(t, tt.out, tt.exit)
+			notes.Vault = tt.vault
 
 			// when
 			_, err := notes.Root(t.Context())
 
 			// then
-			require.True(t, strings.HasPrefix(err.Error(), "reading vault root"))
+			require.Error(t, err)
+			require.True(t, strings.HasPrefix(err.Error(), "reading vault root"), err.Error())
 			require.NotContains(t, err.Error(), "secret")
+
+			if tt.want != "" {
+				require.True(t, strings.HasPrefix(err.Error(), tt.want), err.Error())
+			}
 		})
 	}
-
-	t.Run("error - missing vault", func(t *testing.T) {
-		// given
-		notes, _ := newFakeAnchorhold(t, `{"notes":3}`, "0")
-
-		// when
-		_, err := notes.Root(t.Context())
-
-		// then
-		require.Error(t, err)
-		require.True(t, strings.HasPrefix(err.Error(), "reading vault root"))
-	})
 }
 
 func TestAnchorhold_Slots(t *testing.T) {

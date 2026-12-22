@@ -21,7 +21,7 @@ func TestVaultProfile(t *testing.T) {
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
 
-				require.Contains(t, lines, "profile xena-vault /usr/local/bin/xena-vault {")
+				require.Contains(t, lines, "profile xena-vault /usr/local/bin/xena-vault flags=(attach_disconnected) {")
 			},
 		},
 		{
@@ -37,16 +37,16 @@ func TestVaultProfile(t *testing.T) {
 					"owner @{HOME}/.local/share/uv/python/cpython-3.*-linux-x86_64-gnu/** mr,",
 					"owner @{HOME}/Documents/code/anchorhold/src/ r,",
 					"owner @{HOME}/Documents/code/anchorhold/src/** r,",
-					"owner @{HOME}/.config/anchorhold/config.toml r,",
+					"owner @{HOME}/.config/anchorhold/config.{toml,yaml} r,",
 					"owner @{HOME}/.local/state/anchorhold/ r,",
 					"owner @{HOME}/.local/state/anchorhold/index.db{,-wal,-shm} rwk,",
+					"owner @{HOME}/.local/state/anchorhold/models/ r,",
+					"owner @{HOME}/.local/state/anchorhold/models/** r,",
 					"owner @{HOME}/.cache/xena/vault/ rw,",
 					"owner @{HOME}/.cache/xena/vault/** rwkl,",
-					"owner @{HOME}/Documents/obsidian-vault/ r,",
-					"owner @{HOME}/Documents/obsidian-vault/** r,",
-					"owner @{HOME}/Documents/obsidian-vault/Projects/** w,",
-					"owner @{HOME}/Documents/obsidian-vault/Learning/Security/*.md w,",
-					"owner @{HOME}/Documents/obsidian-vault/Ideas.md w,",
+					"owner @{HOME}/Documents/obsidian-vault-tech/ r,",
+					"owner @{HOME}/Documents/obsidian-vault-tech/** r,",
+					"owner @{HOME}/Documents/obsidian-vault-tech/Projects/** w,",
 					"owner @{HOME}/.config/maple/snapshots/ w,",
 					"owner @{HOME}/.config/maple/snapshots/session r,",
 					"owner @{HOME}/.config/maple/snapshots/*/ w,",
@@ -63,7 +63,8 @@ func TestVaultProfile(t *testing.T) {
 					"@{PROC}/sys/kernel/random/boot_id r,",
 					"@{PROC}/sys/net/core/somaxconn r,",
 					"@{sys}/fs/cgroup/{,**/}cpu.max r,",
-					"@{sys}/devices/system/cpu/{present,kernel_max} r,",
+					"@{sys}/devices/system/cpu/ r,",
+					"@{sys}/devices/system/cpu/** r,",
 					"@{sys}/class/drm/ r,",
 					"@{sys}/devices/pci[0-9]*/**/{device,vendor} r,",
 					"/dev/null rw,",
@@ -117,7 +118,7 @@ func TestVaultProfile(t *testing.T) {
 			},
 		},
 		{
-			name: "happy path - writes vault notes only under Projects, Learning lessons, and Ideas",
+			name: "happy path - writes vault notes only under the tech vault's Projects",
 			check: func(t *testing.T, lines []string) {
 				t.Helper()
 
@@ -128,11 +129,43 @@ func TestVaultProfile(t *testing.T) {
 					}
 				}
 
+				require.Equal(t, []string{"owner @{HOME}/Documents/obsidian-vault-tech/Projects/** w,"}, writes)
+			},
+		},
+		{
+			name: "happy path - reads CPU info only to size the model's thread pools",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				var cpu []string
+				for _, rule := range apparmortest.FileRules(lines) {
+					if strings.Contains(rule, "/devices/system/cpu") {
+						cpu = append(cpu, rule)
+					}
+				}
+
 				require.Equal(t, []string{
-					"owner @{HOME}/Documents/obsidian-vault/Projects/** w,",
-					"owner @{HOME}/Documents/obsidian-vault/Learning/Security/*.md w,",
-					"owner @{HOME}/Documents/obsidian-vault/Ideas.md w,",
-				}, writes)
+					"@{sys}/devices/system/cpu/ r,",
+					"@{sys}/devices/system/cpu/** r,",
+				}, cpu)
+			},
+		},
+		{
+			name: "happy path - reads the search model without writing it",
+			check: func(t *testing.T, lines []string) {
+				t.Helper()
+
+				var models []string
+				for _, rule := range apparmortest.FileRules(lines) {
+					if strings.Contains(rule, "/.local/state/anchorhold/models") {
+						models = append(models, rule)
+					}
+				}
+
+				require.Equal(t, []string{
+					"owner @{HOME}/.local/state/anchorhold/models/ r,",
+					"owner @{HOME}/.local/state/anchorhold/models/** r,",
+				}, models)
 			},
 		},
 		{

@@ -335,8 +335,8 @@ func TestServer_Handle(t *testing.T) {
 		h := newHarness(t)
 		h.notes.results = []vault.SearchResult{
 			{Path: "Projects/A.md", Snippet: "a"},
-			{Path: "Journal/x.md", Snippet: "private"},
-			{Path: "Ideas.md", Snippet: "i"},
+			{Path: "Journal/x.md", Snippet: "j"},
+			{Path: "Projects/link.md", Snippet: "private"},
 		}
 
 		// when
@@ -346,7 +346,7 @@ func TestServer_Handle(t *testing.T) {
 		var hits []vault.SearchResult
 		require.False(t, result.IsError)
 		require.NoError(t, json.Unmarshal([]byte(result.Content[0].Text), &hits))
-		require.Equal(t, []vault.SearchResult{h.notes.results[0], h.notes.results[2]}, hits)
+		require.Equal(t, []vault.SearchResult{h.notes.results[0], h.notes.results[1]}, hits)
 		require.Equal(t, 50, h.notes.searchLimit)
 		require.Equal(t, []logs.GatewayEntry{entry("search", "", "allow")}, h.log.decisions())
 	})
@@ -387,7 +387,7 @@ func TestServer_Handle(t *testing.T) {
 		path     string
 		decision string
 	}{
-		{name: "error - get out of scope", path: "Journal/x.md", decision: "refuse-scope"},
+		{name: "error - get not markdown", path: "Projects/A.txt", decision: "refuse-scope"},
 		{name: "error - get traversal", path: "Projects/../Journal/x.md", decision: "refuse-traversal"},
 		{name: "error - get absolute", path: "/etc/passwd", decision: "refuse-absolute"},
 		{name: "error - get symlink", path: "Projects/link.md", decision: "refuse-symlink"},
@@ -567,7 +567,7 @@ func TestServer_Handle(t *testing.T) {
 	t.Run("happy path - get raw then write keeps the note", func(t *testing.T) {
 		// given
 		h := newHarness(t)
-		rel := "Learning/Security/command-injection.md"
+		rel := "Projects/command-injection.md"
 		fields := "class: command-injection\ncomfortable: true\ngrades:\n  - score: 3\n"
 		full := filepath.Join(h.root, filepath.FromSlash(rel))
 		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o700))
@@ -748,16 +748,6 @@ func TestServer_Handle(t *testing.T) {
 			name: "happy path - write append after newline",
 			args: map[string]any{"path": "Projects/C.md", "content": "new", "mode": "append"},
 			want: writeCall{rel: "Projects/C.md", content: stampedFor("C") + "old\nnew", mode: "overwrite"},
-		},
-		{
-			name: "happy path - write append lesson keeps typed frontmatter",
-			args: map[string]any{"path": "Learning/Security/xss.md", "content": "new", "mode": "append"},
-			want: writeCall{
-				rel: "Learning/Security/xss.md",
-				content: "---\nclass: xss\ncomfortable: true\ngrades:\n  - score: 3\n" +
-					"title: 'xena-vm: xss'\nsource: xena-vm\n---\n" + marker + "\nold\nnew",
-				mode: "overwrite",
-			},
 		},
 		{
 			name: "happy path - write append missing",
@@ -985,13 +975,13 @@ func TestServer_Handle(t *testing.T) {
 		require.NotContains(t, logged, "bytes")
 	})
 
-	t.Run("error - write reports", func(t *testing.T) {
+	t.Run("error - write lesson refused", func(t *testing.T) {
 		// given
 		h := newHarness(t)
-		path := "Projects/Xena/Reports/2026-W43.md"
+		path := "Learning/Security/xss.md"
 
 		// when
-		result := h.tool(t, "write_note", map[string]any{"path": path, "content": "x"})
+		result := h.tool(t, "write_note", map[string]any{"path": path, "content": "new", "mode": "append"})
 
 		// then
 		require.True(t, result.IsError)
