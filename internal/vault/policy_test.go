@@ -25,6 +25,7 @@ func newVault(t *testing.T) string {
 		"Projects/.obsidian/x.md",
 		"Learning/Security/Command-Injection.md",
 		"Learning/Networking/TLS.md",
+		"Projects.md",
 	}
 	for _, file := range files {
 		full := filepath.Join(root, filepath.FromSlash(file))
@@ -167,6 +168,7 @@ func TestPolicy_CheckWrite(t *testing.T) {
 		{name: "nested report", path: "Projects/Xena/Reports/sub/a.md"},
 		{name: "reports note", path: "Projects/Xena/Reports.md"},
 		{name: "reports prefix folder", path: "Projects/Xena/ReportsOld/a.md"},
+		{name: "projects note", path: "Projects.md", want: vault.ErrScope},
 		{name: "traversal", path: "../x.md", want: vault.ErrTraversal},
 		{name: "absolute", path: "/x.md", want: vault.ErrAbsolute},
 		{name: "symlink", path: "Projects/link.md", want: vault.ErrSymlink},

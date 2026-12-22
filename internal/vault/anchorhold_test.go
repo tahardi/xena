@@ -217,6 +217,28 @@ func TestAnchorhold_Root(t *testing.T) {
 		require.Equal(t, filepath.Join(home, "t"), got)
 	})
 
+	kept := []struct {
+		name string
+		path string
+	}{
+		{name: "happy path - absolute vault path kept", path: "/srv/t"},
+		{name: "happy path - other user's home path kept", path: "~other/t"},
+	}
+	for _, tt := range kept {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			t.Setenv("HOME", t.TempDir())
+			notes, _ := newFakeAnchorhold(t, `{"vaults":[{"name":"tech","path":"`+tt.path+`","shared":true}]}`, "0")
+
+			// when
+			got, err := notes.Root(t.Context())
+
+			// then
+			require.NoError(t, err)
+			require.Equal(t, tt.path, got)
+		})
+	}
+
 	rootErrors := []struct {
 		name  string
 		out   string

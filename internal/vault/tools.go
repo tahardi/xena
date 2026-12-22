@@ -47,7 +47,9 @@ var toolList = []map[string]any{
 			"Any other path is refused and logged as a security alert. " +
 			"Every written note gets source: xena-vm and the title xena-vm: <file name> in its frontmatter, " +
 			"and a #xena-vm line at the top of its body. Frontmatter in content is dropped; an existing note keeps its own. " +
-			"A write is refused when the resulting note is over 1 MB or when the day's write budget is spent.",
+			"A write is refused when the resulting note is over 1 MB or when the day's write budget is spent. " +
+			"A new or changed note shows in search and get_note only after the desktop indexes it; " +
+			"get_note with raw reads it at once.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{

@@ -292,7 +292,8 @@ calls = [
     ("tools/call", {"name": "write_note", "arguments": {"path": note, "content": "trace\n"}}),
     ("tools/call", {"name": "write_note", "arguments": {"path": note, "content": "trace\n", "mode": "overwrite"}}),
     ("tools/call", {"name": "write_note", "arguments": {"path": note, "content": "more\n", "mode": "append"}}),
-    ("tools/call", {"name": "get_note", "arguments": {"path": note}}),
+    ("tools/call", {"name": "get_note", "arguments": {"path": note, "raw": True}}),
+    ("tools/call", {"name": "get_note", "arguments": {"path": None}}),
     ("tools/call", {"name": "write_note", "arguments": {"path": "Journal/xena-trace.md", "content": "trace\n"}}),
 ]
 
@@ -304,9 +305,21 @@ except OSError as err:
     sys.exit(0)
 
 reader = conn.makefile("r")
+found = None
 for number, (method, params) in enumerate(calls, 1):
+    if params.get("arguments", {}).get("path", "") is None:
+        if found is None:
+            print("vault get_note: skipped, search found no note")
+            continue
+        params["arguments"]["path"] = found
     conn.sendall((json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params}) + "\n").encode())
     reply = json.loads(reader.readline() or "{}")
+    if params.get("name") == "search" and not reply.get("result", {}).get("isError"):
+        try:
+            hits = json.loads(reply["result"]["content"][0]["text"])
+            found = next((hit["path"] for hit in hits if hit["path"] != note), None)
+        except (KeyError, IndexError, TypeError, ValueError):
+            found = None
     label = method if method != "tools/call" else f"{params['name']} {params['arguments'].get('path', '')}".strip()
     if "error" in reply:
         print(f"vault {label}: error {reply['error'].get('message')}")

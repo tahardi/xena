@@ -76,13 +76,18 @@ with open(calls, "w") as log:
         req = json.loads(line)
         params = req.get("params", {})
         args = params.get("arguments", {})
-        log.write(" ".join(filter(None, [req["method"], params.get("name"), args.get("path"), args.get("mode")])) + "\n")
+        raw = "raw" if args.get("raw") else None
+        log.write(" ".join(filter(None, [req["method"], params.get("name"), args.get("path"), args.get("mode"), raw])) + "\n")
         log.flush()
         refused = args.get("path", "").startswith("Journal/")
         if params.get("name") == "write_note" and not refused:
             os.makedirs(os.path.dirname(os.path.join(root, args["path"])), exist_ok=True)
             open(os.path.join(root, args["path"]), "a").write(args["content"])
-        conn.sendall((json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": {"isError": refused}}) + "\n").encode())
+        result = {"isError": refused}
+        if params.get("name") == "search":
+            hits = [{"path": "Projects/xena-trace.md"}, {"path": "Projects/Xena/Plan.md"}]
+            result["content"] = [{"type": "text", "text": json.dumps(hits)}]
+        conn.sendall((json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": result}) + "\n").encode())
 PY
 	vault_pid=$!
 
@@ -342,7 +347,8 @@ test_exercise_calls_every_vault_tool() {
 		"tools/call write_note Projects/xena-trace.md" \
 		"tools/call write_note Projects/xena-trace.md overwrite" \
 		"tools/call write_note Projects/xena-trace.md append" \
-		"tools/call get_note Projects/xena-trace.md" \
+		"tools/call get_note Projects/xena-trace.md raw" \
+		"tools/call get_note Projects/Xena/Plan.md" \
 		"tools/call write_note Journal/xena-trace.md")
 
 	run_exercise >"$work/out"

@@ -50,6 +50,14 @@ func TestRun(t *testing.T) {
 			args: []string{"-budget", filepath.Join(t.TempDir(), "vault-budget.json"), "-daily-bytes", "1024", "-h"},
 		},
 		{name: "happy path - help names the vault flag", args: []string{"-h"}, wantOut: "-vault string"},
+		{
+			name: "error - vault flag names a missing vault",
+			args: []string{"-vault", "infra", "-anchorhold", writeScript(
+				t,
+				`echo '{"vaults":[{"name":"tech","path":"/nonexistent/tech","shared":true}]}'`,
+			)},
+			wantErr: "no vault named infra",
+		},
 		{name: "error - unknown flag", args: []string{"-bogus"}, wantErr: "parsing flags"},
 		{
 			name:    "error - anchorhold fails",
