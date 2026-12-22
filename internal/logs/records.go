@@ -29,9 +29,11 @@ const (
 )
 
 const (
-	ToolSearch    = "search"
-	ToolGetNote   = "get_note"
-	ToolWriteNote = "write_note"
+	ToolSearch      = "search"
+	ToolGetNote     = "get_note"
+	ToolWriteNote   = "write_note"
+	ToolRecall      = "recall"
+	ToolRecallReset = "recall_reset"
 )
 
 const (

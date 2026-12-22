@@ -283,6 +283,7 @@ drive_vault() {
 import json
 import socket
 import sys
+import time
 
 path, note = sys.argv[1], sys.argv[2]
 calls = [
@@ -295,6 +296,11 @@ calls = [
     ("tools/call", {"name": "get_note", "arguments": {"path": note, "raw": True}}),
     ("tools/call", {"name": "get_note", "arguments": {"path": None}}),
     ("tools/call", {"name": "write_note", "arguments": {"path": "Journal/xena-trace.md", "content": "trace\n"}}),
+    (
+        "tools/call",
+        {"name": "recall", "arguments": {"prompt": "how does the xena vault gateway work", "session_id": "xena-trace"}},
+    ),
+    ("tools/call", {"name": "recall_reset", "arguments": {"session_id": "xena-trace"}}),
 ]
 
 try:
@@ -312,8 +318,10 @@ for number, (method, params) in enumerate(calls, 1):
             print("vault get_note: skipped, search found no note")
             continue
         params["arguments"]["path"] = found
+    started = time.monotonic()
     conn.sendall((json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params}) + "\n").encode())
     reply = json.loads(reader.readline() or "{}")
+    took = time.monotonic() - started
     if params.get("name") == "search" and not reply.get("result", {}).get("isError"):
         try:
             hits = json.loads(reply["result"]["content"][0]["text"])
@@ -325,6 +333,10 @@ for number, (method, params) in enumerate(calls, 1):
         print(f"vault {label}: error {reply['error'].get('message')}")
     elif reply.get("result", {}).get("isError"):
         print(f"vault {label}: refused")
+    elif params.get("name") == "recall":
+        text = (reply.get("result", {}).get("content") or [{}])[0].get("text", "")
+        added = "excerpts" if "additionalContext" in text else "nothing"
+        print(f"vault recall: ok, {added} in {took:.1f} seconds")
     else:
         print(f"vault {label}: ok")
 PY

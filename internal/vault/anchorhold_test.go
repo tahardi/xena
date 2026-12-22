@@ -69,6 +69,34 @@ func TestAnchorhold_Search(t *testing.T) {
 		}, got)
 	})
 
+	t.Run("happy path - semantic search", func(t *testing.T) {
+		// given
+		out := `[{"path":"Learning/a.md","heading":"H","similarity":0.61,"snippet":"s"}]`
+		notes, dir := newFakeAnchorhold(t, out, "0")
+
+		// when
+		got, err := notes.Semantic(t.Context(), "q", 3)
+
+		// then
+		require.NoError(t, err)
+		require.Equal(t, []string{"search", "--json", "-n", "3", "--semantic", "--vault", "tech", "--", "q"}, readFakeArgs(t, dir))
+		require.Equal(t, []vault.SearchResult{
+			{Path: "Learning/a.md", Heading: "H", Snippet: "s", Similarity: new(0.61)},
+		}, got)
+	})
+
+	t.Run("error - semantic search non-zero exit", func(t *testing.T) {
+		// given
+		notes, _ := newFakeAnchorhold(t, "secret stdout", "2")
+
+		// when
+		_, err := notes.Semantic(t.Context(), "q", 3)
+
+		// then
+		require.True(t, strings.HasPrefix(err.Error(), "searching notes"))
+		require.NotContains(t, err.Error(), "secret stdout")
+	})
+
 	t.Run("error - bad json", func(t *testing.T) {
 		// given
 		notes, _ := newFakeAnchorhold(t, "not json secret", "0")
@@ -280,6 +308,42 @@ func TestAnchorhold_Root(t *testing.T) {
 			if tt.want != "" {
 				require.True(t, strings.HasPrefix(err.Error(), tt.want), err.Error())
 			}
+		})
+	}
+}
+
+func TestAnchorhold_MinSimilarity(t *testing.T) {
+	tests := []struct {
+		name    string
+		out     string
+		exit    string
+		want    float64
+		wantErr bool
+	}{
+		{name: "happy path - reads the recall threshold", out: `{"recall":{"min_similarity":0.45}}`, exit: "0", want: 0.45},
+		{name: "error - no recall threshold", out: `{"recall":{}}`, exit: "0", wantErr: true},
+		{name: "error - bad json", out: "not json secret", exit: "0", wantErr: true},
+		{name: "error - non-zero exit", out: "secret", exit: "2", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			notes, dir := newFakeAnchorhold(t, tt.out, tt.exit)
+
+			// when
+			got, err := notes.MinSimilarity(t.Context())
+
+			// then
+			if tt.wantErr {
+				require.Error(t, err)
+				require.True(t, strings.HasPrefix(err.Error(), "reading recall threshold"), err.Error())
+				require.NotContains(t, err.Error(), "secret")
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, []string{"config", "show", "--json"}, readFakeArgs(t, dir))
+			require.InDelta(t, tt.want, got, 1e-9)
 		})
 	}
 }

@@ -72,6 +72,14 @@ func TestRun(t *testing.T) {
 			)},
 			wantErr: "resolving vault root",
 		},
+		{
+			name: "error - no recall threshold",
+			args: []string{"-anchorhold", writeScript(
+				t,
+				`echo '{"vaults":[{"name":"tech","path":"`+t.TempDir()+`","shared":true}],"recall":{}}'`,
+			)},
+			wantErr: "reading recall threshold",
+		},
 	}
 
 	for _, tt := range tests {

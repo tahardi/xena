@@ -81,14 +81,21 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 		return fmt.Errorf("resolving vault root: %w", err)
 	}
 
+	minSimilarity, err := notes.MinSimilarity(ctx)
+	if err != nil {
+		return err
+	}
+
 	ln, err := listen(ctx, *socket)
 	if err != nil {
 		return err
 	}
 
+	policy := vault.NewPolicy(resolved)
 	server := &vault.Server{
-		Policy:    vault.NewPolicy(resolved),
+		Policy:    policy,
 		Notes:     notes,
+		Recall:    vault.NewRecall(notes, policy, *vaultName, minSimilarity),
 		Log:       &logs.Writer{Dir: config.GatewayLogDir(), Name: "vault"},
 		Limit:     vault.NewBucket(rate, burst, time.Now),
 		LogLimit:  vault.NewBucket(rate, burst, time.Now),
