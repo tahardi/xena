@@ -78,7 +78,7 @@ func TestRun(t *testing.T) {
 				t,
 				`echo '{"vaults":[{"name":"tech","path":"`+t.TempDir()+`","shared":true}],"recall":{}}'`,
 			)},
-			wantErr: "reading recall threshold",
+			wantErr: "reading recall settings",
 		},
 	}
 

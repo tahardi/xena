@@ -188,7 +188,7 @@ func newHarness(t *testing.T) *harness {
 	server := &vault.Server{
 		Policy:    policy,
 		Notes:     h.notes,
-		Recall:    vault.NewRecall(h.notes, policy, "tech", 0.5),
+		Recall:    vault.NewRecall(h.notes, policy, "tech", vault.RecallSettings{Enabled: true, MinSimilarity: 0.5}),
 		Log:       h.log,
 		Limit:     vault.NewBucket(10, 10, clock),
 		LogLimit:  vault.NewBucket(10, 10, clock),

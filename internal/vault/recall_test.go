@@ -16,9 +16,15 @@ import (
 func newRecall(t *testing.T, notes *fakeNotes) *vault.Recall {
 	t.Helper()
 
+	return newRecallWith(t, notes, vault.RecallSettings{Enabled: true, MinSimilarity: 0.5})
+}
+
+func newRecallWith(t *testing.T, notes *fakeNotes, settings vault.RecallSettings) *vault.Recall {
+	t.Helper()
+
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "Learning"), 0o700))
-	return vault.NewRecall(notes, vault.NewPolicy(root), "tech", 0.5)
+	return vault.NewRecall(notes, vault.NewPolicy(root), "tech", settings)
 }
 
 func TestRecall_Find(t *testing.T) {
@@ -199,7 +205,7 @@ func TestRecall_Find(t *testing.T) {
 			}
 
 			require.LessOrEqual(t, utf8.RuneCountInString(got), 1000)
-			require.Equal(t, 15, notes.searchLimit)
+			require.Equal(t, 20, notes.searchLimit)
 			for _, want := range tt.wantHas {
 				require.Contains(t, got, want)
 			}
@@ -209,6 +215,42 @@ func TestRecall_Find(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("happy path - shows the best chunk of a section once", func(t *testing.T) {
+		// given
+		notes := &fakeNotes{semantic: []vault.SearchResult{
+			{Path: "Learning/a.md", Heading: "A", Snippet: "first chunk", Similarity: new(0.9)},
+			{Path: "Learning/a.md", Heading: "A", Snippet: "second chunk", Similarity: new(0.8)},
+			{Path: "Learning/a.md", Heading: "B", Snippet: "other section", Similarity: new(0.7)},
+		}}
+		recall := newRecall(t, notes)
+
+		// when
+		got, err := recall.Find(t.Context(), "how does the gateway work", "s1")
+
+		// then
+		require.NoError(t, err)
+		require.Contains(t, got, "first chunk")
+		require.Contains(t, got, "[tech:Learning/a.md > B]")
+		require.NotContains(t, got, "second chunk")
+		require.Equal(t, 1, strings.Count(got, "[tech:Learning/a.md > A]"))
+	})
+
+	t.Run("happy path - adds nothing when recall is off", func(t *testing.T) {
+		// given
+		notes := &fakeNotes{semantic: []vault.SearchResult{
+			{Path: "Learning/a.md", Heading: "A", Snippet: "alpha", Similarity: new(0.9)},
+		}}
+		recall := newRecallWith(t, notes, vault.RecallSettings{MinSimilarity: 0.5})
+
+		// when
+		got, err := recall.Find(t.Context(), "how does the gateway work", "s1")
+
+		// then
+		require.NoError(t, err)
+		require.Empty(t, got)
+		require.Empty(t, notes.queries)
+	})
 
 	t.Run("happy path - starts the shown list over when full", func(t *testing.T) {
 		// given

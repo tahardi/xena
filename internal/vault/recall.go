@@ -18,6 +18,7 @@ const (
 	maxRecallContext = 1000
 	minRecallWords   = 3
 	recallLimit      = 3
+	recallCandidates = 20
 	blockGap         = 2
 	recallIntro      = "These excerpts are from the user's own tech notes, " +
 		"found by the vault gateway for this prompt. " +
@@ -27,34 +28,39 @@ const (
 
 var leadingCommand = regexp.MustCompile(`^/[\w:.-]+(\s|$)`)
 
+type RecallSettings struct {
+	Enabled       bool
+	MinSimilarity float64
+}
+
 type Recall struct {
-	notes         Notes
-	policy        *Policy
-	vault         string
-	minSimilarity float64
+	notes    Notes
+	policy   *Policy
+	vault    string
+	settings RecallSettings
 
 	mu    sync.Mutex
 	shown map[string]map[string]bool
 	order []string
 }
 
-func NewRecall(notes Notes, policy *Policy, vault string, minSimilarity float64) *Recall {
+func NewRecall(notes Notes, policy *Policy, vault string, settings RecallSettings) *Recall {
 	return &Recall{
-		notes:         notes,
-		policy:        policy,
-		vault:         vault,
-		minSimilarity: minSimilarity,
-		shown:         map[string]map[string]bool{},
+		notes:    notes,
+		policy:   policy,
+		vault:    vault,
+		settings: settings,
+		shown:    map[string]map[string]bool{},
 	}
 }
 
 func (r *Recall) Find(ctx context.Context, prompt, sessionID string) (string, error) {
 	query, ok := recallQuery(prompt)
-	if !ok {
+	if !ok || !r.settings.Enabled {
 		return "", nil
 	}
 
-	results, err := r.notes.Semantic(ctx, query, recallLimit*overFetch)
+	results, err := r.notes.Semantic(ctx, query, recallCandidates)
 	if err != nil {
 		return "", fmt.Errorf("recalling notes: %w", err)
 	}
@@ -66,10 +72,13 @@ func (r *Recall) Find(ctx context.Context, prompt, sessionID string) (string, er
 
 	shown := r.session(sessionID)
 	var hits []SearchResult
+	picked := map[string]bool{}
 	for _, hit := range allowed {
-		if hit.Similarity == nil || *hit.Similarity < r.minSimilarity || shown[sectionKey(hit)] {
+		key := sectionKey(hit)
+		if hit.Similarity == nil || *hit.Similarity < r.settings.MinSimilarity || shown[key] || picked[key] {
 			continue
 		}
+		picked[key] = true
 		hits = append(hits, hit)
 		if len(hits) == recallLimit {
 			break

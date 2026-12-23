@@ -27,6 +27,7 @@ var (
 	errNoVault      = errors.New("no vault named")
 	errNotShared    = errors.New("vault is not shared")
 	errNoThreshold  = errors.New("no recall.min_similarity")
+	errNoSwitch     = errors.New("no recall.enabled")
 )
 
 type Anchorhold struct {
@@ -40,7 +41,7 @@ func (a Anchorhold) Search(ctx context.Context, query string, limit int) ([]Sear
 }
 
 func (a Anchorhold) Semantic(ctx context.Context, query string, limit int) ([]SearchResult, error) {
-	return a.search(ctx, "search", "--json", "-n", strconv.Itoa(limit), "--semantic", "--vault", a.Vault, "--", query)
+	return a.search(ctx, "search", "--json", "-n", strconv.Itoa(limit), "--semantic", "--chunks", "--vault", a.Vault, "--", query)
 }
 
 func (a Anchorhold) Get(ctx context.Context, rel string) (Note, error) {
@@ -106,25 +107,30 @@ func (a Anchorhold) Root(ctx context.Context) (string, error) {
 	return "", fmt.Errorf("reading vault root: %w %s", errNoVault, a.Vault)
 }
 
-func (a Anchorhold) MinSimilarity(ctx context.Context) (float64, error) {
+func (a Anchorhold) RecallSettings(ctx context.Context) (RecallSettings, error) {
 	out, err := a.run(ctx, "", "config", "show", "--json")
 	if err != nil {
-		return 0, fmt.Errorf("reading recall threshold: %w", err)
+		return RecallSettings{}, fmt.Errorf("reading recall settings: %w", err)
 	}
 
 	var config struct {
 		Recall struct {
+			Enabled       *bool    `json:"enabled"`
 			MinSimilarity *float64 `json:"min_similarity"`
 		} `json:"recall"`
 	}
 	if err := json.Unmarshal(out, &config); err != nil {
-		return 0, fmt.Errorf("reading recall threshold: %w", err)
+		return RecallSettings{}, fmt.Errorf("reading recall settings: %w", err)
+	}
+
+	if config.Recall.Enabled == nil {
+		return RecallSettings{}, fmt.Errorf("reading recall settings: %w", errNoSwitch)
 	}
 
 	if config.Recall.MinSimilarity == nil {
-		return 0, fmt.Errorf("reading recall threshold: %w", errNoThreshold)
+		return RecallSettings{}, fmt.Errorf("reading recall settings: %w", errNoThreshold)
 	}
-	return *config.Recall.MinSimilarity, nil
+	return RecallSettings{Enabled: *config.Recall.Enabled, MinSimilarity: *config.Recall.MinSimilarity}, nil
 }
 
 func (a Anchorhold) search(ctx context.Context, args ...string) ([]SearchResult, error) {
