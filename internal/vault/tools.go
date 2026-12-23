@@ -64,6 +64,31 @@ var toolList = []map[string]any{
 			"required": []string{"path", "content"},
 		},
 	},
+	{
+		"name": logs.ToolRecall,
+		"description": "Called by the VM's prompt hook, not by Claude. Do not call this tool. " +
+			"Returns up to three tech-vault excerpts related to the prompt that this session has not been shown yet.",
+		"inputSchema": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"prompt":     map[string]any{"type": "string"},
+				"session_id": map[string]any{"type": "string", "maxLength": maxSessionBytes},
+			},
+			"required": []string{"prompt", "session_id"},
+		},
+	},
+	{
+		"name": logs.ToolRecallReset,
+		"description": "Called by the VM's session hook, not by Claude. Do not call this tool. " +
+			"Forgets what a session was shown.",
+		"inputSchema": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"session_id": map[string]any{"type": "string", "maxLength": maxSessionBytes},
+			},
+			"required": []string{"session_id"},
+		},
+	},
 }
 
 type toolCall struct {

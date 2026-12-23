@@ -43,11 +43,14 @@ type writeCall struct {
 type fakeNotes struct {
 	mu          sync.Mutex
 	results     []vault.SearchResult
+	semantic    []vault.SearchResult
 	note        vault.Note
 	searchErr   error
 	getErr      error
 	writeErr    error
 	searchLimit int
+	semanticErr error
+	queries     []string
 	gets        []string
 	writes      []writeCall
 }
@@ -58,6 +61,15 @@ func (f *fakeNotes) Search(_ context.Context, _ string, limit int) ([]vault.Sear
 
 	f.searchLimit = limit
 	return f.results, f.searchErr
+}
+
+func (f *fakeNotes) Semantic(_ context.Context, query string, limit int) ([]vault.SearchResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.queries = append(f.queries, query)
+	f.searchLimit = limit
+	return f.semantic, f.semanticErr
 }
 
 func (f *fakeNotes) Get(_ context.Context, rel string) (vault.Note, error) {
@@ -172,9 +184,11 @@ func newHarness(t *testing.T) *harness {
 		notes:     &fakeNotes{},
 		log:       &fakeLog{},
 	}
+	policy := vault.NewPolicy(root)
 	server := &vault.Server{
-		Policy:    vault.NewPolicy(root),
+		Policy:    policy,
 		Notes:     h.notes,
+		Recall:    vault.NewRecall(h.notes, policy, "tech", vault.RecallSettings{Enabled: true, MinSimilarity: 0.5}),
 		Log:       h.log,
 		Limit:     vault.NewBucket(10, 10, clock),
 		LogLimit:  vault.NewBucket(10, 10, clock),
@@ -320,14 +334,14 @@ func TestServer_Handle(t *testing.T) {
 			} `json:"tools"`
 		}
 		require.NoError(t, json.Unmarshal(reply.Result, &result))
-		require.Len(t, result.Tools, 3)
+		require.Len(t, result.Tools, 5)
 
 		names := make([]string, 0, len(result.Tools))
 		for _, tool := range result.Tools {
 			names = append(names, tool.Name)
 			require.Equal(t, "object", tool.InputSchema.Type)
 		}
-		require.Equal(t, []string{"search", "get_note", "write_note"}, names)
+		require.Equal(t, []string{"search", "get_note", "write_note", "recall", "recall_reset"}, names)
 	})
 
 	t.Run("happy path - search filters", func(t *testing.T) {
@@ -364,6 +378,94 @@ func TestServer_Handle(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(result.Content[0].Text), &hits))
 		require.Len(t, hits, 1)
 		require.Equal(t, 5, h.notes.searchLimit)
+	})
+
+	t.Run("happy path - recall returns context", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		h.notes.semantic = []vault.SearchResult{
+			{Path: "Learning/Security/xss.md", Heading: "XSS", Snippet: "escape output", Similarity: new(0.9)},
+		}
+
+		// when
+		result := h.tool(t, "recall", map[string]any{"prompt": "how do I stop xss", "session_id": "s1"})
+
+		// then
+		var reply struct {
+			HookSpecificOutput struct {
+				HookEventName     string `json:"hookEventName"`
+				AdditionalContext string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		require.False(t, result.IsError)
+		require.NoError(t, json.Unmarshal([]byte(result.Content[0].Text), &reply))
+		require.Equal(t, "UserPromptSubmit", reply.HookSpecificOutput.HookEventName)
+		require.Contains(
+			t,
+			reply.HookSpecificOutput.AdditionalContext,
+			"[tech:Learning/Security/xss.md > XSS]\nescape output",
+		)
+		require.Equal(t, []string{"how do I stop xss"}, h.notes.queries)
+		require.Equal(t, []logs.GatewayEntry{entry("recall", "", "allow")}, h.log.decisions())
+	})
+
+	t.Run("happy path - recall with nothing found", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+
+		// when
+		result := h.tool(t, "recall", map[string]any{"prompt": "how do I stop xss", "session_id": "s1"})
+
+		// then
+		require.False(t, result.IsError)
+		require.Equal(t, "{}", result.Content[0].Text)
+	})
+
+	t.Run("happy path - recall failure adds nothing", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		h.notes.semanticErr = errAnchorhold
+
+		// when
+		result := h.tool(t, "recall", map[string]any{"prompt": "how do I stop xss", "session_id": "s1"})
+
+		// then
+		require.False(t, result.IsError)
+		require.Equal(t, "{}", result.Content[0].Text)
+		require.Contains(t, h.logged.String(), "recalling notes")
+	})
+
+	t.Run("happy path - recall reset shows a section again", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		h.notes.semantic = []vault.SearchResult{{Path: "Learning/Security/xss.md", Snippet: "s", Similarity: new(0.9)}}
+		args := map[string]any{"prompt": "how do I stop xss", "session_id": "s1"}
+		require.NotEqual(t, "{}", h.tool(t, "recall", args).Content[0].Text)
+		require.Equal(t, "{}", h.tool(t, "recall", args).Content[0].Text)
+
+		// when
+		reset := h.tool(t, "recall_reset", map[string]any{"session_id": "s1"})
+
+		// then
+		require.False(t, reset.IsError)
+		require.Equal(t, "{}", reset.Content[0].Text)
+		require.NotEqual(t, "{}", h.tool(t, "recall", args).Content[0].Text)
+	})
+
+	t.Run("error - recall refused when rate limited", func(t *testing.T) {
+		// given
+		h := newHarness(t)
+		for range 10 {
+			require.False(t, h.tool(t, "recall_reset", map[string]any{"session_id": "s1"}).IsError)
+		}
+
+		// when
+		result := h.tool(t, "recall", map[string]any{"prompt": "how do I stop xss", "session_id": "s1"})
+
+		// then
+		require.True(t, result.IsError)
+		require.Equal(t, "refused: refuse-rate", result.Content[0].Text)
+		require.Empty(t, h.notes.queries)
 	})
 
 	t.Run("happy path - get", func(t *testing.T) {
@@ -1208,6 +1310,14 @@ func TestServer_Handle(t *testing.T) {
 		{name: "error - search limit zero", tool: "search", args: map[string]any{"query": "q", "limit": 0}},
 		{name: "error - search limit too high", tool: "search", args: map[string]any{"query": "q", "limit": 21}},
 		{name: "error - write missing content", tool: "write_note", args: map[string]any{"path": "Projects/A.md"}},
+		{name: "error - recall missing prompt", tool: "recall", args: map[string]any{"session_id": "s1"}},
+		{name: "error - recall missing session", tool: "recall", args: map[string]any{"prompt": "how do I stop xss"}},
+		{
+			name: "error - recall oversize session",
+			tool: "recall",
+			args: map[string]any{"prompt": "how do I stop xss", "session_id": strings.Repeat("s", 65)},
+		},
+		{name: "error - recall reset missing session", tool: "recall_reset", args: map[string]any{}},
 	}
 	for _, tt := range badArgs {
 		t.Run(tt.name, func(t *testing.T) {

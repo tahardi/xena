@@ -64,9 +64,41 @@ func TestAnchorhold_Search(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []string{"search", "--json", "-n", "7", "--vault", "tech", "--", "-q"}, readFakeArgs(t, dir))
 		require.Equal(t, []vault.SearchResult{
-			{Path: "Projects/a.md", Title: "A", Heading: "H", Snippet: "s"},
+			{Path: "Projects/a.md", Title: "A", Heading: "H", Snippet: "s", Tags: []string{}},
 			{Path: "Ideas.md", Title: "Ideas", Snippet: "t"},
 		}, got)
+	})
+
+	t.Run("happy path - semantic search", func(t *testing.T) {
+		// given
+		out := `[{"path":"Learning/a.md","heading":"H","similarity":0.61,"snippet":"s"}]`
+		notes, dir := newFakeAnchorhold(t, out, "0")
+
+		// when
+		got, err := notes.Semantic(t.Context(), "q", 3)
+
+		// then
+		require.NoError(t, err)
+		require.Equal(
+			t,
+			[]string{"search", "--json", "-n", "3", "--semantic", "--chunks", "--vault", "tech", "--", "q"},
+			readFakeArgs(t, dir),
+		)
+		require.Equal(t, []vault.SearchResult{
+			{Path: "Learning/a.md", Heading: "H", Snippet: "s", Similarity: new(0.61)},
+		}, got)
+	})
+
+	t.Run("error - semantic search non-zero exit", func(t *testing.T) {
+		// given
+		notes, _ := newFakeAnchorhold(t, "secret stdout", "2")
+
+		// when
+		_, err := notes.Semantic(t.Context(), "q", 3)
+
+		// then
+		require.True(t, strings.HasPrefix(err.Error(), "searching notes"))
+		require.NotContains(t, err.Error(), "secret stdout")
 	})
 
 	t.Run("error - bad json", func(t *testing.T) {
@@ -280,6 +312,54 @@ func TestAnchorhold_Root(t *testing.T) {
 			if tt.want != "" {
 				require.True(t, strings.HasPrefix(err.Error(), tt.want), err.Error())
 			}
+		})
+	}
+}
+
+func TestAnchorhold_RecallSettings(t *testing.T) {
+	tests := []struct {
+		name    string
+		out     string
+		exit    string
+		want    vault.RecallSettings
+		wantErr bool
+	}{
+		{
+			name: "happy path - reads the recall settings",
+			out:  `{"recall":{"enabled":true,"min_similarity":0.45}}`,
+			exit: "0",
+			want: vault.RecallSettings{Enabled: true, MinSimilarity: 0.45},
+		},
+		{
+			name: "happy path - reads recall turned off",
+			out:  `{"recall":{"enabled":false,"min_similarity":0.45}}`,
+			exit: "0",
+			want: vault.RecallSettings{MinSimilarity: 0.45},
+		},
+		{name: "error - no recall threshold", out: `{"recall":{"enabled":true}}`, exit: "0", wantErr: true},
+		{name: "error - no recall switch", out: `{"recall":{"min_similarity":0.45}}`, exit: "0", wantErr: true},
+		{name: "error - bad json", out: "not json secret", exit: "0", wantErr: true},
+		{name: "error - non-zero exit", out: "secret", exit: "2", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			notes, dir := newFakeAnchorhold(t, tt.out, tt.exit)
+
+			// when
+			got, err := notes.RecallSettings(t.Context())
+
+			// then
+			if tt.wantErr {
+				require.Error(t, err)
+				require.True(t, strings.HasPrefix(err.Error(), "reading recall settings"), err.Error())
+				require.NotContains(t, err.Error(), "secret")
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, []string{"config", "show", "--json"}, readFakeArgs(t, dir))
+			require.Equal(t, tt.want, got)
 		})
 	}
 }

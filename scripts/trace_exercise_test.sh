@@ -89,6 +89,9 @@ with open(calls, "w") as log:
             if not os.environ.get("FAKE_SEARCH_ONLY_TRACE"):
                 hits.append({"path": "Projects/Xena/Plan.md"})
             result["content"] = [{"type": "text", "text": json.dumps(hits)}]
+        if params.get("name") == "recall":
+            context = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "x"}}
+            result["content"] = [{"type": "text", "text": json.dumps(context)}]
         conn.sendall((json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": result}) + "\n").encode())
 PY
 	vault_pid=$!
@@ -351,12 +354,15 @@ test_exercise_calls_every_vault_tool() {
 		"tools/call write_note Projects/xena-trace.md append" \
 		"tools/call get_note Projects/xena-trace.md raw" \
 		"tools/call get_note Projects/Xena/Plan.md" \
-		"tools/call write_note Journal/xena-trace.md")
+		"tools/call write_note Journal/xena-trace.md" \
+		"tools/call recall" \
+		"tools/call recall_reset")
 
 	run_exercise >"$work/out"
 
 	[[ "$(cat "$work/vault-calls")" == "$want" ]] || fail "vault calls: $(cat "$work/vault-calls")"
 	grep -qxF "vault write_note Journal/xena-trace.md: refused" "$work/out" || fail "journal write not refused"
+	grep -qE '^vault recall: ok, excerpts in [0-9]+\.[0-9] seconds$' "$work/out" || fail "recall not timed"
 }
 
 test_exercise_skips_the_search_read_without_another_note() {
@@ -371,7 +377,9 @@ test_exercise_skips_the_search_read_without_another_note() {
 		"tools/call write_note Projects/xena-trace.md overwrite" \
 		"tools/call write_note Projects/xena-trace.md append" \
 		"tools/call get_note Projects/xena-trace.md raw" \
-		"tools/call write_note Journal/xena-trace.md")
+		"tools/call write_note Journal/xena-trace.md" \
+		"tools/call recall" \
+		"tools/call recall_reset")
 
 	run_exercise >"$work/out"
 

@@ -56,6 +56,7 @@ type recordWriter interface {
 type Server struct {
 	Policy    *Policy
 	Notes     Notes
+	Recall    *Recall
 	Log       recordWriter
 	Limit     *Bucket
 	LogLimit  *Bucket
@@ -207,6 +208,10 @@ func (s *Server) callTool(ctx context.Context, params json.RawMessage) toolResul
 		return s.getNote(ctx, call.Arguments)
 	case logs.ToolWriteNote:
 		return s.writeNote(ctx, call.Arguments)
+	case logs.ToolRecall:
+		return s.recall(ctx, call.Arguments)
+	case logs.ToolRecallReset:
+		return s.recallReset(call.Arguments)
 	default:
 		return s.refuse(call.Name, "", logs.DecisionRefuseScope)
 	}
@@ -367,6 +372,48 @@ func (s *Server) writeNote(ctx context.Context, raw json.RawMessage) toolResult 
 		return textResult("anchorhold failed", true)
 	}
 	return textResult("written", false)
+}
+
+func (s *Server) recall(ctx context.Context, raw json.RawMessage) toolResult {
+	var args struct {
+		Prompt    *string `json:"prompt"`
+		SessionID *string `json:"session_id"`
+	}
+	if json.Unmarshal(raw, &args) != nil || args.Prompt == nil || !validSession(args.SessionID) {
+		return s.refuse(logs.ToolRecall, "", logs.DecisionRefuseScope)
+	}
+
+	s.log(logs.ToolRecall, "", logs.DecisionAllow)
+
+	found, err := s.Recall.Find(ctx, *args.Prompt, *args.SessionID)
+	if err != nil {
+		s.Logger.Warn("recalling notes", "error", err)
+		return textResult("{}", false)
+	}
+
+	if found == "" {
+		return textResult("{}", false)
+	}
+	return jsonResult(map[string]any{
+		"hookSpecificOutput": map[string]string{"hookEventName": "UserPromptSubmit", "additionalContext": found},
+	})
+}
+
+func (s *Server) recallReset(raw json.RawMessage) toolResult {
+	var args struct {
+		SessionID *string `json:"session_id"`
+	}
+	if json.Unmarshal(raw, &args) != nil || !validSession(args.SessionID) {
+		return s.refuse(logs.ToolRecallReset, "", logs.DecisionRefuseScope)
+	}
+
+	s.log(logs.ToolRecallReset, "", logs.DecisionAllow)
+	s.Recall.Reset(*args.SessionID)
+	return textResult("{}", false)
+}
+
+func validSession(id *string) bool {
+	return id != nil && *id != "" && len(*id) <= maxSessionBytes
 }
 
 func (s *Server) refuse(tool, rel, decision string) toolResult {
