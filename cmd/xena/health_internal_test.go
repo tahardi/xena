@@ -71,6 +71,7 @@ func TestDefaultChecks(t *testing.T) {
 				configDir = "../../config"
 			}
 			t.Setenv("XENA_REPO_CONFIG_DIR", configDir)
+			setAppConfig(t)
 
 			// when
 			checks := defaultChecks(slog.New(slog.DiscardHandler))

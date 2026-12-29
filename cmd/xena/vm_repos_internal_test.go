@@ -15,6 +15,14 @@ const (
 	testAppConfig = "version: 1\napp_id: 1\ninstallation_id: 2\nrepos:\n  - maple\n  - xena\n"
 )
 
+func setAppConfig(t *testing.T) {
+	t.Helper()
+
+	dir := t.TempDir()
+	t.Setenv("XENA_CONFIG_DIR", dir)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "github-app.yaml"), []byte(testAppConfig), 0o640))
+}
+
 func TestAppRepos(t *testing.T) {
 	tests := []struct {
 		name  string
