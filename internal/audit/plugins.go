@@ -18,11 +18,10 @@ const (
 	vmDotclaudeDir = "/usr/local/share/dotclaude"
 	maxPluginItems = 100
 	maxOutputShown = 200
+	vmRebuildHint  = "a vm built before python3-yaml was added needs make vm-rebuild"
 )
 
-var errEmptyReport = errors.New(
-	"the vm plugin checker printed nothing; a vm built before python3-yaml was added needs make vm-rebuild",
-)
+var errEmptyReport = errors.New("the plugin checker printed nothing")
 
 type pluginReport struct {
 	Drift    []pluginItem `json:"drift"`
@@ -78,8 +77,12 @@ func (p *Plugins) Run(ctx context.Context) ([]Finding, error) {
 	}
 
 	vmFindings, err := pluginFindings("vm", out, "In the VM: "+pluginFix(vmDotclaudeDir, "vm"))
+	if errors.Is(err, errEmptyReport) {
+		return findings, fmt.Errorf("parsing vm plugin check: %w; %s", err, vmRebuildHint)
+	}
+
 	if err != nil {
-		return findings, fmt.Errorf("parsing vm plugin check: %w", err)
+		return findings, fmt.Errorf("parsing vm plugin check: %s: %w", shownOutput(out), err)
 	}
 
 	return append(findings, vmFindings...), nil

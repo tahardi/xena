@@ -105,6 +105,12 @@ func TestPlugins_Run(t *testing.T) {
 			errText:   `parsing desktop plugin check: "check_plugins: reading allowlist: no yaml"`,
 		},
 		{
+			name:      "error - empty desktop reply",
+			dotclaude: dotclaude,
+			desktop:   fakeResult{},
+			errText:   `parsing desktop plugin check: "": the plugin checker printed nothing`,
+		},
+		{
 			name:      "error - desktop checker did not start",
 			dotclaude: dotclaude,
 			desktop:   fakeResult{err: errBroken},
@@ -116,7 +122,7 @@ func TestPlugins_Run(t *testing.T) {
 			dotclaude: dotclaude,
 			desktop:   fakeResult{out: clean},
 			vm:        fakeVM{"health": healthy, "guard plugins-check": {out: ""}},
-			errText:   "parsing vm plugin check: the vm plugin checker printed nothing",
+			errText:   "parsing vm plugin check: the plugin checker printed nothing; a vm built before python3-yaml",
 		},
 		{
 			name:      "error - vm guard fails",
