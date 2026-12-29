@@ -5,3 +5,4 @@ min_ubuntu_version: "26.04"
 gh_scopes: [repo, read:org]
 extra_listeners: []
 check_timeout: 2m
+dotclaude: /home/example/Documents/code/dotclaude

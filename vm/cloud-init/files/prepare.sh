@@ -28,6 +28,7 @@ apt-get install -y -o Dpkg::Options::=--force-confold \
 	make \
 	g++ \
 	python3 \
+	python3-yaml \
 	tigervnc-standalone-server \
 	openbox \
 	fonts-dejavu-core \

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -168,6 +169,25 @@ func TestDefaultAuditDeps(t *testing.T) {
 		require.NotEmpty(t, deps.Checks)
 	})
 
+	t.Run("happy path - plugin, token and vm checks wired", func(t *testing.T) {
+		// given
+		dir := t.TempDir()
+		t.Setenv("XENA_CONFIG_DIR", dir)
+		t.Setenv("XENA_REPO_CONFIG_DIR", t.TempDir())
+		writeAuditConfig(t, dir, "dotclaude: "+t.TempDir()+"\n")
+
+		// when
+		deps, err := defaultAuditDeps(t.Context())
+
+		// then
+		require.NoError(t, err)
+		names := make([]string, 0, len(deps.Checks))
+		for _, c := range deps.Checks {
+			names = append(names, c.Name())
+		}
+		require.Equal(t, []string{"plugins", "tokens", "vm-dotclaude"}, names[len(names)-3:])
+	})
+
 	t.Run("error - malformed vm config", func(t *testing.T) {
 		// given
 		dir := t.TempDir()
@@ -186,14 +206,16 @@ func TestDefaultAuditDeps(t *testing.T) {
 	})
 }
 
-func writeAuditConfig(t *testing.T, dir string) {
+func writeAuditConfig(t *testing.T, dir string, extra ...string) {
 	t.Helper()
 
+	t.Setenv("XENA_STATE_DIR", t.TempDir())
 	auditYAML := "version: 1\n" +
 		"vault: " + t.TempDir() + "\n" +
 		"claude_code_version: \"2.0.0\"\n" +
 		"min_ubuntu_version: \"26.04\"\n" +
 		"gh_scopes: [repo]\n" +
-		"check_timeout: 30s\n"
+		"check_timeout: 30s\n" +
+		strings.Join(extra, "")
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "audit.yaml"), []byte(auditYAML), 0o600))
 }
