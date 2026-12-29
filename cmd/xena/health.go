@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"text/tabwriter"
 	"time"
 
@@ -21,7 +20,7 @@ const tablePadding = 2
 
 func defaultChecks(logger *slog.Logger) []health.Check {
 	var vmName string
-	vmConfig, vmErr := config.LoadVM(filepath.Join(config.RepoConfigDir(), "vm.yaml"))
+	vmConfig, vmErr := loadVMConfig()
 	if vmErr != nil {
 		logger.Warn("loading vm config", "error", vmErr)
 	} else {

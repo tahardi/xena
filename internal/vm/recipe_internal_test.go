@@ -180,11 +180,12 @@ func TestNewRecipe(t *testing.T) {
 			cfg, err := config.LoadVM("../../config/vm.yaml")
 			require.NoError(t, err)
 
+			cfg.Repos = []string{"tahardi/xena", "tahardi/maple"}
+
 			keys := testKeys(t)
 			before, err := NewRecipe(cfg, keys[0], keys[1], keys[2])
 			require.NoError(t, err)
 
-			cfg.Repos = slices.Clone(cfg.Repos)
 			tt.change(&cfg, &keys)
 
 			// when

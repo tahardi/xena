@@ -90,7 +90,7 @@ func runVM(ctx context.Context, args []string, logger *slog.Logger) error {
 		return err
 	}
 
-	cfg, err := config.LoadVM(filepath.Join(config.RepoConfigDir(), "vm.yaml"))
+	cfg, err := loadVMConfig()
 	if err != nil {
 		return err
 	}

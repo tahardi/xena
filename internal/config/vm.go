@@ -20,7 +20,7 @@ type VM struct {
 	NpmVersion           string    `yaml:"npm_version"`
 	DotclaudeRef         string    `yaml:"-"`
 	XenaVersion          string    `yaml:"-"`
-	Repos                []string  `yaml:"repos"`
+	Repos                []string  `yaml:"-"`
 	Git                  VMGit     `yaml:"git"`
 	Scratch              VMScratch `yaml:"scratch"`
 }
