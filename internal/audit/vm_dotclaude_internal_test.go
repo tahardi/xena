@@ -46,6 +46,14 @@ func TestVMDotclaude_Run(t *testing.T) {
 			want:   []string{},
 		},
 		{
+			name:     "error - no record and vm behind main",
+			vm:       vmAt(old),
+			remote:   mainReply,
+			want:     []string{logs.SeverityMedium},
+			messages: []string{old, main},
+			fix:      "xena vm update",
+		},
+		{
 			name:     "error - vm differs from the record",
 			vm:       vmAt(other),
 			recorded: old,

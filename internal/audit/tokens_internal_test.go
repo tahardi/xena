@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -31,7 +32,9 @@ func TestTokens_Run(t *testing.T) {
 		inventory string
 		noFile    bool
 		home      map[string]string
+		homeDirs  []string
 		want      []string
+		fix       string
 		messages  []string
 		wantErr   error
 		errText   string
@@ -52,6 +55,7 @@ func TestTokens_Run(t *testing.T) {
 			inventory: inventory(entry("old", "2026-08-01", "")),
 			want:      []string{logs.SeverityHigh},
 			messages:  []string{"old", "2026-10-30"},
+			fix:       "Make a new one.",
 		},
 		{
 			name:      "error - near expiry",
@@ -70,7 +74,13 @@ func TestTokens_Run(t *testing.T) {
 			inventory: inventory(entry("fresh", "2026-12-01", "")),
 			home:      map[string]string{".git-credentials": "https://example:" + leaked + "@github.com\n"},
 			want:      []string{logs.SeverityHigh},
-			messages:  []string{"~/.git-credentials"},
+			messages:  []string{"token file ~/.git-credentials is"},
+		},
+		{
+			name:      "error - unreadable token file",
+			inventory: inventory(entry("fresh", "2026-12-01", "")),
+			homeDirs:  []string{".netrc"},
+			errText:   "reading token files",
 		},
 		{
 			name:      "error - malformed inventory",
@@ -88,6 +98,9 @@ func TestTokens_Run(t *testing.T) {
 				writeFiles(t, dir, map[string]string{"inventory.yaml": tt.inventory})
 			}
 			writeFiles(t, home, tt.home)
+			for _, d := range tt.homeDirs {
+				require.NoError(t, os.MkdirAll(filepath.Join(home, d), 0o700))
+			}
 			check := NewTokens(path, home, func() time.Time { return now })
 
 			// when
@@ -116,6 +129,9 @@ func TestTokens_Run(t *testing.T) {
 			}
 			for _, m := range tt.messages {
 				require.Contains(t, findings[0].Message, m)
+			}
+			if tt.fix != "" {
+				require.Contains(t, findings[0].Fix, tt.fix)
 			}
 		})
 	}

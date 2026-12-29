@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"strings"
 	"time"
 
 	"github.com/tahardi/xena/internal/inventory"
@@ -76,7 +77,7 @@ func tokenFinding(f inventory.Finding, rotate string) Finding {
 	default:
 		return Finding{
 			Severity: logs.SeverityHigh,
-			Message:  fmt.Sprintf("token file %s is not in the inventory", f.Detail),
+			Message:  fmt.Sprintf("token file %s is not in the inventory", strings.TrimPrefix(f.Detail, "file:")),
 			Fix:      "List the file in inventory.yaml, or delete it if the token is not needed.",
 		}
 	}

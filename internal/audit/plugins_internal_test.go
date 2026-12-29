@@ -1,6 +1,8 @@
 package audit
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -24,6 +26,13 @@ func TestPlugins_Run(t *testing.T) {
 			`{"kind": "missing-mcp", "name": "anchorhold", "want": "anchorhold mcp", "got": ""}]}`
 	)
 	healthy := fakeResult{out: "ok\n"}
+	escaped := `{"version": 1, "scope": "vm", "drift": [` +
+		`{"kind": "version\u001b[2J", "name": "evil\u001b[31m", "want": "", "got": ""}], "warnings": []}`
+	items := make([]string, 0, 150)
+	for i := range 150 {
+		items = append(items, fmt.Sprintf(`{"kind": "version", "name": "p%d", "want": "1", "got": "2"}`, i))
+	}
+	flood := `{"version": 1, "scope": "vm", "drift": [` + strings.Join(items, ",") + `], "warnings": []}`
 
 	tests := []struct {
 		name      string
@@ -31,6 +40,7 @@ func TestPlugins_Run(t *testing.T) {
 		desktop   fakeResult
 		vm        vmexec.Runner
 		want      []string
+		count     int
 		messages  []string
 		wantErr   error
 		errText   string
@@ -92,7 +102,7 @@ func TestPlugins_Run(t *testing.T) {
 			name:      "error - unparsable desktop reply",
 			dotclaude: dotclaude,
 			desktop:   fakeResult{out: "check_plugins: reading allowlist: no yaml", err: errBroken},
-			errText:   "parsing desktop plugin check",
+			errText:   `parsing desktop plugin check: "check_plugins: reading allowlist: no yaml"`,
 		},
 		{
 			name:      "error - desktop checker did not start",
@@ -106,7 +116,30 @@ func TestPlugins_Run(t *testing.T) {
 			dotclaude: dotclaude,
 			desktop:   fakeResult{out: clean},
 			vm:        fakeVM{"health": healthy, "guard plugins-check": {out: ""}},
-			errText:   "parsing vm plugin check",
+			errText:   "parsing vm plugin check: the vm plugin checker printed nothing",
+		},
+		{
+			name:      "error - vm guard fails",
+			dotclaude: dotclaude,
+			desktop:   fakeResult{out: clean},
+			vm:        fakeVM{"health": healthy, "guard plugins-check": {err: errBroken}},
+			want:      []string{},
+			errText:   "reading vm plugins",
+		},
+		{
+			name:      "error - escape characters in a vm report",
+			dotclaude: dotclaude,
+			desktop:   fakeResult{out: clean},
+			vm:        fakeVM{"health": healthy, "guard plugins-check": {out: escaped}},
+			want:      []string{logs.SeverityMedium},
+			messages:  []string{`evil\x1b[31m`},
+		},
+		{
+			name:      "error - too many vm items",
+			dotclaude: dotclaude,
+			desktop:   fakeResult{out: clean},
+			vm:        fakeVM{"health": healthy, "guard plugins-check": {out: flood}},
+			count:     maxPluginItems + 1,
 		},
 	}
 	for _, tt := range tests {
@@ -134,8 +167,13 @@ func TestPlugins_Run(t *testing.T) {
 			if tt.want != nil {
 				require.Equal(t, tt.want, severities(findings))
 			}
+			if tt.count != 0 {
+				require.Len(t, findings, tt.count)
+				require.Contains(t, findings[len(findings)-1].Message, "50 more")
+			}
 			for _, f := range findings {
 				require.Contains(t, f.Fix, "check_plugins.py")
+				require.NotContains(t, f.Message, "\x1b")
 			}
 			for _, m := range tt.messages {
 				require.Contains(t, findings[0].Message, m)

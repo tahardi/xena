@@ -15,6 +15,7 @@ import (
 
 	"github.com/tahardi/xena/internal/audit"
 	"github.com/tahardi/xena/internal/logs"
+	"github.com/tahardi/xena/internal/vm"
 )
 
 type fakeAuditCheck struct {
@@ -186,6 +187,21 @@ func TestDefaultAuditDeps(t *testing.T) {
 			names = append(names, c.Name())
 		}
 		require.Equal(t, []string{"plugins", "tokens", "vm-dotclaude"}, names[len(names)-3:])
+	})
+
+	t.Run("error - malformed vm recipe", func(t *testing.T) {
+		// given
+		dir := t.TempDir()
+		t.Setenv("XENA_CONFIG_DIR", dir)
+		t.Setenv("XENA_REPO_CONFIG_DIR", t.TempDir())
+		writeAuditConfig(t, dir)
+		require.NoError(t, os.WriteFile(vm.RecipePath(), []byte("{"), 0o600))
+
+		// when
+		_, err := defaultAuditDeps(t.Context())
+
+		// then
+		require.ErrorContains(t, err, "parsing vm recipe")
 	})
 
 	t.Run("error - malformed vm config", func(t *testing.T) {

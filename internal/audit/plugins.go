@@ -7,14 +7,22 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"github.com/tahardi/xena/internal/logs"
 	"github.com/tahardi/xena/internal/vmexec"
 )
 
-const vmDotclaudeDir = "/usr/local/share/dotclaude"
+const (
+	vmDotclaudeDir = "/usr/local/share/dotclaude"
+	maxPluginItems = 100
+	maxOutputShown = 200
+)
 
-var errVMNotAnswering = errors.New("vm not answering")
+var errEmptyReport = errors.New(
+	"the vm plugin checker printed nothing; a vm built before python3-yaml was added needs make vm-rebuild",
+)
 
 type pluginReport struct {
 	Drift    []pluginItem `json:"drift"`
@@ -57,7 +65,7 @@ func (p *Plugins) Run(ctx context.Context) ([]Finding, error) {
 
 	findings, err := pluginFindings("desktop", out, pluginFix(p.dotclaude, "desktop"))
 	if err != nil {
-		return nil, fmt.Errorf("parsing desktop plugin check: %w", err)
+		return nil, fmt.Errorf("parsing desktop plugin check: %s: %w", shownOutput(out), err)
 	}
 
 	out, err = vmGuard(ctx, p.vm, "plugins-check")
@@ -78,6 +86,10 @@ func (p *Plugins) Run(ctx context.Context) ([]Finding, error) {
 }
 
 func pluginFindings(side string, out []byte, fix string) ([]Finding, error) {
+	if len(bytes.TrimSpace(out)) == 0 {
+		return nil, errEmptyReport
+	}
+
 	var report pluginReport
 	if err := json.Unmarshal(out, &report); err != nil {
 		return nil, err
@@ -92,7 +104,25 @@ func pluginFindings(side string, out []byte, fix string) ([]Finding, error) {
 		findings = append(findings, Finding{Severity: logs.SeverityLow, Message: item.message(side), Fix: fix})
 	}
 
+	if len(findings) > maxPluginItems {
+		dropped := len(findings) - maxPluginItems
+		findings = append(findings[:maxPluginItems], Finding{
+			Severity: logs.SeverityMedium,
+			Message:  fmt.Sprintf("%s plugin check reported %d more items than shown", side, dropped),
+			Fix:      fix,
+		})
+	}
+
 	return findings, nil
+}
+
+func shownOutput(out []byte) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+	if len(line) > maxOutputShown {
+		line = line[:maxOutputShown]
+	}
+
+	return strconv.Quote(line)
 }
 
 func pluginFix(dir, scope string) string {
@@ -105,17 +135,5 @@ func pluginFix(dir, scope string) string {
 }
 
 func (i pluginItem) message(side string) string {
-	return fmt.Sprintf("%s plugin %s: %s (want %q, got %q)", side, i.Name, i.Kind, i.Want, i.Got)
-}
-
-func vmGuard(ctx context.Context, vm vmexec.Runner, script string) ([]byte, error) {
-	if vm == nil {
-		return nil, fmt.Errorf("no vm address configured: %w", errVMNotAnswering)
-	}
-
-	if _, err := vm.Run(ctx, "health", nil, nil); err != nil {
-		return nil, fmt.Errorf("%w: %w", errVMNotAnswering, err)
-	}
-
-	return vm.Run(ctx, "guard", []string{script}, nil)
+	return fmt.Sprintf("%s plugin %q: %q (want %q, got %q)", side, i.Name, i.Kind, i.Want, i.Got)
 }
