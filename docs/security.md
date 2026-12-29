@@ -1,4 +1,4 @@
-# Trust Model
+# Security
 
 Xena moves agentic coding off Taylor's desktop into a disposable, encrypted VM behind a network wall the desktop enforces. Taylor is its only user, on their own desktop. Claude sessions in the VM run with no permission prompts, so the walls around them, not the sessions, carry the protection.
 
@@ -88,7 +88,7 @@ Any part that runs Claude can be misled, so its trust is a best effort and its l
 - `watch`: trusted with spotting misbehavior and cutting the network on high alerts. Limited by its own user, read-only logs, and only the cut hook as write power.
 - `maple`: trusted with Taylor's gh login and the merge decision. Limited by its own trust model treating VM content as untrusted, and merges pinned to the head commit.
 - `vm-session`: trusted with a best-effort try at the card's task, never an honest report on its own work. Limited by the VM with no sudo, the managed sandbox and write list, the deny list, the proxy allowlist, and no desktop tokens. Its GitHub token lasts an hour and cloud grants end with the grant, but its Jira bot token rotates every 90 days and its Claude login lasts until rebuild.
-- `vm-settings`: trusted with keeping the sandbox, deny list, hooks, no connectors, and proxy settings in force. Limited by root ownership, installing by exact commit from the current head of dotclaude's main, and the guard; deny rules match text only. Changes are meant to arrive only by merged dotclaude PR, but while required reviews are off (XENA-14), anything that can push to dotclaude's main reaches the VM at the next `xena vm update`.
+- `vm-settings`: trusted with keeping the sandbox, deny list, hooks, no connectors, and proxy settings in force. Limited by root ownership, installing by exact commit from the current head of dotclaude's main, and the guard; deny rules match text only. Changes are meant to arrive only by merged dotclaude PR, but while required reviews are off (XENA-128), anything that can push to dotclaude's main reaches the VM at the next `xena vm update`.
 - `vm-sshd`: trusted with letting in only the desktop's keys. Limited by the pinned host key, root-owned keys file, no password, root, agent, X11, or tunnel, no TCP listener can be opened in the VM, and the firewall. The touch keys may forward local TCP to any address the VM can reach, and local and remote Unix sockets, so any of them can open any Unix socket `dev` can reach in the VM; the automation key can forward nothing. A VM root compromise gets past it.
 - `vm-display`: trusted with the VM's screen data and desktop name, which a hijacked session fully controls, and Taylor's keyboard and mouse while the window has focus. Limited by the touch key and pinned host key on the forward, no control master, agent, or X11 forwarding, a local socket in a private folder, clipboard off on both ends, an unshared viewer, and escaping on the viewer's log output. The viewer is the distro `tigervnc-viewer`, unpinned and unscanned, run by its pinned path and confined by the `xena-display` AppArmor profile installed from the signed tag. The profile allows the forwarded socket, the X display, fonts, the GPU libraries and devices, any abstract Unix socket, the name and command line of any process running as Taylor, and in Taylor's home folder only that socket, the X auth and compose files, and the GPU shader cache, with no IP network. X access lets a viewer bug read and send keys to every other XWayland window, and anything it reads can go back to the VM through the forwarded socket. `xena display` does not check the profile is loaded, so without it the viewer runs unconfined as Taylor.
 - `xena-agent`: trusted with running its fixed automation commands. Limited by the forced command and fixed verb and name checks; its replies are untrusted. `repo-clone` takes only a name matching the same `tahardi/` pattern the provisioner checks and clones it from `https://github.com/` into `~/Documents/code`, so the key cannot ask for another host or path, but it can clone any `tahardi/` repo the VM's GitHub token reaches, not only the configured ones. Pushing the Jira token also links `~/.config/jira/env` to it. `maple-config-put` takes no arguments and only replaces `~/.config/maple/config.json` with its input.
@@ -114,11 +114,27 @@ Built with `make pre-pr` locally and the same jobs in GitHub Actions on PRs, pus
 
 ## Accepted Risks
 
-None recorded yet. The design spec accepts these, and they come back as findings to decide: exfiltration to allowed hosts, an unencrypted desktop home folder, an infostealer taking browser cookies, a VM session deleting or rewriting its own findings, and approve and merge not being testable in the VM.
-- Claude login shows raw VM terminal output on Taylor's desktop terminal after repos and memory are loaded (XENA-29 F4): A raw terminal is needed for login. Record that it is raw, that it opens only on a VM that has never been logged in, and that the link must still be checked against claude.ai before opening.
-- The VM can draw fake desktop prompts in the viewer window and capture what Taylor types (XENA-86 F6): This comes with any remote screen. Write the risk into the model and make the window clearly marked as the VM; no code change fully closes it.
-- The VM can draw fake desktop prompts in the viewer window and capture what Taylor types into them (XENA-86 F10): Any remote screen has this risk. Marking the window clearly as the VM reduces it, and writing the risk into the model covers the rest.
+These risks are accepted rather than fixed.
 
-## Severity Overrides
+Malware already running as Taylor on the desktop is out of scope. It can read the desktop's keyring, browser cookies, and every file Taylor can, so it would not need to get past any of Xena's walls; Xena defends the desktop from the VM, not from the desktop itself. The desktop home folder is not encrypted, so the thief threat is covered only for the secrets store, the VM disk, and backups.
 
-None yet.
+A hijacked session can still send data out to the hosts on the proxy allowlist, such as GitHub, since the allowlist decides where traffic goes, not what it carries. A session can delete or rewrite its own findings and reports inside the VM, so nothing a session says about its own work is trusted. Approving and merging pull requests cannot be tested from inside the VM; they are Taylor's steps on the desktop.
+
+The Claude login during provisioning shows the VM's raw terminal output on Taylor's desktop terminal, because the login needs a real terminal. It opens only on a VM that has never been logged in, and the login link it prints must still be checked against claude.ai before opening.
+
+The VM display window shows whatever the VM draws, so a hijacked session can draw a fake desktop prompt in it and capture what Taylor types there. Any remote screen has this risk, and no code change fully closes it, so Taylor types into that window only what is meant for the VM.
+
+## Known gaps
+
+These are open, each with the card that closes it where one exists.
+
+- The `main` branch rules require no approval, so the VM's GitHub App could merge its own pull request once CI is green (XENA-128).
+- A new-host prompt defaults to allow once, and the VM can open as many prompts as it likes (XENA-131).
+- The proxy does not refuse the desktop's own public addresses, the rest of the home's public IPv6 block, or the home router's public IPv4 address (XENA-132).
+- The daily audit cannot see whether the VM firewall rules are loaded, and an nftables restart erases them with no alert (XENA-155).
+- Xena commands in a `make try` shell change real accounts but save new secrets only to a copy that is deleted when the shell exits, and the try proxy logs are deleted with it (XENA-190).
+- The VM can open unlimited proxy connections, grow the proxy log without a cap, and keep a tunnel open with no log line until it closes (XENA-217).
+- Main Go module and Actions updates have no waiting period, so Dependabot can propose a release only days old (XENA-220).
+- A shell command in a VM session may be able to write the instruction files that later sessions read from the folders above its worktree (XENA-222).
+- A hijacked display viewer can read and type into Taylor's other X windows and send what it sees back to the VM, and the viewer runs with no sandbox and no warning when its profile is not loaded (XENA-223).
+- The AWS sandbox limits only EC2 instance size and region and has no hard spend stop, while the GCP sandbox has a budget that cuts billing (no card).
