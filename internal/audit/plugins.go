@@ -18,7 +18,7 @@ const (
 	vmDotclaudeDir = "/usr/local/share/dotclaude"
 	maxPluginItems = 100
 	maxOutputShown = 200
-	vmRebuildHint  = "a vm built before python3-yaml was added needs make vm-rebuild"
+	vmRebuildHint  = "the vm may lack python3-yaml, which a rebuild with make vm-rebuild installs"
 )
 
 var errEmptyReport = errors.New("the plugin checker printed nothing")

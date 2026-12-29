@@ -122,7 +122,7 @@ func TestPlugins_Run(t *testing.T) {
 			dotclaude: dotclaude,
 			desktop:   fakeResult{out: clean},
 			vm:        fakeVM{"health": healthy, "guard plugins-check": {out: ""}},
-			errText:   "parsing vm plugin check: the plugin checker printed nothing; a vm built before python3-yaml",
+			errText:   "parsing vm plugin check: the plugin checker printed nothing; the vm may lack python3-yaml",
 		},
 		{
 			name:      "error - vm guard fails",
