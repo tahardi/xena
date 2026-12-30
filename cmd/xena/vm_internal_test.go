@@ -185,6 +185,7 @@ func TestRunVM(t *testing.T) {
 			// given
 			configDir := t.TempDir()
 			t.Setenv("XENA_REPO_CONFIG_DIR", configDir)
+			setAppConfig(t)
 
 			answer := tt.vmIn
 			if answer == "" {

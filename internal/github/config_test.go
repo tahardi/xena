@@ -42,6 +42,18 @@ func TestLoadAppConfig(t *testing.T) {
 			wantErr: github.ErrMissingID,
 		},
 		{
+			name:          "error - repo name with owner",
+			yaml:          "version: 1\napp_id: 12345\ninstallation_id: 67890\nrepos: [tahardi/xena]\n",
+			wantErr:       github.ErrInvalidRepo,
+			wantErrPrefix: "loading github app config",
+		},
+		{
+			name:          "error - repo name with a space",
+			yaml:          "version: 1\napp_id: 12345\ninstallation_id: 67890\nrepos: [\"my repo\"]\n",
+			wantErr:       github.ErrInvalidRepo,
+			wantErrPrefix: "loading github app config",
+		},
+		{
 			name:          "error - missing file",
 			noFile:        true,
 			wantErrPrefix: "loading github app config",
@@ -61,12 +73,14 @@ func TestLoadAppConfig(t *testing.T) {
 			// then
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
-				return
 			}
 
 			if tt.wantErrPrefix != "" {
 				require.Error(t, err)
 				assert.True(t, strings.HasPrefix(err.Error(), tt.wantErrPrefix))
+			}
+
+			if tt.wantErr != nil || tt.wantErrPrefix != "" {
 				return
 			}
 

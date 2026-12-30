@@ -22,9 +22,7 @@ vm_yaml() {
 		'version: 1' \
 		'name: xena-dev' \
 		'claude_code_version: "2.1.314"' \
-		'npm_version: "11.21.2"' \
-		'repos:' \
-		'  - tahardi/xena'
+		'npm_version: "11.21.2"'
 }
 
 setup() {
