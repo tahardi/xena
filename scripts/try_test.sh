@@ -385,7 +385,7 @@ test_try_keeps_running_while_the_pr_is_open() {
 	done
 }
 
-test_try_watcher_quits_once_try_is_killed() {
+test_try_ends_once_try_is_killed() {
 	TRY_SHELL="$work/kill-shell"
 	cat >"$TRY_SHELL" <<'EOF'
 #!/usr/bin/env bash
@@ -393,11 +393,13 @@ kill -9 "$PPID"
 EOF
 	chmod +x "$TRY_SHELL"
 
-	FAKE_PR_STATE=MERGED XENA_TRY_POLL_SECONDS=0.1 run_try >/dev/null 2>"$work/err" || true
+	XENA_TRY_POLL_SECONDS=0.1 run_try >/dev/null 2>"$work/err" || true
 	sleep 1
 
-	! grep -q '^systemctl --user stop' "$FAKE_LOG" || fail "an orphaned watcher tore down the try units"
-	! grep -q 'ending try' "$work/err" || fail "an orphaned watcher ended the try"
+	assert_log "systemctl --user stop xena-try-tokend"
+	grep -q 'ending try: the try script was killed; leave this shell' "$work/err" ||
+		fail "the watcher did not end the try after try.sh was killed"
+	assert_absent "$try_dir"
 }
 
 run_test() {
@@ -448,7 +450,7 @@ tests=(
 	test_try_ends_once_the_worktree_is_gone
 	test_try_ends_after_max_seconds
 	test_try_keeps_running_while_the_pr_is_open
-	test_try_watcher_quits_once_try_is_killed
+	test_try_ends_once_try_is_killed
 )
 
 for t in "${tests[@]}"; do

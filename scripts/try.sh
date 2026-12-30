@@ -224,7 +224,10 @@ watch_end() {
 		sleep "${XENA_TRY_POLL_SECONDS:-60}" &
 		nap=$!
 		wait "$nap"
-		kill -0 "$$" 2>/dev/null || exit 0
+		if ! kill -0 "$$" 2>/dev/null; then
+			reason="the try script was killed"
+			break
+		fi
 		if reason=$(end_reason "$deadline"); then
 			break
 		fi
