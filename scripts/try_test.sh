@@ -23,6 +23,10 @@ write_fakes() {
 	write_fake go </dev/null
 	write_fake journalctl </dev/null
 
+	write_fake gh <<'EOF'
+echo "${FAKE_PR_STATE:-OPEN}"
+EOF
+
 	write_fake systemctl <<'EOF'
 if [[ "$2" == is-active ]]; then
 	[[ " ${FAKE_ACTIVE:-} " == *" $4 "* ]]
@@ -326,6 +330,55 @@ test_try_tears_down_after_a_failed_shell() {
 	assert_absent "$runtime/xena-try"
 }
 
+write_after_shell() {
+	local prelude=$1 nap=$2
+	TRY_SHELL="$work/after-shell"
+	printf "#!/usr/bin/env bash\n%s\nsleep %s\n[[ ! -d \"\$XENA_STATE_DIR\" ]] || : >%q\n" \
+		"$prelude" "$nap" "$work/after" >"$TRY_SHELL"
+	chmod +x "$TRY_SHELL"
+}
+
+assert_try_ends() {
+	local reason=$1 err
+	err=$(XENA_TRY_POLL_SECONDS=0.1 run_try 2>&1 >/dev/null) || true
+
+	[[ "$err" == *"ending try: $reason; leave this shell"* ]] || fail "stderr '$err' does not say it ended: $reason"
+	assert_log "systemctl --user stop xena-try-tokend"
+	assert_absent "$work/after"
+}
+
+test_try_ends_once_the_pr_closes() {
+	local state reason
+	for state in MERGED CLOSED; do
+		reason="the PR is ${state,,}"
+		: >"$FAKE_LOG"
+		rm -f "$work/after"
+		write_after_shell : 2
+
+		FAKE_PR_STATE=$state assert_try_ends "$reason"
+	done
+}
+
+test_try_ends_once_the_worktree_is_gone() {
+	write_after_shell "rm -rf $(printf %q "$repo/.git")" 2
+
+	assert_try_ends "the worktree is gone"
+}
+
+test_try_ends_after_max_seconds() {
+	write_after_shell : 2
+
+	XENA_TRY_MAX_SECONDS=1 assert_try_ends "it hit the 1 second limit"
+}
+
+test_try_keeps_running_while_the_pr_is_open() {
+	write_after_shell : 1
+
+	XENA_TRY_POLL_SECONDS=0.1 run_try >/dev/null 2>&1
+
+	assert_file "$work/after"
+}
+
 run_test() {
 	local name=$1
 
@@ -370,6 +423,10 @@ tests=(
 	test_try_down_stops_units_and_removes_dirs
 	test_try_tears_down_after_a_failed_shell
 	test_try_tears_down_after_a_failed_start
+	test_try_ends_once_the_pr_closes
+	test_try_ends_once_the_worktree_is_gone
+	test_try_ends_after_max_seconds
+	test_try_keeps_running_while_the_pr_is_open
 )
 
 for t in "${tests[@]}"; do

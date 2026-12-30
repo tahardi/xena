@@ -189,16 +189,64 @@ open_shell() {
 		"${SHELL:-/bin/bash}"
 }
 
+end_reason() {
+	local deadline=$1
+
+	if [[ ! -e "$repo_dir/.git" ]]; then
+		echo "the worktree is gone"
+		return 0
+	fi
+
+	case $(cd "$repo_dir" && gh pr view --json state --jq .state 2>/dev/null) in
+	MERGED)
+		echo "the PR is merged"
+		return 0
+		;;
+	CLOSED)
+		echo "the PR is closed"
+		return 0
+		;;
+	esac
+
+	if ((SECONDS >= deadline)); then
+		echo "it hit the ${XENA_TRY_MAX_SECONDS:-86400} second limit"
+		return 0
+	fi
+
+	return 1
+}
+
+watch_end() {
+	local deadline=$((SECONDS + ${XENA_TRY_MAX_SECONDS:-86400})) reason nap=""
+	trap 'kill "$nap" 2>/dev/null; exit 0' TERM
+
+	while true; do
+		sleep "${XENA_TRY_POLL_SECONDS:-60}" &
+		nap=$!
+		wait "$nap"
+		if reason=$(end_reason "$deadline"); then
+			break
+		fi
+	done
+
+	trap - TERM
+	echo "ending try: $reason; leave this shell" >&2
+	teardown
+}
+
 run() {
 	check_sources
 	check_idle
 	confirm_branch
 
-	trap teardown EXIT
+	watcher=""
+	trap 'kill "$watcher" 2>/dev/null || true; teardown' EXIT
 	build
 	seed
 	environment
 	start
+	watch_end >/dev/null &
+	watcher=$!
 	open_shell
 }
 
