@@ -365,6 +365,12 @@ func seedConfigDir(t *testing.T) string {
 		[]byte(t.TempDir()),
 		1,
 	)
+	files["audit.yaml"] = bytes.Replace(
+		files["audit.yaml"],
+		[]byte("/home/example/Documents/code/dotclaude"),
+		[]byte(t.TempDir()),
+		1,
+	)
 
 	for name, data := range files {
 		// #nosec G703 -- the names are fixed above and the folder is the test's own temp folder.

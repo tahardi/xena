@@ -1,9 +1,13 @@
 package audit
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,4 +39,15 @@ func severities(findings []Finding) []string {
 		out = append(out, f.Severity)
 	}
 	return out
+}
+
+type fakeVM map[string]fakeResult
+
+func (f fakeVM) Run(_ context.Context, verb string, args []string, _ io.Reader) ([]byte, error) {
+	key := strings.Join(append([]string{verb}, args...), " ")
+	result, ok := f[key]
+	if !ok {
+		return nil, fmt.Errorf("%w: vm %s", errUnexpectedCommand, key)
+	}
+	return []byte(result.out), result.err
 }
