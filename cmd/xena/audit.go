@@ -19,6 +19,8 @@ import (
 
 	"github.com/tahardi/xena/internal/audit"
 	"github.com/tahardi/xena/internal/config"
+	"github.com/tahardi/xena/internal/vm"
+	"github.com/tahardi/xena/internal/vmexec"
 )
 
 type auditDeps struct {
@@ -106,22 +108,40 @@ func defaultAuditDeps(_ context.Context) (auditDeps, error) {
 		return auditDeps{}, fmt.Errorf("reading current user: %w", err)
 	}
 
+	recorded, err := auditRecordedDotclaude()
+	if err != nil {
+		return auditDeps{}, err
+	}
+
+	var runner vmexec.Runner
+	if ssh, sshErr := vmexec.Default(); sshErr == nil {
+		runner = ssh
+	}
+
 	paths := audit.Paths{
 		Root:          "/",
 		Home:          current.HomeDir,
 		User:          current.Username,
 		ProxyStateDir: config.ProxyStateDir(),
 	}
+
+	cmd := audit.OSCommander{}
+	checks := append(
+		audit.DesktopChecks(cfg, cmd, paths, bridge),
+		audit.NewPlugins(cmd, runner, cfg.Dotclaude),
+		audit.NewTokens(inventoryPath(), current.HomeDir, time.Now),
+		audit.NewVMDotclaude(cmd, runner, recorded),
+	)
 	return auditDeps{
-		Checks:  audit.DesktopChecks(cfg, audit.OSCommander{}, paths, bridge),
+		Checks:  checks,
 		Dir:     filepath.Join(config.StateDir(), "audit"),
 		Out:     os.Stdout,
 		Timeout: cfg.CheckTimeout,
 	}, nil
 }
 
-func auditBridgeListener() (string, error) {
-	vm, err := config.LoadVM(filepath.Join(config.RepoConfigDir(), "vm.yaml"))
+func auditRecordedDotclaude() (string, error) {
+	recipe, err := vm.ReadRecipe(vm.RecipePath())
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
@@ -130,8 +150,21 @@ func auditBridgeListener() (string, error) {
 		return "", err
 	}
 
-	if vm.Network.BridgeAddress == "" {
+	return recipe.Installed.Dotclaude, nil
+}
+
+func auditBridgeListener() (string, error) {
+	vmConfig, err := config.LoadVM(filepath.Join(config.RepoConfigDir(), "vm.yaml"))
+	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
-	return net.JoinHostPort(vm.Network.BridgeAddress, strconv.Itoa(vm.ProxyPort)), nil
+
+	if err != nil {
+		return "", err
+	}
+
+	if vmConfig.Network.BridgeAddress == "" {
+		return "", nil
+	}
+	return net.JoinHostPort(vmConfig.Network.BridgeAddress, strconv.Itoa(vmConfig.ProxyPort)), nil
 }

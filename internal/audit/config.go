@@ -24,6 +24,7 @@ type Config struct {
 	GHScopes          []string      `json:"gh_scopes"           yaml:"gh_scopes"`
 	ExtraListeners    []string      `json:"extra_listeners"     yaml:"extra_listeners"`
 	CheckTimeout      time.Duration `json:"check_timeout"       yaml:"check_timeout"`
+	Dotclaude         string        `json:"dotclaude"           yaml:"dotclaude"`
 }
 
 func LoadConfig(path string) (Config, error) {
@@ -69,6 +70,12 @@ func (c Config) validate() error {
 
 	if len(c.GHScopes) == 0 {
 		return fmt.Errorf("gh_scopes is not set; list the scopes your gh token may have: %w", ErrInvalidConfig)
+	}
+
+	if c.Dotclaude != "" {
+		if info, err := os.Stat(c.Dotclaude); err != nil || !info.IsDir() {
+			return fmt.Errorf("dotclaude %q is not a folder: %w", c.Dotclaude, ErrInvalidConfig)
+		}
 	}
 
 	if c.CheckTimeout < 0 {
