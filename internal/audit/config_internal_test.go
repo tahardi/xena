@@ -22,15 +22,29 @@ extra_listeners: ["192.0.2.10:22"]
 
 func TestLoadConfig(t *testing.T) {
 	tests := []struct {
-		name    string
-		file    string
-		noFile  bool
-		want    Config
-		wantErr error
-		errText string
+		name      string
+		file      string
+		noFile    bool
+		dotclaude bool
+		want      Config
+		wantErr   error
+		errText   string
 	}{
 		{
-			name: "happy path - full file",
+			name:      "happy path - full file",
+			file:      validConfig + "dotclaude: DOTCLAUDE\n",
+			dotclaude: true,
+			want: Config{
+				Version:           1,
+				ClaudeCodeVersion: "2.0.0",
+				MinUbuntuVersion:  "26.04",
+				GHScopes:          []string{"repo", "read:org"},
+				ExtraListeners:    []string{"192.0.2.10:22"},
+				CheckTimeout:      2 * time.Minute,
+			},
+		},
+		{
+			name: "happy path - dotclaude not set",
 			file: validConfig,
 			want: Config{
 				Version:           1,
@@ -40,6 +54,12 @@ func TestLoadConfig(t *testing.T) {
 				ExtraListeners:    []string{"192.0.2.10:22"},
 				CheckTimeout:      2 * time.Minute,
 			},
+		},
+		{
+			name:    "error - dotclaude missing",
+			file:    validConfig + "dotclaude: VAULT/missing\n",
+			wantErr: ErrInvalidConfig,
+			errText: `dotclaude "`,
 		},
 		{
 			name: "happy path - check timeout set",
@@ -120,9 +140,11 @@ func TestLoadConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
 			vault := t.TempDir()
+			dotclaude := t.TempDir()
 			path := filepath.Join(t.TempDir(), "audit.yaml")
 			if !tt.noFile {
 				file := strings.ReplaceAll(tt.file, "VAULT", vault)
+				file = strings.ReplaceAll(file, "DOTCLAUDE", dotclaude)
 				require.NoError(t, os.WriteFile(path, []byte(file), 0o600))
 			}
 
@@ -142,6 +164,9 @@ func TestLoadConfig(t *testing.T) {
 
 			require.NoError(t, err)
 			tt.want.Vault = vault
+			if tt.dotclaude {
+				tt.want.Dotclaude = dotclaude
+			}
 			require.Equal(t, tt.want, got)
 		})
 	}
