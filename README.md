@@ -70,7 +70,7 @@ Review `deploy/desktop/harden.sh`, then run `sudo deploy/desktop/harden.sh` for 
 
 ## Development
 
-Requires Go 1.27, shellcheck, jq, python3-yaml, and the acl package, whose setfacl lets the installing user read the proxy logs. Run `make agent` once before using Go commands directly, and again after changing `cmd/xena-agent`, because the `xena` binary embeds the agent it builds. `make pre-pr` runs tidy, fix, lint, unit tests, govulncheck, gitleaks, and shellcheck, the same checks CI runs. See `docs/rulesets.md` for the branch rules on `main`.
+Requires Go 1.27, shellcheck, jq, python3-yaml, and the acl package, whose setfacl lets the installing user read the proxy logs. Run `make agent` once before using Go commands directly, and again after changing `cmd/xena-agent`, because the `xena` binary embeds the agent it builds. `make pre-pr` runs tidy, fix, lint, unit tests, govulncheck, gitleaks, and shellcheck, the same checks CI runs. See `docs/security.md` for what each part of Xena is trusted with and the gaps still open.
 
 `make bump-claude` sets `claude_code_version` in `config/vm.yaml` to the newest Claude Code on npm; commit the change. dotclaude has no pin: `xena vm build`, `xena vm update`, and `xena vm check` read the current head of dotclaude's `main` and install that exact commit.
 
