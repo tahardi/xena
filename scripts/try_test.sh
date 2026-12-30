@@ -24,6 +24,7 @@ write_fakes() {
 	write_fake journalctl </dev/null
 
 	write_fake gh <<'EOF'
+[[ -z "${FAKE_PR_FAIL:-}" ]] || exit 1
 echo "${FAKE_PR_STATE:-OPEN}"
 EOF
 
@@ -372,11 +373,31 @@ test_try_ends_after_max_seconds() {
 }
 
 test_try_keeps_running_while_the_pr_is_open() {
-	write_after_shell : 1
+	local fail err
+	for fail in "" 1; do
+		rm -f "$work/after"
+		write_after_shell : 1
 
-	XENA_TRY_POLL_SECONDS=0.1 run_try >/dev/null 2>&1
+		err=$(FAKE_PR_FAIL=$fail XENA_TRY_POLL_SECONDS=0.1 run_try 2>&1 >/dev/null)
 
-	assert_file "$work/after"
+		assert_file "$work/after"
+		[[ "$err" != *"ending try"* ]] || fail "try ended while the PR was open (gh failing: ${fail:-no})"
+	done
+}
+
+test_try_watcher_quits_once_try_is_killed() {
+	TRY_SHELL="$work/kill-shell"
+	cat >"$TRY_SHELL" <<'EOF'
+#!/usr/bin/env bash
+kill -9 "$PPID"
+EOF
+	chmod +x "$TRY_SHELL"
+
+	FAKE_PR_STATE=MERGED XENA_TRY_POLL_SECONDS=0.1 run_try >/dev/null 2>"$work/err" || true
+	sleep 1
+
+	! grep -q '^systemctl --user stop' "$FAKE_LOG" || fail "an orphaned watcher tore down the try units"
+	! grep -q 'ending try' "$work/err" || fail "an orphaned watcher ended the try"
 }
 
 run_test() {
@@ -427,6 +448,7 @@ tests=(
 	test_try_ends_once_the_worktree_is_gone
 	test_try_ends_after_max_seconds
 	test_try_keeps_running_while_the_pr_is_open
+	test_try_watcher_quits_once_try_is_killed
 )
 
 for t in "${tests[@]}"; do

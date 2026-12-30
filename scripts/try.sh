@@ -197,7 +197,7 @@ end_reason() {
 		return 0
 	fi
 
-	case $(cd "$repo_dir" && gh pr view --json state --jq .state 2>/dev/null) in
+	case $(cd "$repo_dir" && timeout 30 gh pr view --json state --jq .state 2>/dev/null) in
 	MERGED)
 		echo "the PR is merged"
 		return 0
@@ -224,6 +224,7 @@ watch_end() {
 		sleep "${XENA_TRY_POLL_SECONDS:-60}" &
 		nap=$!
 		wait "$nap"
+		kill -0 "$$" 2>/dev/null || exit 0
 		if reason=$(end_reason "$deadline"); then
 			break
 		fi
