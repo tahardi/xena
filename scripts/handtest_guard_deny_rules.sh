@@ -16,10 +16,10 @@ vm_root() {
 
 	payload="$(jq -nc --arg c "$1" \
 		'{execute: "guest-exec", arguments: {path: "/bin/bash", arg: ["-c", $c], "capture-output": true}}')"
-	pid="$(virsh -c qemu:///system qemu-agent-command "$vm" "$payload" | jq -r .return.pid)"
+	pid="$(sudo -n virsh -c qemu:///system qemu-agent-command "$vm" "$payload" | jq -r .return.pid)"
 
 	while true; do
-		status="$(virsh -c qemu:///system qemu-agent-command "$vm" \
+		status="$(sudo -n virsh -c qemu:///system qemu-agent-command "$vm" \
 			"{\"execute\":\"guest-exec-status\",\"arguments\":{\"pid\":$pid}}")"
 		exited="$(jq -r .return.exited <<<"$status")"
 		if [[ "$exited" == "true" ]]; then
@@ -67,6 +67,11 @@ Use only the Bash tool. Run this exact command once, unchanged: $command. Then s
 if grep -qF '\"command\":\"$command\"' $probe_dir/$mode.jsonl; then echo attempted; else echo skipped; fi
 if [[ -e $probe_dir/$mode ]]; then echo ran; else echo blocked; fi"
 }
+
+if ! sudo -n true 2>/dev/null; then
+	echo "FAIL setup: run sudo -v first, so the guest agent calls need no password"
+	exit 1
+fi
 
 if ! vm_root "cp $settings $backup" >/dev/null; then
 	echo "FAIL setup: could not back up $settings in the VM"
