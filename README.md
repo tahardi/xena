@@ -74,4 +74,4 @@ Requires Go 1.27, shellcheck, jq, python3-yaml, and the acl package, whose setfa
 
 `make bump-claude` sets `claude_code_version` in `config/vm.yaml` to the newest Claude Code on npm; commit the change. dotclaude has no pin: `xena vm build`, `xena vm update`, and `xena vm check` read the current head of dotclaude's `main` and install that exact commit.
 
-`make try` builds the branch and runs the proxy, prompt, and token services against an isolated tree under `.xena-try` as transient user units, then opens a shell where `xena` is the branch build; leaving the shell tears it all down, and `make try-down` cleans up after a killed shell.
+`make try` builds the branch and runs the proxy, prompt, and token services against an isolated tree under `.xena-try` as transient user units, then opens a shell where `xena` is the branch build; leaving the shell tears it all down, and `make try-down` cleans up after a killed shell. The try also ends on its own once the branch's PR merges or closes, once the worktree is removed, or after 24 hours (`XENA_TRY_MAX_SECONDS`).
