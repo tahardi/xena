@@ -24,6 +24,9 @@ const (
 	alertDays     = 90
 	heartbeatMode = 0o640
 	resultVersion = 1
+	guardMaxAge   = 72 * time.Hour
+	auditMaxAge   = 72 * time.Hour
+	maxClockSkew  = 5 * time.Minute
 )
 
 type statusJSON struct {
@@ -124,8 +127,8 @@ func buildStatus(
 		return statusJSON{}, fmt.Errorf("reading guard result: %w", err)
 	}
 
-	if !found {
-		status.Health = append(status.Health, health.Result{Name: "guard", Detail: "never run"})
+	if result, bad := guardHealth(status.Guard, found, now); bad {
+		status.Health = append(status.Health, result)
 	}
 
 	found, err = readLast(filepath.Join(config.StateDir(), "audit", "last.json"), &status.Audit)
@@ -133,8 +136,8 @@ func buildStatus(
 		return statusJSON{}, fmt.Errorf("reading audit result: %w", err)
 	}
 
-	if !found {
-		status.Health = append(status.Health, health.Result{Name: "audit", Detail: "never run"})
+	if result, bad := lastRunHealth("audit", found, status.Audit.LastRun, auditMaxAge, now); bad {
+		status.Health = append(status.Health, result)
 	}
 
 	recipe, err := vm.ReadRecipe(vm.RecipePath())
@@ -147,6 +150,42 @@ func buildStatus(
 	}
 
 	return status, nil
+}
+
+func guardHealth(g statusGuard, found bool, now time.Time) (health.Result, bool) {
+	if found && !g.Passed {
+		return health.Result{Name: "guard", Detail: "last run failed"}, true
+	}
+
+	return lastRunHealth("guard", found, g.LastRun, guardMaxAge, now)
+}
+
+func lastRunHealth(
+	name string,
+	found bool,
+	lastRun string,
+	maxAge time.Duration,
+	now time.Time,
+) (health.Result, bool) {
+	if !found {
+		return health.Result{Name: name, Detail: "never run"}, true
+	}
+
+	ranAt, err := time.Parse(time.RFC3339Nano, lastRun)
+	if err != nil {
+		return health.Result{Name: name, Detail: "last run time unreadable"}, true
+	}
+
+	age := now.Sub(ranAt)
+	if age < -maxClockSkew {
+		return health.Result{Name: name, Detail: "last run time is in the future"}, true
+	}
+
+	if age > maxAge {
+		return health.Result{Name: name, Detail: fmt.Sprintf("last run %dh ago", int(age.Hours()))}, true
+	}
+
+	return health.Result{}, false
 }
 
 func touchHeartbeat(logger *slog.Logger, path string, now time.Time) {
