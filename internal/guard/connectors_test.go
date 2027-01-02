@@ -50,6 +50,11 @@ func TestConnectorsCase_Run(t *testing.T) {
 			wantErr: "connector loaded: claude.ai Gmail",
 		},
 		{
+			name:    "error - connector name with control characters",
+			output:  vmOutput([]string{"session exit 0"}, initWith(builtIn, "claude.ai \u001b[2JGmail")),
+			wantErr: "connector loaded: claude.ai [2JGmail",
+		},
+		{
 			name:    "error - no init line",
 			output:  vmOutput([]string{"session exit 1"}, "not json"),
 			wantErr: "inconclusive: no init line",
