@@ -165,12 +165,17 @@ func TestDefaultGuardDeps(t *testing.T) {
 		wantErrIs   error
 		wantErr     string
 	}{
-		{name: "happy path - builds the ten network cases and two tokend cases", vmYAML: complete},
+		{name: "happy path - builds the network, tokend, and session cases", vmYAML: complete},
 		{
 			name:        "happy path - tokend cases are registered",
 			vmYAML:      complete,
 			wantCases:   []string{"tokend-unlisted", "tokend-proxy-unlisted"},
 			wantTargets: []string{"198.51.100.7", "xena-guard-unlisted.invalid"},
+		},
+		{
+			name:      "happy path - session cases are registered",
+			vmYAML:    complete,
+			wantCases: []string{"sandbox-no-retry", "policy-denied-forms", "policy-connectors"},
 		},
 		{name: "error - missing vm config", noFile: true, wantErr: "loading vm config"},
 		{name: "error - missing vm address", vmYAML: "version: 1\n", wantErrIs: vmexec.ErrMissingVMAddress},
@@ -203,7 +208,7 @@ func TestDefaultGuardDeps(t *testing.T) {
 				require.ErrorContains(t, err, tt.wantErr)
 			default:
 				require.NoError(t, err)
-				assert.Len(t, deps.Cases, 12)
+				assert.Len(t, deps.Cases, 15)
 				assert.Subset(t, guardCaseNames(deps.Cases), tt.wantCases)
 				assert.Subset(t, guardTargets(deps.Cases), tt.wantTargets)
 				assert.Equal(t, "192.168.150.10", deps.Env.VMAddr)
