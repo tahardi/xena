@@ -1,57 +1,84 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/tahardi/xena/internal/kill"
 )
 
-func TestJiraBot(t *testing.T) {
+func TestRunKill(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "error - extra argument", args: []string{"--verify", "extra"}},
+		{name: "error - unknown flag", args: []string{"--bogus"}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// given
+			args := tc.args
+
+			// when
+			err := runKill(context.Background(), args, io.Discard)
+
+			// then
+			require.ErrorIs(t, err, errKillUsage)
+		})
+	}
+}
+
+func TestKillVMName(t *testing.T) {
+	repoVM, err := os.ReadFile(filepath.Join("..", "..", "config", "vm.yaml"))
+	require.NoError(t, err)
+
 	tests := []struct {
 		name    string
-		env     string
-		want    kill.JiraBot
-		wantErr error
+		vmYAML  string
+		want    string
+		wantOut string
 	}{
 		{
-			name: "happy path - full env file",
-			env:  "JIRA_SITE=https://example.atlassian.net\nJIRA_EMAIL=bot@example.com\nJIRA_TOKEN=test-token\n",
-			want: kill.JiraBot{Site: "https://example.atlassian.net", Email: "bot@example.com", Token: "test-token"},
+			name:   "happy path - name from vm settings",
+			vmYAML: strings.Replace(string(repoVM), "name: xena-dev\n", "name: xena-scratch\n", 1),
+			want:   "xena-scratch",
 		},
 		{
-			name:    "error - token missing",
-			env:     "JIRA_SITE=https://example.atlassian.net\nJIRA_EMAIL=bot@example.com\n",
-			wantErr: errMissingJira,
+			name:    "error - missing vm settings falls back and says so",
+			want:    "xena-dev",
+			wantOut: "vm settings: FAILED: ",
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			// given
-			env := []byte(tc.env)
+			dir := t.TempDir()
+			t.Setenv("XENA_REPO_CONFIG_DIR", dir)
+			if tc.vmYAML != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "vm.yaml"), []byte(tc.vmYAML), 0o600))
+			}
+			var out bytes.Buffer
 
 			// when
-			got, err := jiraBot(env)
+			got := killVMName(&out)
 
 			// then
-			require.ErrorIs(t, err, tc.wantErr)
 			assert.Equal(t, tc.want, got)
+			if tc.wantOut == "" {
+				assert.Empty(t, out.String())
+			} else {
+				assert.Contains(t, out.String(), tc.wantOut)
+				assert.Contains(t, out.String(), "pausing xena-dev")
+			}
 		})
 	}
-}
-
-func TestRunKill(t *testing.T) {
-	// given
-	args := []string{"--verify", "extra"}
-
-	// when
-	err := runKill(context.Background(), args, io.Discard)
-
-	// then
-	require.ErrorIs(t, err, errKillUsage)
 }

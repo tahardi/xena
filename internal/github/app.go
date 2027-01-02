@@ -68,6 +68,10 @@ type tokenResponse struct {
 	Permissions map[string]string `json:"permissions"`
 }
 
+type installationResponse struct {
+	SuspendedAt *time.Time `json:"suspended_at"`
+}
+
 func ParseKey(data []byte) (*rsa.PrivateKey, error) {
 	block, _ := pem.Decode(data)
 	if block == nil {
@@ -187,6 +191,27 @@ func (a App) KeyAccepted(ctx context.Context) (bool, error) {
 	default:
 		return false, fmt.Errorf("checking app key: %w: %d", ErrUnexpectedStatus, resp.StatusCode)
 	}
+}
+
+func (a App) Suspended(ctx context.Context) (bool, error) {
+	path := fmt.Sprintf("/app/installations/%d", a.InstallationID)
+	resp, err := a.do(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return false, fmt.Errorf("checking installation: %w", err)
+	}
+
+	defer closeBody(resp)
+
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("checking installation: %w: %d", ErrUnexpectedStatus, resp.StatusCode)
+	}
+
+	var body installationResponse
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return false, fmt.Errorf("decoding installation: %w", err)
+	}
+
+	return body.SuspendedAt != nil, nil
 }
 
 func (a App) do(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {

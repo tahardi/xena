@@ -8,24 +8,24 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
-	"strings"
+	"slices"
 	"time"
 
 	"github.com/tahardi/xena/internal/config"
 	"github.com/tahardi/xena/internal/github"
 	"github.com/tahardi/xena/internal/kill"
 	"github.com/tahardi/xena/internal/secrets"
+	"github.com/tahardi/xena/internal/vm"
 )
 
 const (
 	killTimeout   = 15 * time.Second
 	defaultVMName = "xena-dev"
-	jiraBotRef    = "jira-bot-token"
 )
 
 var (
-	errKillUsage   = errors.New("usage: xena kill [--verify]")
-	errMissingJira = errors.New("missing JIRA_SITE, JIRA_EMAIL, or JIRA_TOKEN")
+	errKillUsage = errors.New("usage: xena kill [--verify]")
+	errNoVMName  = errors.New("no vm name")
 )
 
 func runKill(ctx context.Context, args []string, out io.Writer) error {
@@ -36,16 +36,11 @@ func runKill(ctx context.Context, args []string, out io.Writer) error {
 		return errKillUsage
 	}
 
-	vmName := defaultVMName
-	if vm, err := config.LoadVM(filepath.Join(config.RepoConfigDir(), "vm.yaml")); err == nil && vm.Name != "" {
-		vmName = vm.Name
-	}
-
 	client := &http.Client{Timeout: killTimeout}
 	k := kill.Kill{
 		Run:    kill.ExecCommand,
-		VMName: vmName,
-		Load:   func(ctx context.Context) (github.App, kill.JiraBot, error) { return loadKillInputs(ctx, client) },
+		VMName: killVMName(out),
+		Load:   func(ctx context.Context) (github.App, []byte, error) { return loadKillInputs(ctx, client) },
 		HTTP:   client,
 		Out:    out,
 	}
@@ -57,34 +52,49 @@ func runKill(ctx context.Context, args []string, out io.Writer) error {
 	return k.Execute(ctx)
 }
 
-func loadKillInputs(ctx context.Context, client *http.Client) (github.App, kill.JiraBot, error) {
+func killVMName(out io.Writer) string {
+	cfg, err := config.LoadVM(filepath.Join(config.RepoConfigDir(), "vm.yaml"))
+	if err == nil && cfg.Name != "" {
+		return cfg.Name
+	}
+
+	if err == nil {
+		err = errNoVMName
+	}
+
+	_, _ = fmt.Fprintf(out, "vm settings: FAILED: %v; pausing %s\n", err, defaultVMName)
+
+	return defaultVMName
+}
+
+func loadKillInputs(ctx context.Context, client *http.Client) (github.App, []byte, error) {
 	store, err := secrets.NewDefaultStore()
 	if err != nil {
-		return github.App{}, kill.JiraBot{}, fmt.Errorf("building secrets store: %w", err)
+		return github.App{}, nil, fmt.Errorf("building secrets store: %w", err)
 	}
 
 	bundle, err := store.All(ctx)
 	if err != nil {
-		return github.App{}, kill.JiraBot{}, fmt.Errorf("reading secrets: %w", err)
+		return github.App{}, nil, fmt.Errorf("reading secrets: %w", err)
 	}
 
-	defer func() {
-		for _, v := range bundle {
-			clear(v)
-		}
-	}()
-
+	jira := slices.Clone(bundle[vm.JiraBotEntry])
 	app, appErr := killApp(bundle[githubKeyRef], client)
+
+	for _, v := range bundle {
+		clear(v)
+	}
+
 	if appErr != nil {
 		appErr = fmt.Errorf("loading github app key: %w", appErr)
 	}
 
-	bot, jiraErr := jiraBot(bundle[jiraBotRef])
-	if jiraErr != nil {
-		jiraErr = fmt.Errorf("loading jira bot config: %w", jiraErr)
+	var jiraErr error
+	if len(jira) == 0 {
+		jiraErr = fmt.Errorf("loading jira bot token: %w", secrets.ErrNotFound)
 	}
 
-	return app, bot, errors.Join(appErr, jiraErr)
+	return app, jira, errors.Join(appErr, jiraErr)
 }
 
 func killApp(pem []byte, client *http.Client) (github.App, error) {
@@ -109,20 +119,4 @@ func killApp(pem []byte, client *http.Client) (github.App, error) {
 		API:            githubAPI,
 		HTTP:           client,
 	}, nil
-}
-
-func jiraBot(env []byte) (kill.JiraBot, error) {
-	values := map[string]string{}
-	for line := range strings.Lines(string(env)) {
-		if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
-			values[k] = v
-		}
-	}
-
-	bot := kill.JiraBot{Site: values["JIRA_SITE"], Email: values["JIRA_EMAIL"], Token: values["JIRA_TOKEN"]}
-	if bot.Site == "" || bot.Email == "" || bot.Token == "" {
-		return kill.JiraBot{}, errMissingJira
-	}
-
-	return bot, nil
 }

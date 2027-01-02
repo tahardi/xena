@@ -1,18 +1,17 @@
 package kill
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
-	"strings"
-	"time"
 
 	"github.com/tahardi/xena/internal/github"
+	"github.com/tahardi/xena/internal/inventory"
 )
 
 var (
@@ -21,7 +20,6 @@ var (
 	ErrJiraTokenAccepted   = errors.New("jira bot token still accepted")
 	ErrUnexpectedStatus    = errors.New("unexpected status")
 	ErrNotLoaded           = errors.New("input not loaded")
-	ErrInsecureSite        = errors.New("jira site is not https")
 )
 
 const executeSteps = 9
@@ -38,24 +36,14 @@ const manualSteps = `Manual steps:
 
 type Command func(ctx context.Context, name string, args ...string) error
 
-type JiraBot struct {
-	Site  string
-	Email string
-	Token string
-}
-
 type Kill struct {
 	Run    Command
 	VMName string
 	App    github.App
-	Jira   JiraBot
-	Load   func(ctx context.Context) (github.App, JiraBot, error)
+	Jira   []byte
+	Load   func(ctx context.Context) (github.App, []byte, error)
 	HTTP   *http.Client
 	Out    io.Writer
-}
-
-type installation struct {
-	SuspendedAt *time.Time `json:"suspended_at"`
 }
 
 func ExecCommand(ctx context.Context, name string, args ...string) error {
@@ -99,6 +87,7 @@ func (k *Kill) Verify(ctx context.Context) error {
 
 	accepted, err := k.jira(ctx)
 	errs = append(errs, err)
+
 	if accepted {
 		errs = append(errs, ErrJiraTokenAccepted)
 	}
@@ -115,9 +104,9 @@ func (k *Kill) load(ctx context.Context) error {
 		return nil
 	}
 
-	app, bot, err := k.Load(ctx)
+	app, jira, err := k.Load(ctx)
 	k.App = app
-	k.Jira = bot
+	k.Jira = jira
 
 	return k.step("load secrets", err)
 }
@@ -138,12 +127,7 @@ func (k *Kill) github(ctx context.Context, withProbe bool) []error {
 	var probe string
 	var errs []error
 	if withProbe {
-		tok, err := k.App.InstallationToken(ctx)
-		if err != nil {
-			err = fmt.Errorf("minting probe token: %w", err)
-		}
-		probe = tok.Value
-		errs = append(errs, k.step("probe token", err), k.step("suspend", k.App.Suspend(ctx)))
+		probe, errs = k.suspend(ctx)
 	}
 
 	if probe != "" {
@@ -159,44 +143,42 @@ func (k *Kill) github(ctx context.Context, withProbe bool) []error {
 	return errs
 }
 
+func (k *Kill) suspend(ctx context.Context) (string, []error) {
+	if already, err := k.App.Suspended(ctx); err == nil && already {
+		_, _ = fmt.Fprintln(k.Out, "probe token: skipped (already suspended)")
+		_, _ = fmt.Fprintln(k.Out, "suspend: skipped (already suspended)")
+
+		return "", nil
+	}
+
+	tok, err := k.App.InstallationToken(ctx)
+	if err != nil {
+		err = fmt.Errorf("minting probe token: %w", err)
+	}
+
+	return tok.Value, []error{k.step("probe token", err), k.step("suspend", k.App.Suspend(ctx))}
+}
+
 func (k *Kill) probeRejected(ctx context.Context, probe string) error {
-	status, err := k.get(ctx, k.App.API+"/installation/repositories", func(r *http.Request) {
-		r.Header.Set("Authorization", "Bearer "+probe)
-	}, nil)
+	accepted, err := github.TokenAccepted(ctx, k.App.API, probe, k.App.HTTP)
 	if err != nil {
 		return fmt.Errorf("checking github token: %w", err)
 	}
 
-	switch status {
-	case http.StatusUnauthorized, http.StatusForbidden:
-		return nil
-	case http.StatusOK:
+	if accepted {
 		return ErrGitHubTokenAccepted
-	default:
-		return fmt.Errorf("checking github token: %w: %d", ErrUnexpectedStatus, status)
 	}
+
+	return nil
 }
 
 func (k *Kill) suspended(ctx context.Context) error {
-	jwt, err := k.App.JWT(time.Now())
+	suspended, err := k.App.Suspended(ctx)
 	if err != nil {
-		return fmt.Errorf("checking installation: %w", err)
+		return err
 	}
 
-	var inst installation
-	path := fmt.Sprintf("%s/app/installations/%d", k.App.API, k.App.InstallationID)
-	status, err := k.get(ctx, path, func(r *http.Request) {
-		r.Header.Set("Authorization", "Bearer "+jwt)
-	}, &inst)
-	if err != nil {
-		return fmt.Errorf("checking installation: %w", err)
-	}
-
-	if status != http.StatusOK {
-		return fmt.Errorf("checking installation: %w: %d", ErrUnexpectedStatus, status)
-	}
-
-	if inst.SuspendedAt == nil {
+	if !suspended {
 		return ErrNotSuspended
 	}
 
@@ -204,19 +186,13 @@ func (k *Kill) suspended(ctx context.Context) error {
 }
 
 func (k *Kill) jira(ctx context.Context) (bool, error) {
-	if k.Jira.Token == "" {
+	if len(k.Jira) == 0 {
 		return false, k.step("jira-bot-token", fmt.Errorf("checking jira token: %w", ErrNotLoaded))
 	}
 
-	if !strings.HasPrefix(k.Jira.Site, "https://") {
-		return false, k.step("jira-bot-token", fmt.Errorf("checking jira token: %w", ErrInsecureSite))
-	}
-
-	status, err := k.get(ctx, k.Jira.Site+"/rest/api/3/myself", func(r *http.Request) {
-		r.SetBasicAuth(k.Jira.Email, k.Jira.Token)
-	}, nil)
+	status, err := inventory.JiraStatus(ctx, cmp.Or(k.HTTP, http.DefaultClient), k.Jira)
 	if err != nil {
-		return false, k.step("jira-bot-token", fmt.Errorf("checking jira token: %w", err))
+		return false, k.step("jira-bot-token", err)
 	}
 
 	switch status {
@@ -230,39 +206,6 @@ func (k *Kill) jira(ctx context.Context) (bool, error) {
 		err := fmt.Errorf("checking jira token: %w: %d", ErrUnexpectedStatus, status)
 		return false, k.step("jira-bot-token", err)
 	}
-}
-
-func (k *Kill) get(ctx context.Context, url string, auth func(*http.Request), into any) (int, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return 0, fmt.Errorf("building request: %w", err)
-	}
-
-	req.Header.Set("Accept", "application/json")
-	auth(req)
-
-	client := k.HTTP
-	if client == nil {
-		client = http.DefaultClient
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, fmt.Errorf("sending request: %w", err)
-	}
-
-	defer func() {
-		_, _ = io.Copy(io.Discard, resp.Body)
-		_ = resp.Body.Close()
-	}()
-
-	if into != nil && resp.StatusCode == http.StatusOK {
-		if err := json.NewDecoder(resp.Body).Decode(into); err != nil {
-			return 0, fmt.Errorf("decoding response: %w", err)
-		}
-	}
-
-	return resp.StatusCode, nil
 }
 
 func (k *Kill) step(name string, err error) error {
