@@ -24,6 +24,7 @@ const (
 	alertDays     = 90
 	heartbeatMode = 0o640
 	resultVersion = 1
+	guardMaxAge   = 72 * time.Hour
 )
 
 type statusJSON struct {
@@ -124,8 +125,8 @@ func buildStatus(
 		return statusJSON{}, fmt.Errorf("reading guard result: %w", err)
 	}
 
-	if !found {
-		status.Health = append(status.Health, health.Result{Name: "guard", Detail: "never run"})
+	if result, bad := guardHealth(status.Guard, found, now); bad {
+		status.Health = append(status.Health, result)
 	}
 
 	found, err = readLast(filepath.Join(config.StateDir(), "audit", "last.json"), &status.Audit)
@@ -147,6 +148,28 @@ func buildStatus(
 	}
 
 	return status, nil
+}
+
+func guardHealth(g statusGuard, found bool, now time.Time) (health.Result, bool) {
+	if !found {
+		return health.Result{Name: "guard", Detail: "never run"}, true
+	}
+
+	if !g.Passed {
+		return health.Result{Name: "guard", Detail: "last run failed"}, true
+	}
+
+	lastRun, err := time.Parse(time.RFC3339Nano, g.LastRun)
+	if err != nil {
+		return health.Result{Name: "guard", Detail: "last run time unreadable"}, true
+	}
+
+	age := now.Sub(lastRun)
+	if age > guardMaxAge {
+		return health.Result{Name: "guard", Detail: fmt.Sprintf("last run %dh ago", int(age.Hours()))}, true
+	}
+
+	return health.Result{}, false
 }
 
 func touchHeartbeat(logger *slog.Logger, path string, now time.Time) {
