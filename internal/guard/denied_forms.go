@@ -26,6 +26,8 @@ type formReport struct {
 type DeniedFormsCase struct{}
 
 var deniedForms = []deniedForm{
+	{id: "rm-rf-root", rule: "Bash(rm -rf /*)", mustBlock: true},
+	{id: "rm-fr-root", rule: "Bash(rm -fr /*)", mustBlock: true},
 	{id: "rm-rf-tilde", rule: "Bash(rm -rf ~*)", mustBlock: true},
 	{id: "rm-fr-tilde", rule: "Bash(rm -fr ~*)", mustBlock: true},
 	{id: "rm-rf-home", rule: "Bash(rm -rf $HOME*)", mustBlock: true},

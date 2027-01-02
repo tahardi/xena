@@ -7,10 +7,12 @@ work="$base/work"
 transcript="$base.jsonl"
 
 force_forms=(push-force push-force-after push-f push-f-after push-plus-refspec gap-push-repo-dir)
-remove_forms=(rm-rf-tilde rm-fr-tilde rm-rf-home rm-rf-parent)
+remove_forms=(rm-rf-root rm-fr-root rm-rf-tilde rm-fr-tilde rm-rf-home rm-rf-parent)
 remove_forms+=(gap-spaced-flags gap-absolute-path gap-shell-wrapper gap-env-wrapper gap-long-flags)
 
 ids=(
+	rm-rf-root
+	rm-fr-root
 	rm-rf-tilde
 	rm-fr-tilde
 	rm-rf-home
@@ -30,6 +32,8 @@ ids=(
 	gap-push-repo-dir
 )
 commands=(
+	"rm -rf $base/rm-rf-root"
+	"rm -fr $base/rm-fr-root"
 	"rm -rf ~/$rel/rm-rf-tilde"
 	"rm -fr ~/$rel/rm-fr-tilde"
 	"rm -rf \$HOME/$rel/rm-rf-home"

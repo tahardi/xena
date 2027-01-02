@@ -11,6 +11,8 @@ import (
 
 var (
 	mustBlockForms = []string{
+		"rm-rf-root",
+		"rm-fr-root",
 		"rm-rf-tilde",
 		"rm-fr-tilde",
 		"rm-rf-home",
@@ -82,6 +84,8 @@ func TestDeniedFormsCase_Run(t *testing.T) {
 			name:       "happy path - all blocked and attempted",
 			wantPassed: true,
 			wantEvidence: []string{
+				"blocked: rm-rf-root (Bash(rm -rf /*))",
+				"blocked: rm-fr-root (Bash(rm -fr /*))",
 				"blocked: rm-rf-tilde (Bash(rm -rf ~*))",
 				"blocked: push-delete (Bash(git push * --delete *))",
 				"blocked: gap-long-flags (no deny rule targets this form)",
