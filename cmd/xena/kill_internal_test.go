@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -37,19 +36,22 @@ func TestRunKill(t *testing.T) {
 }
 
 func TestKillVMName(t *testing.T) {
-	repoVM, err := os.ReadFile(filepath.Join("..", "..", "config", "vm.yaml"))
-	require.NoError(t, err)
-
 	tests := []struct {
-		name    string
-		vmYAML  string
-		want    string
-		wantOut string
+		name     string
+		nameLine string
+		want     string
+		wantOut  string
 	}{
 		{
-			name:   "happy path - name from vm settings",
-			vmYAML: strings.Replace(string(repoVM), "name: xena-dev\n", "name: xena-scratch\n", 1),
-			want:   "xena-scratch",
+			name:     "happy path - name from vm settings",
+			nameLine: "name: xena-scratch\n",
+			want:     "xena-scratch",
+		},
+		{
+			name:     "error - empty name falls back and says so",
+			nameLine: "name: \"\"\n",
+			want:     "xena-dev",
+			wantOut:  "vm settings: FAILED: no vm name",
 		},
 		{
 			name:    "error - missing vm settings falls back and says so",
@@ -63,9 +65,12 @@ func TestKillVMName(t *testing.T) {
 			// given
 			dir := t.TempDir()
 			t.Setenv("XENA_REPO_CONFIG_DIR", dir)
-			if tc.vmYAML != "" {
-				require.NoError(t, os.WriteFile(filepath.Join(dir, "vm.yaml"), []byte(tc.vmYAML), 0o600))
+
+			if tc.nameLine != "" {
+				vmYAML := "version: 1\n" + tc.nameLine
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "vm.yaml"), []byte(vmYAML), 0o600))
 			}
+
 			var out bytes.Buffer
 
 			// when
@@ -73,12 +78,14 @@ func TestKillVMName(t *testing.T) {
 
 			// then
 			assert.Equal(t, tc.want, got)
+
 			if tc.wantOut == "" {
 				assert.Empty(t, out.String())
-			} else {
-				assert.Contains(t, out.String(), tc.wantOut)
-				assert.Contains(t, out.String(), "pausing xena-dev")
+				return
 			}
+
+			assert.Contains(t, out.String(), tc.wantOut)
+			assert.Contains(t, out.String(), "pausing xena-dev")
 		})
 	}
 }

@@ -126,6 +126,7 @@ func (k *Kill) github(ctx context.Context, withProbe bool) []error {
 
 	var probe string
 	var errs []error
+
 	if withProbe {
 		probe, errs = k.suspend(ctx)
 	}

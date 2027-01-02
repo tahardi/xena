@@ -61,6 +61,7 @@ type fakeServer struct {
 	mintStatus    int
 	suspendStatus int
 	ignoreSuspend bool
+	failPrecheck  bool
 	probeStatus   int
 	jiraStatus    int
 
@@ -84,6 +85,13 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case probe:
 		w.WriteHeader(f.probeStatus)
 	case check:
+		if f.failPrecheck {
+			f.failPrecheck = false
+			w.WriteHeader(http.StatusInternalServerError)
+
+			return
+		}
+
 		f.writeInstallation(w)
 	case revoke:
 		w.WriteHeader(http.StatusNoContent)
@@ -190,10 +198,24 @@ func TestKill_Execute(t *testing.T) {
 			wantCalls: allCalls,
 		},
 		{
-			name:      "happy path - already suspended skips the probe",
-			srv:       &fakeServer{suspended: true},
-			wantOut:   []string{"probe token: skipped (already suspended)", "verify suspension: ok"},
+			name: "happy path - already suspended skips the probe",
+			srv:  &fakeServer{suspended: true},
+			wantOut: []string{
+				"probe token: skipped (already suspended)",
+				"suspend: skipped (already suspended)",
+				"verify suspension: ok",
+			},
 			wantCalls: []string{precheck, check, jiraCheck},
+		},
+		{
+			name: "happy path - failed pre-check still suspends",
+			srv: &fakeServer{
+				failPrecheck:  true,
+				suspendStatus: http.StatusNoContent,
+				probeStatus:   http.StatusUnauthorized,
+			},
+			wantOut:   []string{"probe token: ok", "suspend: ok", "verify suspension: ok"},
+			wantCalls: allCalls,
 		},
 		{
 			name:        "error - cut command fails",
@@ -278,15 +300,19 @@ func TestKill_Execute(t *testing.T) {
 			if srv == nil {
 				srv = &fakeServer{}
 			}
+
 			if srv.jiraStatus == 0 {
 				srv.jiraStatus = http.StatusOK
 			}
+
 			cmd := &fakeCommand{fail: tc.failCommand}
 			var out bytes.Buffer
 			k := newKill(t, srv, cmd, &out)
+
 			if tc.jiraSite != "" {
 				k.Jira = jiraEnv(tc.jiraSite)
 			}
+
 			if tc.loadFails {
 				k.Load = func(context.Context) (github.App, []byte, error) {
 					return github.App{}, nil, errSecrets
@@ -304,14 +330,18 @@ func TestKill_Execute(t *testing.T) {
 				for _, want := range tc.wantErr {
 					assert.Contains(t, err.Error(), want)
 				}
+
 				assert.NotContains(t, err.Error(), probeToken)
 				assert.NotContains(t, err.Error(), jiraToken)
 			}
+
 			assert.Equal(t, allCommands, cmd.calls)
 			assert.Equal(t, tc.wantCalls, srv.calls)
+
 			for _, want := range append(tc.wantOut, manualLinks...) {
 				assert.Contains(t, out.String(), want)
 			}
+
 			for _, unwanted := range append(tc.wantNotInOut, probeToken, jiraToken) {
 				assert.NotContains(t, out.String(), unwanted)
 			}
@@ -366,6 +396,7 @@ func TestKill_Verify(t *testing.T) {
 			cmd := &fakeCommand{}
 			var out bytes.Buffer
 			k := newKill(t, srv, cmd, &out)
+
 			if tc.loadFails {
 				k.Load = func(context.Context) (github.App, []byte, error) {
 					return github.App{}, nil, errSecrets
@@ -382,6 +413,7 @@ func TestKill_Verify(t *testing.T) {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), tc.wantErr)
 			}
+
 			assert.Contains(t, out.String(), tc.wantOut)
 			assert.Empty(t, cmd.calls)
 			assert.Equal(t, tc.wantCalls, srv.calls)

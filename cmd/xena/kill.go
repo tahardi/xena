@@ -38,16 +38,17 @@ func runKill(ctx context.Context, args []string, out io.Writer) error {
 
 	client := &http.Client{Timeout: killTimeout}
 	k := kill.Kill{
-		Run:    kill.ExecCommand,
-		VMName: killVMName(out),
-		Load:   func(ctx context.Context) (github.App, []byte, error) { return loadKillInputs(ctx, client) },
-		HTTP:   client,
-		Out:    out,
+		Run:  kill.ExecCommand,
+		Load: func(ctx context.Context) (github.App, []byte, error) { return loadKillInputs(ctx, client) },
+		HTTP: client,
+		Out:  out,
 	}
 
 	if *verify {
 		return k.Verify(ctx)
 	}
+
+	k.VMName = killVMName(out)
 
 	return k.Execute(ctx)
 }

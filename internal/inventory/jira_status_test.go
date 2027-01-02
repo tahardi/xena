@@ -14,13 +14,38 @@ import (
 
 func TestJiraStatus(t *testing.T) {
 	tests := []struct {
-		name    string
-		site    string
-		want    int
-		wantErr error
+		name     string
+		site     string
+		email    string
+		token    string
+		stopSite bool
+		want     int
+		wantErr  error
+		wantCall bool
 	}{
-		{name: "happy path - status returned", want: http.StatusUnauthorized},
-		{name: "error - site not https", site: "http://example.com", wantErr: inventory.ErrInsecureSite},
+		{
+			name:     "happy path - status returned",
+			email:    "bot@example.com",
+			token:    "test-token",
+			want:     http.StatusUnauthorized,
+			wantCall: true,
+		},
+		{
+			name:    "error - site not https",
+			site:    "http://example.com",
+			email:   "bot@example.com",
+			token:   "test-token",
+			wantErr: inventory.ErrInsecureSite,
+		},
+		{name: "error - token missing", email: "bot@example.com", wantErr: inventory.ErrIncompleteJiraSecret},
+		{name: "error - email missing", token: "test-token", wantErr: inventory.ErrIncompleteJiraSecret},
+		{
+			name:     "error - site unreachable",
+			email:    "bot@example.com",
+			token:    "test-token",
+			stopSite: true,
+			wantErr:  inventory.ErrJiraUnreachable,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -37,19 +62,33 @@ func TestJiraStatus(t *testing.T) {
 				w.WriteHeader(http.StatusUnauthorized)
 			}))
 			t.Cleanup(srv.Close)
+
 			site := srv.URL
 			if tt.site != "" {
 				site = tt.site
 			}
-			secret := []byte("JIRA_SITE=" + site + "\nJIRA_EMAIL=bot@example.com\nJIRA_TOKEN=test-token\n")
+
+			secret := []byte("JIRA_SITE=" + site + "\n")
+			if tt.email != "" {
+				secret = append(secret, "JIRA_EMAIL="+tt.email+"\n"...)
+			}
+
+			if tt.token != "" {
+				secret = append(secret, "JIRA_TOKEN="+tt.token+"\n"...)
+			}
+
+			client := srv.Client()
+			if tt.stopSite {
+				srv.Close()
+			}
 
 			// when
-			got, err := inventory.JiraStatus(context.Background(), srv.Client(), secret)
+			got, err := inventory.JiraStatus(context.Background(), client, secret)
 
 			// then
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, tt.want, got)
-			assert.Equal(t, tt.wantErr == nil, called)
+			assert.Equal(t, tt.wantCall, called)
 		})
 	}
 }
