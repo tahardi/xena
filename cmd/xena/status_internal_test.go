@@ -121,6 +121,18 @@ func TestBuildStatus(t *testing.T) {
 			},
 		},
 		{
+			name:  "happy path - failed guard run older than 72 hours gives one reason",
+			guard: `{"version":1,"last_run":"2026-10-21T02:00:00Z","passed":false,"cases":[]}`,
+			audit: auditClean,
+			want: statusJSON{
+				Version: 1,
+				Health:  []health.Result{okResult, {Name: "guard", Detail: "last run failed"}},
+				Alerts:  []statusAlert{},
+				Guard:   statusGuard{LastRun: "2026-10-21T02:00:00Z", Passed: false},
+				Audit:   statusAudit{LastRun: "2026-10-24T03:00:00Z", Drift: 2},
+			},
+		},
+		{
 			name:  "happy path - guard run exactly 72 hours old is fresh",
 			guard: `{"version":1,"last_run":"2026-10-21T12:00:00Z","passed":true,"cases":[]}`,
 			audit: auditClean,
