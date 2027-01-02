@@ -52,7 +52,7 @@ func (j JiraToken) Create(ctx context.Context, old []byte) ([]byte, error) {
 	}
 
 	current := withJiraToken(string(old), token)
-	status, err := j.myself(ctx, []byte(current))
+	status, err := JiraStatus(ctx, j.HTTP, []byte(current))
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +76,7 @@ func (j JiraToken) Revoke(_ context.Context, _, _ []byte) error {
 }
 
 func (j JiraToken) Rejected(ctx context.Context, old []byte) (bool, error) {
-	status, err := j.myself(ctx, old)
+	status, err := JiraStatus(ctx, j.HTTP, old)
 	if err != nil {
 		return false, err
 	}
@@ -102,27 +102,6 @@ func (j JiraToken) readToken() (string, error) {
 	}
 
 	return line, nil
-}
-
-func (j JiraToken) myself(ctx context.Context, secret []byte) (int, error) {
-	env := parseEnv(string(secret))
-	if !strings.HasPrefix(env["JIRA_SITE"], "https://") {
-		return 0, fmt.Errorf("checking jira site: %w", ErrInsecureSite)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, env["JIRA_SITE"]+"/rest/api/3/myself", nil)
-	if err != nil {
-		return 0, fmt.Errorf("building jira request: %w", err)
-	}
-	req.SetBasicAuth(env["JIRA_EMAIL"], env[jiraTokenKey])
-
-	resp, err := j.HTTP.Do(req)
-	if err != nil {
-		return 0, fmt.Errorf("checking jira token: %w", err)
-	}
-	_ = resp.Body.Close()
-
-	return resp.StatusCode, nil
 }
 
 func parseEnv(text string) map[string]string {

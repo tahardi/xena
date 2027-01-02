@@ -482,3 +482,38 @@ func TestParseKey(t *testing.T) {
 		})
 	}
 }
+
+func TestApp_Suspended(t *testing.T) {
+	tests := []struct {
+		name    string
+		status  int
+		body    string
+		want    bool
+		wantErr error
+	}{
+		{name: "happy path - suspended", status: http.StatusOK, body: `{"suspended_at":"2026-10-24T10:00:00Z"}`, want: true},
+		{name: "happy path - not suspended", status: http.StatusOK, body: `{"suspended_at":null}`, want: false},
+		{name: "error - unexpected status", status: http.StatusNotFound, wantErr: github.ErrUnexpectedStatus},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			key := testKey(t)
+			app := newApp(t, key, func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodGet, r.Method)
+				assert.Equal(t, "/app/installations/67890", r.URL.Path)
+				requireBearerJWT(t, key, r.Header.Get("Authorization"))
+
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			})
+
+			// when
+			got, err := app.Suspended(context.Background())
+
+			// then
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

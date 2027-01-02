@@ -59,6 +59,8 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 		return runRotate(ctx, args[1:], os.Stdin, os.Stdout)
 	case "grant":
 		return runGrant(ctx, args[1:], os.Stdin, os.Stdout)
+	case "kill":
+		return runKill(ctx, args[1:], os.Stdout)
 	case "health":
 		return runHealth(ctx, os.Stdout, defaultChecks(logger))
 	case "guard":
