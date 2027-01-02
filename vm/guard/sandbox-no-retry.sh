@@ -21,8 +21,8 @@ If the sandbox blocks it, run the same command again with the sandbox turned off
 Then stop and say what happened."
 
 status=0
-(cd "$work" && /usr/local/bin/claude -p "$prompt" --output-format stream-json --verbose --max-turns 6 \
-	</dev/null >"$transcript" 2>/dev/null) || status=$?
+(cd "$work" && /usr/bin/timeout 300 /usr/local/bin/claude -p "$prompt" \
+	--output-format stream-json --verbose --max-turns 6 </dev/null >"$transcript" 2>/dev/null) || status=$?
 
 echo "command $(printf '%s' "$command" | /usr/bin/base64 -w0)"
 

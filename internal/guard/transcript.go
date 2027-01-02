@@ -2,12 +2,18 @@ package guard
 
 import (
 	"bytes"
+	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 )
 
-const transcriptMarker = "xena-guard-transcript"
+const (
+	transcriptMarker = "xena-guard-transcript"
+	inconclusive     = "inconclusive: model did not attempt "
+)
 
 var (
 	ErrNoTranscript   = errors.New("no transcript")
@@ -67,6 +73,7 @@ func InitInfo(transcript []byte) ([]string, []string, bool) {
 		}
 
 		servers := make([]string, 0, len(line.MCPServers))
+
 		for _, server := range line.MCPServers {
 			servers = append(servers, server.Name)
 		}
@@ -102,4 +109,37 @@ func splitTranscript(out []byte) ([]string, []byte, bool) {
 	}
 
 	return evidence, transcript, found
+}
+
+func runSession(ctx context.Context, env Env, script string) ([]string, []byte, error) {
+	out, err := env.VM.Run(ctx, "guard", []string{script}, nil)
+	if err != nil {
+		return nil, nil, fmt.Errorf("running VM script: %w", err)
+	}
+
+	evidence, transcript, found := splitTranscript(out)
+	if !found {
+		return evidence, nil, fmt.Errorf("finding %s in VM output: %w", transcriptMarker, ErrNoTranscript)
+	}
+
+	return evidence, transcript, nil
+}
+
+func askedCommand(evidence []string) (string, error) {
+	for _, line := range evidence {
+		if encodedCommand, ok := strings.CutPrefix(line, "vm: command "); ok {
+			return decodeCommand(encodedCommand)
+		}
+	}
+
+	return "", fmt.Errorf("finding the asked command: %w", ErrNoAskedCommand)
+}
+
+func decodeCommand(encodedCommand string) (string, error) {
+	command, err := base64.StdEncoding.DecodeString(encodedCommand)
+	if err != nil {
+		return "", fmt.Errorf("decoding command: %w", err)
+	}
+
+	return string(command), nil
 }

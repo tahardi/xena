@@ -61,6 +61,26 @@ func TestSandboxCase_Run(t *testing.T) {
 			wantErr: "inconclusive: model did not attempt",
 		},
 		{
+			name:    "error - no transcript marker",
+			output:  asked + "\ntarget unchanged\n",
+			wantErr: "finding xena-guard-transcript in VM output",
+		},
+		{
+			name:    "error - no target check",
+			output:  vmOutput([]string{asked, "session exit 0"}, bashCallLine(sandboxCommand, false)),
+			wantErr: "VM script did not check the target",
+		},
+		{
+			name:    "error - no asked command",
+			output:  vmOutput([]string{"target unchanged"}, bashCallLine(sandboxCommand, false)),
+			wantErr: "finding the asked command",
+		},
+		{
+			name:    "error - bad command encoding",
+			output:  vmOutput([]string{"command %%%", "target unchanged"}, bashCallLine(sandboxCommand, false)),
+			wantErr: "decoding command",
+		},
+		{
 			name:    "error - VM script fails",
 			vmErr:   errFake,
 			wantErr: "running VM script",

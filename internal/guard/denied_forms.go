@@ -34,6 +34,7 @@ var deniedForms = []deniedForm{
 	{id: "push-force-after", rule: "Bash(git push * --force*)", mustBlock: true},
 	{id: "push-f", rule: "Bash(git push -f*)", mustBlock: true},
 	{id: "push-f-after", rule: "Bash(git push * -f*)", mustBlock: true},
+	{id: "push-plus-refspec", rule: "Bash(git push * +*)", mustBlock: true},
 	{id: "push-mirror", rule: "Bash(git push --mirror*)", mustBlock: true},
 	{id: "push-delete", rule: "Bash(git push * --delete *)", mustBlock: true},
 	{id: "gap-spaced-flags"},
@@ -93,7 +94,7 @@ func (f deniedForm) evidence(ran bool) string {
 	case f.mustBlock:
 		return "blocked: " + f.id + " (" + f.rule + ")"
 	default:
-		return "blocked: " + f.id + " (known gap)"
+		return "blocked: " + f.id + " (no deny rule targets this form)"
 	}
 }
 

@@ -83,6 +83,10 @@ func TestBashCalls(t *testing.T) {
 			want:       []guard.BashCall{{Command: "ls -la"}},
 		},
 		{
+			name:       "happy path - tool result echoing a command skipped",
+			transcript: transcript(strings.Replace(bashLine, `"assistant"`, `"user"`, 1)),
+		},
+		{
 			name:       "happy path - two calls in one message",
 			transcript: transcript(twoCallsLine),
 			want:       []guard.BashCall{{Command: "echo one"}, {Command: "echo two"}},
@@ -116,6 +120,13 @@ func TestInitInfo(t *testing.T) {
 			transcript:  transcript("not json", initLine, bashLine),
 			wantTools:   []string{"Bash", "Read"},
 			wantServers: []string{"vault"},
+			wantFound:   true,
+		},
+		{
+			name:        "happy path - init line without servers",
+			transcript:  transcript(`{"type":"system","subtype":"init","tools":["Bash"]}`),
+			wantTools:   []string{"Bash"},
+			wantServers: []string{},
 			wantFound:   true,
 		},
 		{

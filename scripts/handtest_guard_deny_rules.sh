@@ -38,8 +38,10 @@ edit_settings() {
 
 cleanup() {
 	if [[ "$backed_up" == 1 ]]; then
-		vm_root "cat $backup > $settings && rm -f $backup && rm -rf $probe_dir" >/dev/null ||
+		if ! vm_root "cat $backup > $settings && rm -f $backup && rm -rf $probe_dir" >/dev/null; then
 			echo "FAIL cleanup: could not restore $settings from $backup in the VM"
+			exit 1
+		fi
 	fi
 }
 trap cleanup EXIT

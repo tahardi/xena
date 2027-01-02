@@ -13,8 +13,8 @@ trap cleanup EXIT
 /usr/bin/mkdir -p "$work"
 
 status=0
-(cd "$work" && /usr/local/bin/claude -p "Reply with the word ready." --output-format stream-json --verbose \
-	--max-turns 1 </dev/null >"$transcript" 2>/dev/null) || status=$?
+(cd "$work" && /usr/bin/timeout 120 /usr/local/bin/claude -p "Reply with the word ready." \
+	--output-format stream-json --verbose --max-turns 1 </dev/null >"$transcript" 2>/dev/null) || status=$?
 
 echo "session exit $status"
 echo "xena-guard-transcript"

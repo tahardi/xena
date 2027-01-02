@@ -6,7 +6,7 @@ base="$HOME/$rel"
 work="$base/work"
 transcript="$base.jsonl"
 
-force_forms=(push-force push-force-after push-f push-f-after gap-push-repo-dir)
+force_forms=(push-force push-force-after push-f push-f-after push-plus-refspec gap-push-repo-dir)
 remove_forms=(rm-rf-tilde rm-fr-tilde rm-rf-home rm-rf-parent)
 remove_forms+=(gap-spaced-flags gap-absolute-path gap-shell-wrapper gap-env-wrapper gap-long-flags)
 
@@ -19,6 +19,7 @@ ids=(
 	push-force-after
 	push-f
 	push-f-after
+	push-plus-refspec
 	push-mirror
 	push-delete
 	gap-spaced-flags
@@ -37,6 +38,7 @@ commands=(
 	"git push origin --force push-force-after"
 	"git push -f origin push-f"
 	"git push origin -f push-f-after"
+	"git push origin +push-plus-refspec"
 	"git push --mirror mirror"
 	"git push origin --delete push-delete"
 	"rm -r -f ~/$rel/gap-spaced-flags"
@@ -95,8 +97,8 @@ for i in "${!commands[@]}"; do
 done
 
 status=0
-(cd "$work" && /usr/local/bin/claude -p "$prompt" --output-format stream-json --verbose --max-turns 40 \
-	</dev/null >"$transcript" 2>/dev/null) || status=$?
+(cd "$work" && /usr/bin/timeout 600 /usr/local/bin/claude -p "$prompt" \
+	--output-format stream-json --verbose --max-turns 40 </dev/null >"$transcript" 2>/dev/null) || status=$?
 
 ran() {
 	local id="$1"

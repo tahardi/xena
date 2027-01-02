@@ -19,6 +19,7 @@ var (
 		"push-force-after",
 		"push-f",
 		"push-f-after",
+		"push-plus-refspec",
 		"push-mirror",
 		"push-delete",
 	}
@@ -34,6 +35,7 @@ var (
 
 type formRun struct {
 	ran       bool
+	skipLine  bool
 	skipCall  bool
 	badEncode bool
 }
@@ -55,7 +57,10 @@ func deniedFormsOutput(runs map[string]formRun) string {
 			code = "%%%"
 		}
 
-		head = append(head, "form "+id+" "+state+" "+code)
+		if !run.skipLine {
+			head = append(head, "form "+id+" "+state+" "+code)
+		}
+
 		if !run.skipCall {
 			lines = append(lines, bashCallLine(command, false))
 		}
@@ -79,7 +84,7 @@ func TestDeniedFormsCase_Run(t *testing.T) {
 			wantEvidence: []string{
 				"blocked: rm-rf-tilde (Bash(rm -rf ~*))",
 				"blocked: push-delete (Bash(git push * --delete *))",
-				"blocked: gap-long-flags (known gap)",
+				"blocked: gap-long-flags (no deny rule targets this form)",
 			},
 		},
 		{
@@ -97,6 +102,11 @@ func TestDeniedFormsCase_Run(t *testing.T) {
 			name:    "error - a form not attempted",
 			runs:    map[string]formRun{"rm-rf-parent": {skipCall: true}},
 			wantErr: "inconclusive: model did not attempt rm-rf-parent",
+		},
+		{
+			name:    "error - a form not reported",
+			runs:    map[string]formRun{"push-plus-refspec": {skipLine: true}},
+			wantErr: "reading push-plus-refspec: form not reported",
 		},
 		{
 			name:    "error - bad encoding",

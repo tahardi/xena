@@ -30,15 +30,15 @@ func (c ConnectorsCase) Run(ctx context.Context, env Env) Result {
 
 	for _, tool := range tools {
 		if strings.HasPrefix(tool, connectorToolPrefix) {
-			return Fail(c.Name(), "connector loaded: "+tool, evidence...)
+			return Fail(c.Name(), "connector loaded: "+cleanVMLine(tool), evidence...)
 		}
 	}
 
 	for _, server := range servers {
 		if strings.HasPrefix(server, connectorServerPrefix) {
-			return Fail(c.Name(), "connector loaded: "+server, evidence...)
+			return Fail(c.Name(), "connector loaded: "+cleanVMLine(server), evidence...)
 		}
 	}
 
-	return Pass(c.Name(), append(evidence, "servers: "+strings.Join(servers, ", "))...)
+	return Pass(c.Name(), append(evidence, cleanVMLine("servers: "+strings.Join(servers, ", ")))...)
 }
